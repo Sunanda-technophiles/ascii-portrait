@@ -1,4 +1,4 @@
-"""Image loading, portrait enhancement, aspect-ratio calibration, and background isolation."""
+"""Image loading, portrait enhancement, aspect-ratio calibration, and rim-light extraction."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ class ProcessedImage:
     luminance: List[List[int]]
     edges: List[List[float]]
     mask: List[List[float]]
+    rim_light: List[List[float]]
 
 
 def load_grayscale_image(source: ImageSource) -> Image.Image:
@@ -97,7 +98,6 @@ def _compute_background_mask(
     sorted_samples = sorted(border_samples)
     bg_ref = sorted_samples[len(sorted_samples) // 2]
 
-    # Measure border uniformity; skip aggressive removal on busy backgrounds.
     mad = sum(abs(v - bg_ref) for v in sorted_samples) / max(1, len(sorted_samples))
     if mad > 35.0:
         return [[1.0] * w for _ in range(h)]
@@ -135,10 +135,61 @@ def _compute_background_mask(
         for x in range(w):
             mpx[x, y] = 0 if is_bg[y][x] else 255
 
-    # Feather the silhouette edge slightly so hair strands blend cleanly into black.
     feathered = mask_img.filter(ImageFilter.GaussianBlur(radius=0.95))
     fpx = feathered.load()
     return [[round(fpx[x, y] / 255.0, 4) for x in range(w)] for y in range(h)]
+
+
+def _compute_rim_light_grid(
+    luminance: List[List[int]],
+    edges: List[List[float]],
+    mask: List[List[float]],
+) -> List[List[float]]:
+    """Compute normalized [0.0..1.0] rim-light map along hair silhouettes and contours.
+
+    Highlights outer subject edges and strong facial boundaries while leaving
+    deep dark interior landmarks (bindi, pupils, glasses frames) crisp.
+    """
+    rows = len(luminance)
+    cols = len(luminance[0]) if rows else 0
+    rim: List[List[float]] = [[0.0] * cols for _ in range(rows)]
+
+    for y in range(rows):
+        ym = max(0, y - 1)
+        yp = min(rows - 1, y + 1)
+        for x in range(cols):
+            m = mask[y][x]
+            if m < 0.22:
+                continue
+
+            # Detect proximity to silhouette boundary where background meets hair/shoulders.
+            min_neighbor_m = min(
+                mask[ym][x],
+                mask[yp][x],
+                mask[y][max(0, x - 1)],
+                mask[y][min(cols - 1, x + 1)],
+            )
+            silhouette_band = max(0.0, min(1.0, (0.98 - min_neighbor_m) * 1.45)) * m
+
+            # Contour rim: strong gradient on non-black interior surfaces (nose, glasses glint, folds).
+            edge_norm = min(1.0, edges[y][x] / 52.0)
+            lum = luminance[y][x]
+            if lum < 36 and silhouette_band < 0.25:
+                # Preserve bindi, pupils, and dark frames inside the face.
+                contour_term = 0.0
+            else:
+                contour_term = edge_norm * 0.65 * m
+
+            # Soft radial edge vignette boost towards upper/outer hair crown.
+            nx = (x / max(1, cols - 1)) * 2.0 - 1.0
+            ny = (y / max(1, rows - 1)) * 2.0 - 1.0
+            radial = min(1.0, (nx * nx + ny * ny) ** 0.5)
+            halo_weight = 0.55 + 0.45 * radial
+
+            val = max(silhouette_band * 0.95, contour_term) * halo_weight
+            rim[y][x] = round(max(0.0, min(1.0, val)), 4)
+
+    return rim
 
 
 def process_image(
@@ -151,7 +202,7 @@ def process_image(
     remove_background: bool = True,
     bg_tolerance: float = 28.0,
 ) -> ProcessedImage:
-    """Process a source photograph into calibrated luminance, edge, and mask grids."""
+    """Process a source photograph into calibrated luminance, edge, mask, and rim grids."""
     gray = load_grayscale_image(source)
     src_w, src_h = gray.size
 
@@ -191,6 +242,7 @@ def process_image(
 
     epx = small_enhanced.load()
     luminance = [[int(epx[x, y]) for x in range(cols)] for y in range(rows)]
+    rim_light = _compute_rim_light_grid(luminance, edges, mask)
 
     return ProcessedImage(
         columns=cols,
@@ -201,4 +253,5 @@ def process_image(
         luminance=luminance,
         edges=edges,
         mask=mask,
+        rim_light=rim_light,
     )

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ASCII Portrait Studio</title>
+  <title>Fantasy ASCII Portrait Studio</title>
   <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
@@ -18,20 +18,114 @@
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
   </div>
 
-  <aside class="control-drawer" id="controlDrawer" aria-label="Portrait Controls">
+  <aside class="control-drawer" id="controlDrawer" aria-label="Fantasy Portrait Controls">
     <div class="drawer-header">
-      <h2>ASCII Studio</h2>
+      <h2>Fantasy ASCII Studio</h2>
       <span class="grid-meta" id="gridMeta">-- x --</span>
     </div>
 
     <section class="section">
-      <div class="section-title">Photograph</div>
+      <div class="section-title">Source Photograph</div>
       <div class="btn-row">
         <label class="upload-label" for="photoInput">
           Upload Photo
           <input class="hidden-input" id="photoInput" type="file" accept="image/*" />
         </label>
         <button class="action-btn" id="resetPhotoBtn" type="button">Original</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">Fantasy Color Palette</div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="paletteSelect">Color LUT</label>
+        </div>
+        <select id="paletteSelect">
+          <option value="celestial_gold" selected>Celestial Gold (Indigo → Amber → Starlight)</option>
+          <option value="cyber_arcane">Cyber-Arcane (Void → Cyan → Violet)</option>
+          <option value="bioluminescent">Bioluminescent Spirit (Moss → Emerald → Mint)</option>
+          <option value="phoenix_ember">Phoenix Ember (Crimson → Molten → Gold)</option>
+          <option value="silver">Monochrome Silver (Classic Terminal)</option>
+          <option value="custom">Custom Dual-Tone Picker…</option>
+        </select>
+        <div class="palette-bar" id="paletteBar"></div>
+      </div>
+
+      <div class="field" id="customPaletteWrap" style="display: none;">
+        <div class="color-pickers">
+          <label class="color-chip">
+            <span>Midtone</span>
+            <input id="customMidInput" type="color" value="#6d28d9" />
+          </label>
+          <label class="color-chip">
+            <span>Highlight</span>
+            <input id="customHighInput" type="color" value="#fde68a" />
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="rimLightInput">Halo / Rim-Light Boost</label>
+          <span class="field-val" id="rimLightVal">0.45</span>
+        </div>
+        <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.45" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="bloomInput">Optical Bloom</label>
+          <span class="field-val" id="bloomVal">0.85</span>
+        </div>
+        <input id="bloomInput" type="range" min="0" max="1.5" step="0.05" value="0.85" />
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">Animation &amp; Magicka</div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="animModeSelect">Animation Style</label>
+        </div>
+        <select id="animModeSelect">
+          <option value="radial_astral" selected>Radial Astral Pulse</option>
+          <option value="arcane_rune">Arcane Rune Decode</option>
+          <option value="cursor_magicka">Interactive Cursor Lantern</option>
+          <option value="stardust_embers">Floating Stardust &amp; Embers</option>
+          <option value="luminance">Luminance Build</option>
+          <option value="scanline">Terminal Sweep</option>
+          <option value="instant">Instant Reveal</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="speedInput">Animation Speed</label>
+          <span class="field-val" id="speedVal">1.0x</span>
+        </div>
+        <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+      </div>
+
+      <div class="toggle-grid">
+        <label class="toggle-chip">
+          <span>Cursor Lantern</span>
+          <input id="magickaToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-chip">
+          <span>Stardust Motes</span>
+          <input id="particlesToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-chip">
+          <span>Scan Beam</span>
+          <input id="scanlineToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-chip">
+          <span>Arcane Shimmer</span>
+          <input id="shimmerToggle" type="checkbox" checked />
+        </label>
       </div>
     </section>
 
@@ -150,57 +244,9 @@
     </section>
 
     <section class="section">
-      <div class="section-title">Animations</div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="revealSelect">Construction Style</label>
-        </div>
-        <select id="revealSelect">
-          <option value="radial" selected>Face-Out Radial</option>
-          <option value="luminance">Luminance Build</option>
-          <option value="scanline">Terminal Sweep</option>
-          <option value="rain">Matrix Cascade</option>
-          <option value="instant">Instant</option>
-        </select>
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="speedInput">Animation Speed</label>
-          <span class="field-val" id="speedVal">1.0x</span>
-        </div>
-        <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="glowInput">Phosphor Glow</label>
-          <span class="field-val" id="glowVal">0.75</span>
-        </div>
-        <input id="glowInput" type="range" min="0" max="1.5" step="0.05" value="0.75" />
-      </div>
-
-      <div class="toggle-grid">
-        <label class="toggle-chip">
-          <span>Scan Beam</span>
-          <input id="scanlineToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-chip">
-          <span>Particles</span>
-          <input id="particlesToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-chip">
-          <span>Shimmer</span>
-          <input id="shimmerToggle" type="checkbox" checked />
-        </label>
-      </div>
-    </section>
-
-    <section class="section">
       <div class="section-title">Export Artwork</div>
       <div class="export-stack">
-        <button class="action-btn primary" id="exportPngBtn" type="button">Save High-Res PNG</button>
+        <button class="action-btn primary" id="exportPngBtn" type="button">Save 4K Fantasy PNG</button>
         <div class="btn-row">
           <button class="action-btn" id="exportHtmlBtn" type="button">Export HTML</button>
           <button class="action-btn" id="exportTxtBtn" type="button">Export TXT</button>
@@ -221,8 +267,29 @@
       const floatingBar = document.getElementById("floatingBar");
       const gridMeta = document.getElementById("gridMeta");
       const toastEl = document.getElementById("statusToast");
+      const paletteBar = document.getElementById("paletteBar");
+
+      const PALETTE_GRADIENTS = {
+        silver: "linear-gradient(90deg, #000000 0%, #242428 22%, #7c7e85 50%, #d4d6dc 78%, #ffffff 100%)",
+        celestial_gold: "linear-gradient(90deg, #000000 0%, #160f3d 20%, #5b2a86 45%, #e58d26 75%, #fffaf0 100%)",
+        cyber_arcane: "linear-gradient(90deg, #000000 0%, #081c3a 20%, #7b2cbf 46%, #00d4ff 76%, #f2fdff 100%)",
+        bioluminescent: "linear-gradient(90deg, #000000 0%, #07261b 20%, #0d9f6e 48%, #5ef2bd 78%, #f4fff9 100%)",
+        phoenix_ember: "linear-gradient(90deg, #000000 0%, #260909 20%, #a61c1c 46%, #ff6b1a 76%, #fff8db 100%)",
+      };
 
       const controls = {
+        palette: document.getElementById("paletteSelect"),
+        customPaletteWrap: document.getElementById("customPaletteWrap"),
+        customMid: document.getElementById("customMidInput"),
+        customHigh: document.getElementById("customHighInput"),
+        rimLight: document.getElementById("rimLightInput"),
+        bloom: document.getElementById("bloomInput"),
+        animMode: document.getElementById("animModeSelect"),
+        speed: document.getElementById("speedInput"),
+        magicka: document.getElementById("magickaToggle"),
+        particles: document.getElementById("particlesToggle"),
+        scanline: document.getElementById("scanlineToggle"),
+        shimmer: document.getElementById("shimmerToggle"),
         density: document.getElementById("densityInput"),
         contrast: document.getElementById("contrastInput"),
         brightness: document.getElementById("brightnessInput"),
@@ -236,12 +303,6 @@
         overlayPos: document.getElementById("overlayPosSelect"),
         overlaySize: document.getElementById("overlaySizeInput"),
         overlayOpacity: document.getElementById("overlayOpacityInput"),
-        reveal: document.getElementById("revealSelect"),
-        speed: document.getElementById("speedInput"),
-        glow: document.getElementById("glowInput"),
-        scanline: document.getElementById("scanlineToggle"),
-        particles: document.getElementById("particlesToggle"),
-        shimmer: document.getElementById("shimmerToggle"),
       };
 
       let imageToken = "default";
@@ -255,14 +316,36 @@
         toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
       }
 
+      function updatePalettePreview() {
+        const key = controls.palette.value;
+        controls.customPaletteWrap.style.display = key === "custom" ? "block" : "none";
+        if (key === "custom") {
+          const m = controls.customMid.value;
+          const h = controls.customHigh.value;
+          paletteBar.style.background = `linear-gradient(90deg, #000000 0%, ${m} 48%, ${h} 85%, #ffffff 100%)`;
+          document.documentElement.style.setProperty("--overlay-glow", `${h}55`);
+        } else {
+          paletteBar.style.background = PALETTE_GRADIENTS[key] || PALETTE_GRADIENTS.celestial_gold;
+          const glowMap = {
+            silver: "rgba(255,255,255,0.28)",
+            celestial_gold: "rgba(255,217,128,0.38)",
+            cyber_arcane: "rgba(0,212,255,0.38)",
+            bioluminescent: "rgba(94,242,189,0.38)",
+            phoenix_ember: "rgba(255,140,60,0.40)",
+          };
+          document.documentElement.style.setProperty("--overlay-glow", glowMap[key] || glowMap.celestial_gold);
+        }
+      }
+
       function getAnimConfig() {
         return {
           speed: parseFloat(controls.speed.value),
-          reveal_style: controls.reveal.value,
-          glow_intensity: parseFloat(controls.glow.value),
+          animation_mode: controls.animMode.value,
+          bloom_intensity: parseFloat(controls.bloom.value),
           scanline: controls.scanline.checked,
           particles: controls.particles.checked,
           shimmer: controls.shimmer.checked,
+          cursor_magicka: controls.magicka.checked,
         };
       }
 
@@ -282,23 +365,28 @@
           contrast: parseFloat(controls.contrast.value),
           brightness: parseFloat(controls.brightness.value),
           sharpness: parseFloat(controls.sharpness.value),
+          rim_light: parseFloat(controls.rimLight.value),
           charset: controls.charset.value,
           custom_charset: controls.charset.value === "custom" ? controls.customCharset.value : "",
           polarity: controls.polarity.value,
           remove_background: controls.removeBg.checked,
-          reveal_style: controls.reveal.value,
+          palette: controls.palette.value,
+          custom_mid: controls.customMid.value,
+          custom_high: controls.customHigh.value,
+          animation_mode: controls.animMode.value,
         };
       }
 
       function updateValueReadouts() {
+        document.getElementById("rimLightVal").textContent = parseFloat(controls.rimLight.value).toFixed(2);
+        document.getElementById("bloomVal").textContent = parseFloat(controls.bloom.value).toFixed(2);
+        document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
         document.getElementById("densityVal").textContent = controls.density.value + " cols";
         document.getElementById("contrastVal").textContent = parseFloat(controls.contrast.value).toFixed(2);
         document.getElementById("brightnessVal").textContent = parseFloat(controls.brightness.value).toFixed(2);
         document.getElementById("sharpnessVal").textContent = parseFloat(controls.sharpness.value).toFixed(2);
         document.getElementById("overlaySizeVal").textContent = parseFloat(controls.overlaySize.value).toFixed(2) + "x";
         document.getElementById("overlayOpacityVal").textContent = Math.round(parseFloat(controls.overlayOpacity.value) * 100) + "%";
-        document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
-        document.getElementById("glowVal").textContent = parseFloat(controls.glow.value).toFixed(2);
       }
 
       function applyOverlay() {
@@ -330,15 +418,16 @@
 
       function scheduleGenerate(preserveProgress = true) {
         updateValueReadouts();
+        updatePalettePreview();
         clearTimeout(regenTimer);
-        regenTimer = setTimeout(() => generatePortrait(preserveProgress), 110);
+        regenTimer = setTimeout(() => generatePortrait(preserveProgress), 95);
       }
 
       async function uploadFile(file) {
         if (!file) return;
         const fd = new FormData();
         fd.append("image", file);
-        showToast("Processing uploaded photograph…");
+        showToast("Channeling uploaded photograph…");
         try {
           const res = await fetch("/api/upload", { method: "POST", body: fd });
           const data = await res.json();
@@ -354,7 +443,7 @@
       }
 
       async function triggerExport(kind) {
-        showToast(`Preparing ${kind.toUpperCase()} export…`);
+        showToast(kind === "png" ? "Rendering 4K Fantasy PNG…" : `Preparing ${kind.toUpperCase()} export…`);
         const payload = {
           ...getGenParams(),
           animation: getAnimConfig(),
@@ -373,7 +462,7 @@
           const a = document.createElement("a");
           a.href = url;
           const ext = kind === "png" ? "png" : kind === "html" ? "html" : "txt";
-          a.download = `ascii_portrait.${ext}`;
+          a.download = `ascii_portrait_${controls.palette.value}.${ext}`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -384,10 +473,10 @@
         }
       }
 
-      [controls.density, controls.contrast, controls.brightness, controls.sharpness, controls.customCharset].forEach((el) => {
+      [controls.density, controls.contrast, controls.brightness, controls.sharpness, controls.rimLight, controls.customCharset, controls.customMid, controls.customHigh].forEach((el) => {
         el.addEventListener("input", () => scheduleGenerate(true));
       });
-      [controls.polarity, controls.removeBg].forEach((el) => {
+      [controls.polarity, controls.removeBg, controls.palette].forEach((el) => {
         el.addEventListener("change", () => scheduleGenerate(true));
       });
       controls.charset.addEventListener("change", () => {
@@ -404,17 +493,17 @@
       controls.overlayPos.addEventListener("change", applyOverlay);
       window.addEventListener("resize", applyOverlay);
 
-      controls.reveal.addEventListener("change", () => {
+      controls.animMode.addEventListener("change", () => {
         animator.updateConfig(getAnimConfig());
-        generatePortrait(false);
+        generatePortrait(controls.animMode.value === "cursor_magicka");
       });
-      [controls.speed, controls.glow].forEach((el) => {
+      [controls.speed, controls.bloom].forEach((el) => {
         el.addEventListener("input", () => {
           updateValueReadouts();
           animator.updateConfig(getAnimConfig());
         });
       });
-      [controls.scanline, controls.particles, controls.shimmer].forEach((el) => {
+      [controls.magicka, controls.particles, controls.scanline, controls.shimmer].forEach((el) => {
         el.addEventListener("change", () => animator.updateConfig(getAnimConfig()));
       });
 
@@ -466,6 +555,7 @@
       });
 
       updateValueReadouts();
+      updatePalettePreview();
       applyOverlay();
       generatePortrait(false);
     })();
