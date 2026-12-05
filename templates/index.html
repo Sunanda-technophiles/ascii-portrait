@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASCII Portrait Studio</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <main class="stage" id="stage">
+    <canvas id="asciiCanvas"></canvas>
+    <div id="overlayTitle" class="typography-overlay pos-bottom">TRINA</div>
+  </main>
+
+  <div class="floating-bar" id="floatingBar">
+    <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
+    <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
+    <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
+  </div>
+
+  <aside class="control-drawer" id="controlDrawer" aria-label="Portrait Controls">
+    <div class="drawer-header">
+      <h2>ASCII Studio</h2>
+      <span class="grid-meta" id="gridMeta">-- x --</span>
+    </div>
+
+    <section class="section">
+      <div class="section-title">Photograph</div>
+      <div class="btn-row">
+        <label class="upload-label" for="photoInput">
+          Upload Photo
+          <input class="hidden-input" id="photoInput" type="file" accept="image/*" />
+        </label>
+        <button class="action-btn" id="resetPhotoBtn" type="button">Original</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">ASCII Construction</div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="densityInput">Character Density</label>
+          <span class="field-val" id="densityVal">160 cols</span>
+        </div>
+        <input id="densityInput" type="range" min="70" max="240" step="5" value="160" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="contrastInput">Contrast</label>
+          <span class="field-val" id="contrastVal">1.35</span>
+        </div>
+        <input id="contrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.35" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="brightnessInput">Brightness</label>
+          <span class="field-val" id="brightnessVal">1.00</span>
+        </div>
+        <input id="brightnessInput" type="range" min="0.5" max="1.8" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="sharpnessInput">Detail Crispness</label>
+          <span class="field-val" id="sharpnessVal">1.35</span>
+        </div>
+        <input id="sharpnessInput" type="range" min="0.0" max="2.5" step="0.05" value="1.35" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="charsetSelect">Character Set</label>
+        </div>
+        <select id="charsetSelect">
+          <option value="standard" selected>Standard (@#%&amp;*+=-:.)</option>
+          <option value="detailed">Detailed (70-level ramp)</option>
+          <option value="minimal">Minimal (@#*+=-:.)</option>
+          <option value="editorial">Editorial (#WMB8&amp;%*o+=-:.)</option>
+          <option value="binary">Binary (10+=-:.)</option>
+          <option value="blocks">Terminal Blocks (█▓▒░)</option>
+          <option value="custom">Custom Characters…</option>
+        </select>
+      </div>
+
+      <div class="field" id="customCharsetWrap" style="display: none;">
+        <div class="field-head">
+          <label for="customCharsetInput">Custom Ramp (Dense → Light)</label>
+        </div>
+        <input id="customCharsetInput" type="text" value="@#%&*+=-:." placeholder="Dense to light chars" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="polaritySelect">Shading Polarity</label>
+        </div>
+        <select id="polaritySelect">
+          <option value="terminal_glow" selected>Terminal Glow (Black BG)</option>
+          <option value="dark_to_dense">Classic Density (@ = Dark)</option>
+        </select>
+      </div>
+
+      <div class="toggle-grid">
+        <label class="toggle-chip">
+          <span>Isolate Black BG</span>
+          <input id="removeBgToggle" type="checkbox" checked />
+        </label>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">Typography Overlay</div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="overlayTextInput">Overlay Word</label>
+        </div>
+        <input id="overlayTextInput" type="text" maxlength="32" value="TRINA" placeholder="TRINA" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="overlayPosSelect">Position</label>
+        </div>
+        <select id="overlayPosSelect">
+          <option value="bottom" selected>Lower Frame</option>
+          <option value="center">Center</option>
+          <option value="top">Upper Frame</option>
+          <option value="hidden">Hidden</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="overlaySizeInput">Typography Size</label>
+          <span class="field-val" id="overlaySizeVal">1.00x</span>
+        </div>
+        <input id="overlaySizeInput" type="range" min="0.5" max="1.6" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="overlayOpacityInput">Typography Opacity</label>
+          <span class="field-val" id="overlayOpacityVal">90%</span>
+        </div>
+        <input id="overlayOpacityInput" type="range" min="0" max="1" step="0.05" value="0.90" />
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">Animations</div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="revealSelect">Construction Style</label>
+        </div>
+        <select id="revealSelect">
+          <option value="radial" selected>Face-Out Radial</option>
+          <option value="luminance">Luminance Build</option>
+          <option value="scanline">Terminal Sweep</option>
+          <option value="rain">Matrix Cascade</option>
+          <option value="instant">Instant</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="speedInput">Animation Speed</label>
+          <span class="field-val" id="speedVal">1.0x</span>
+        </div>
+        <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="glowInput">Phosphor Glow</label>
+          <span class="field-val" id="glowVal">0.75</span>
+        </div>
+        <input id="glowInput" type="range" min="0" max="1.5" step="0.05" value="0.75" />
+      </div>
+
+      <div class="toggle-grid">
+        <label class="toggle-chip">
+          <span>Scan Beam</span>
+          <input id="scanlineToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-chip">
+          <span>Particles</span>
+          <input id="particlesToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-chip">
+          <span>Shimmer</span>
+          <input id="shimmerToggle" type="checkbox" checked />
+        </label>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title">Export Artwork</div>
+      <div class="export-stack">
+        <button class="action-btn primary" id="exportPngBtn" type="button">Save High-Res PNG</button>
+        <div class="btn-row">
+          <button class="action-btn" id="exportHtmlBtn" type="button">Export HTML</button>
+          <button class="action-btn" id="exportTxtBtn" type="button">Export TXT</button>
+        </div>
+      </div>
+    </section>
+  </aside>
+
+  <div class="status-toast" id="statusToast"></div>
+
+  <script src="/static/js/animation.js"></script>
+  <script>
+    (function () {
+      const stage = document.getElementById("stage");
+      const canvas = document.getElementById("asciiCanvas");
+      const overlayTitle = document.getElementById("overlayTitle");
+      const drawer = document.getElementById("controlDrawer");
+      const floatingBar = document.getElementById("floatingBar");
+      const gridMeta = document.getElementById("gridMeta");
+      const toastEl = document.getElementById("statusToast");
+
+      const controls = {
+        density: document.getElementById("densityInput"),
+        contrast: document.getElementById("contrastInput"),
+        brightness: document.getElementById("brightnessInput"),
+        sharpness: document.getElementById("sharpnessInput"),
+        charset: document.getElementById("charsetSelect"),
+        customCharsetWrap: document.getElementById("customCharsetWrap"),
+        customCharset: document.getElementById("customCharsetInput"),
+        polarity: document.getElementById("polaritySelect"),
+        removeBg: document.getElementById("removeBgToggle"),
+        overlayText: document.getElementById("overlayTextInput"),
+        overlayPos: document.getElementById("overlayPosSelect"),
+        overlaySize: document.getElementById("overlaySizeInput"),
+        overlayOpacity: document.getElementById("overlayOpacityInput"),
+        reveal: document.getElementById("revealSelect"),
+        speed: document.getElementById("speedInput"),
+        glow: document.getElementById("glowInput"),
+        scanline: document.getElementById("scanlineToggle"),
+        particles: document.getElementById("particlesToggle"),
+        shimmer: document.getElementById("shimmerToggle"),
+      };
+
+      let imageToken = "default";
+      let regenTimer = null;
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
+      }
+
+      function getAnimConfig() {
+        return {
+          speed: parseFloat(controls.speed.value),
+          reveal_style: controls.reveal.value,
+          glow_intensity: parseFloat(controls.glow.value),
+          scanline: controls.scanline.checked,
+          particles: controls.particles.checked,
+          shimmer: controls.shimmer.checked,
+        };
+      }
+
+      function getOverlayConfig() {
+        return {
+          text: controls.overlayText.value,
+          position: controls.overlayPos.value,
+          size: parseFloat(controls.overlaySize.value),
+          opacity: parseFloat(controls.overlayOpacity.value),
+        };
+      }
+
+      function getGenParams() {
+        return {
+          image_id: imageToken,
+          columns: parseInt(controls.density.value, 10),
+          contrast: parseFloat(controls.contrast.value),
+          brightness: parseFloat(controls.brightness.value),
+          sharpness: parseFloat(controls.sharpness.value),
+          charset: controls.charset.value,
+          custom_charset: controls.charset.value === "custom" ? controls.customCharset.value : "",
+          polarity: controls.polarity.value,
+          remove_background: controls.removeBg.checked,
+          reveal_style: controls.reveal.value,
+        };
+      }
+
+      function updateValueReadouts() {
+        document.getElementById("densityVal").textContent = controls.density.value + " cols";
+        document.getElementById("contrastVal").textContent = parseFloat(controls.contrast.value).toFixed(2);
+        document.getElementById("brightnessVal").textContent = parseFloat(controls.brightness.value).toFixed(2);
+        document.getElementById("sharpnessVal").textContent = parseFloat(controls.sharpness.value).toFixed(2);
+        document.getElementById("overlaySizeVal").textContent = parseFloat(controls.overlaySize.value).toFixed(2) + "x";
+        document.getElementById("overlayOpacityVal").textContent = Math.round(parseFloat(controls.overlayOpacity.value) * 100) + "%";
+        document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
+        document.getElementById("glowVal").textContent = parseFloat(controls.glow.value).toFixed(2);
+      }
+
+      function applyOverlay() {
+        const cfg = getOverlayConfig();
+        overlayTitle.textContent = cfg.text;
+        overlayTitle.className = "typography-overlay pos-" + cfg.position;
+        overlayTitle.style.opacity = cfg.position === "hidden" ? "0" : String(cfg.opacity);
+        const basePx = Math.min(window.innerWidth * 0.075, 86);
+        overlayTitle.style.fontSize = Math.max(20, Math.round(basePx * cfg.size)) + "px";
+      }
+
+      const animator = new AsciiPortraitAnimator(canvas, getAnimConfig());
+
+      async function generatePortrait(preserveProgress = false) {
+        try {
+          const res = await fetch("/api/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(getGenParams()),
+          });
+          if (!res.ok) throw new Error("Failed to generate portrait");
+          const data = await res.json();
+          animator.setPortrait(data, preserveProgress);
+          gridMeta.textContent = `${data.columns} x ${data.rows}`;
+        } catch (err) {
+          showToast(err.message || "Error generating portrait");
+        }
+      }
+
+      function scheduleGenerate(preserveProgress = true) {
+        updateValueReadouts();
+        clearTimeout(regenTimer);
+        regenTimer = setTimeout(() => generatePortrait(preserveProgress), 110);
+      }
+
+      async function uploadFile(file) {
+        if (!file) return;
+        const fd = new FormData();
+        fd.append("image", file);
+        showToast("Processing uploaded photograph…");
+        try {
+          const res = await fetch("/api/upload", { method: "POST", body: fd });
+          const data = await res.json();
+          if (!res.ok || !data.image_id) {
+            throw new Error(data.error || "Upload failed");
+          }
+          imageToken = data.image_id;
+          await generatePortrait(false);
+          showToast("Portrait constructed from " + file.name);
+        } catch (err) {
+          showToast(err.message || "Could not process image");
+        }
+      }
+
+      async function triggerExport(kind) {
+        showToast(`Preparing ${kind.toUpperCase()} export…`);
+        const payload = {
+          ...getGenParams(),
+          animation: getAnimConfig(),
+          overlay: getOverlayConfig(),
+        };
+        try {
+          const res = await fetch(`/api/export/${kind}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) throw new Error("Export failed");
+          const savedPath = res.headers.get("X-Saved-Path") || "";
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          const ext = kind === "png" ? "png" : kind === "html" ? "html" : "txt";
+          a.download = `ascii_portrait.${ext}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast(savedPath ? `Saved & downloaded (${savedPath})` : `Downloaded .${ext}`);
+        } catch (err) {
+          showToast(err.message || "Export failed");
+        }
+      }
+
+      [controls.density, controls.contrast, controls.brightness, controls.sharpness, controls.customCharset].forEach((el) => {
+        el.addEventListener("input", () => scheduleGenerate(true));
+      });
+      [controls.polarity, controls.removeBg].forEach((el) => {
+        el.addEventListener("change", () => scheduleGenerate(true));
+      });
+      controls.charset.addEventListener("change", () => {
+        controls.customCharsetWrap.style.display = controls.charset.value === "custom" ? "block" : "none";
+        scheduleGenerate(true);
+      });
+
+      [controls.overlayText, controls.overlaySize, controls.overlayOpacity].forEach((el) => {
+        el.addEventListener("input", () => {
+          updateValueReadouts();
+          applyOverlay();
+        });
+      });
+      controls.overlayPos.addEventListener("change", applyOverlay);
+      window.addEventListener("resize", applyOverlay);
+
+      controls.reveal.addEventListener("change", () => {
+        animator.updateConfig(getAnimConfig());
+        generatePortrait(false);
+      });
+      [controls.speed, controls.glow].forEach((el) => {
+        el.addEventListener("input", () => {
+          updateValueReadouts();
+          animator.updateConfig(getAnimConfig());
+        });
+      });
+      [controls.scanline, controls.particles, controls.shimmer].forEach((el) => {
+        el.addEventListener("change", () => animator.updateConfig(getAnimConfig()));
+      });
+
+      document.getElementById("photoInput").addEventListener("change", (e) => {
+        if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
+      });
+      document.getElementById("resetPhotoBtn").addEventListener("click", () => {
+        imageToken = "default";
+        generatePortrait(false);
+        showToast("Restored original portrait");
+      });
+
+      stage.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        stage.classList.add("drag-active");
+      });
+      stage.addEventListener("dragleave", () => stage.classList.remove("drag-active"));
+      stage.addEventListener("drop", (e) => {
+        e.preventDefault();
+        stage.classList.remove("drag-active");
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          uploadFile(e.dataTransfer.files[0]);
+        }
+      });
+
+      document.getElementById("drawerToggleBtn").addEventListener("click", () => {
+        const open = drawer.classList.toggle("open");
+        floatingBar.classList.toggle("drawer-open", open);
+      });
+      document.getElementById("replayBtn").addEventListener("click", () => animator.replay());
+      document.getElementById("fullscreenBtn").addEventListener("click", () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      document.getElementById("exportPngBtn").addEventListener("click", () => triggerExport("png"));
+      document.getElementById("exportHtmlBtn").addEventListener("click", () => triggerExport("html"));
+      document.getElementById("exportTxtBtn").addEventListener("click", () => triggerExport("txt"));
+
+      document.addEventListener("keydown", (e) => {
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.key === "f" || e.key === "F") document.getElementById("fullscreenBtn").click();
+        if (e.key === "c" || e.key === "C") document.getElementById("drawerToggleBtn").click();
+        if (e.key === "r" || e.key === "R") animator.replay();
+      });
+
+      updateValueReadouts();
+      applyOverlay();
+      generatePortrait(false);
+    })();
+  </script>
+</body>
+</html>
