@@ -23,6 +23,7 @@ from animation import (
     OverlaySettings,
     build_standalone_html,
     compute_reveal_delays,
+    extract_portrait_contours,
 )
 from ascii_generator import (
     COLOR_MODES,
@@ -78,7 +79,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
     color_mode = str(params.get("color_mode", "true_color"))
 
     anim_raw = params.get("animation") if isinstance(params.get("animation"), dict) else {}
-    mode_val = anim_raw.get("animation_mode") or params.get("animation_mode") or params.get("reveal_style") or "radial_astral"
+    mode_val = anim_raw.get("animation_mode") or params.get("animation_mode") or params.get("reveal_style") or "firefly_contour"
     bloom_val = anim_raw.get("bloom_intensity", anim_raw.get("glow_intensity", params.get("bloom_intensity", 0.85)))
 
     anim_cfg = AnimationSettings(
@@ -235,6 +236,7 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
             if path == "/api/generate":
                 payload = portrait.to_payload()
                 payload["delays"] = compute_reveal_delays(portrait, anim_cfg.animation_mode)
+                payload["contours"] = extract_portrait_contours(portrait)
                 self._send_json(payload)
                 return
 
@@ -371,7 +373,7 @@ def main() -> None:
     parser.add_argument("--charset", default="living_code", help="Character set name")
     parser.add_argument("--polarity", default="terminal_glow", choices=["terminal_glow", "dark_to_dense"])
     parser.add_argument("--color-mode", default="true_color", choices=list(COLOR_MODES.keys()))
-    parser.add_argument("--mode", default="radial_astral", choices=list(ANIMATION_MODES.keys()))
+    parser.add_argument("--mode", default="firefly_contour", choices=list(ANIMATION_MODES.keys()))
     parser.add_argument("--rim-light", type=float, default=0.0, help="Rim-light contour boost (0.0-1.5)")
     parser.add_argument("--bloom", type=float, default=0.85, help="Optical bloom intensity (0.0-1.5)")
     parser.add_argument("--overlay", default="LOVE", help="Overlay typography text")

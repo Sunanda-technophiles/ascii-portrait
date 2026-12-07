@@ -35,15 +35,20 @@
       this.ambientBuffer = document.createElement("canvas");
       this.ambientCtx = this.ambientBuffer.getContext("2d");
 
+      // Offscreen sparkling firefly trail buffer for Phase 2 contour tracing.
+      this.trailBuffer = document.createElement("canvas");
+      this.trailCtx = this.trailBuffer.getContext("2d");
+
       this.config = Object.assign(
         {
           speed: 1.0,
-          animation_mode: "radial_astral",
+          animation_mode: "firefly_contour",
           bloom_intensity: 0.85,
           scanline: true,
           particles: true,
           shimmer: true,
           cursor_magicka: true,
+          onRevealProgress: null,
         },
         config
       );
@@ -85,6 +90,14 @@
       this.particles = [];
       this.fallingStreams = [];
       this.shimmerMap = new Map();
+      this.contours = [];
+      this.tracerFireflies = [];
+      this.driftingFireflies = [];
+      this.waveParticles = [];
+      this.sparkPool = [];
+      this._sparkCursor = 0;
+
+      this._initFireflySprites();
 
       this.pointer = {
         x: -9999,
@@ -127,6 +140,7 @@
       this.resize();
       this._initParticles();
       this._initFallingStreams();
+      this._initFireflySystems();
       this._startLoop();
     }
 
@@ -155,6 +169,8 @@
 
     setPortrait(portraitData, preserveProgress = false) {
       this.portrait = portraitData;
+      this.contours =
+        portraitData && Array.isArray(portraitData.contours) ? portraitData.contours : [];
       const cMode = (portraitData && portraitData.color_mode) || "true_color";
       this.activeColorMode = cMode;
       this.baseColorMode = cMode;
@@ -170,16 +186,19 @@
 
       this._buildCellList();
       this.resize();
+      this._assignFireflyContours();
       if (!preserveProgress) {
         this.replay();
       } else {
-        this.revealElapsed = this.revealDurationMs * 2;
+        this.revealElapsed = 10000;
         this.allSettled = true;
         this.settledCount = this.cellCount;
         this.cellSettled.fill(1);
         this.settledCtx.setTransform(this.layout.dpr, 0, 0, this.layout.dpr, 0, 0);
         this.settledCtx.clearRect(0, 0, this.layout.width, this.layout.height);
         this.settledCtx.drawImage(this.staticBuffer, 0, 0, this.layout.width, this.layout.height);
+        this.trailCtx.setTransform(this.layout.dpr, 0, 0, this.layout.dpr, 0, 0);
+        this.trailCtx.clearRect(0, 0, this.layout.width, this.layout.height);
       }
     }
 
@@ -251,6 +270,14 @@
       this.cellSettled.fill(this.allSettled ? 1 : 0);
       this.settledCtx.setTransform(this.layout.dpr, 0, 0, this.layout.dpr, 0, 0);
       this.settledCtx.clearRect(0, 0, this.layout.width, this.layout.height);
+      this.trailCtx.setTransform(this.layout.dpr, 0, 0, this.layout.dpr, 0, 0);
+      this.trailCtx.clearRect(0, 0, this.layout.width, this.layout.height);
+      for (const f of this.tracerFireflies) {
+        f.hasPrev = false;
+      }
+      for (const s of this.sparkPool) {
+        s.life = 0;
+      }
     }
 
     destroy() {
@@ -398,6 +425,8 @@
 
       this.ambientBuffer.width = pw;
       this.ambientBuffer.height = ph;
+      this.trailBuffer.width = pw;
+      this.trailBuffer.height = ph;
 
       this.layout.width = width;
       this.layout.height = height;
@@ -571,6 +600,132 @@
       ambientCtx.fillRect(0, 0, width, height);
     }
 
+    _initFireflySprites() {
+      const makeSprite = (innerColor, midColor, outerColor) => {
+        const c = document.createElement("canvas");
+        c.width = 64;
+        c.height = 64;
+        const g = c.getContext("2d");
+        const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grad.addColorStop(0, innerColor);
+        grad.addColorStop(0.22, midColor);
+        grad.addColorStop(0.55, outerColor);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 64, 64);
+        return c;
+      };
+      this.spriteGold = makeSprite(
+        "rgba(255, 252, 232, 1.0)",
+        "rgba(255, 214, 108, 0.85)",
+        "rgba(255, 168, 48, 0.22)"
+      );
+      this.spriteWarm = makeSprite(
+        "rgba(255, 255, 255, 1.0)",
+        "rgba(255, 240, 205, 0.82)",
+        "rgba(255, 218, 148, 0.20)"
+      );
+    }
+
+    _initFireflySystems() {
+      // 36 contour-tracing fireflies covering all extracted NMS portrait ridges.
+      this.tracerFireflies = [];
+      for (let i = 0; i < 36; i++) {
+        this.tracerFireflies.push({
+          pathIdx: 0,
+          reverse: i % 2 === 1,
+          stagger: (i % 6) * 0.055,
+          hoverNx: 0.15 + Math.random() * 0.7,
+          hoverNy: 0.12 + Math.random() * 0.76,
+          flutterAmp: 3.5 + Math.random() * 4.5,
+          flutterFreq: 2.4 + Math.random() * 2.2,
+          phase: Math.random() * Math.PI * 2,
+          size: 14 + (i % 4) * 2.5,
+          isGold: i % 3 !== 2,
+          prevX: 0,
+          prevY: 0,
+          hasPrev: false,
+        });
+      }
+
+      // 140 pre-allocated sparkling trail motes (zero runtime allocation).
+      this.sparkPool = [];
+      for (let i = 0; i < 140; i++) {
+        this.sparkPool.push({
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 1,
+          size: 8,
+          isGold: i % 2 === 0,
+        });
+      }
+
+      // 140 luminous wave particles riding Phase 3's reveal wavefront.
+      this.waveParticles = [];
+      for (let i = 0; i < 140; i++) {
+        this.waveParticles.push({
+          angle: (i / 140) * Math.PI * 2 + (Math.random() - 0.5) * 0.08,
+          radialJitter: (Math.random() - 0.5) * 0.08,
+          size: 11 + (i % 5) * 2.5,
+          phase: Math.random() * Math.PI * 2,
+          isGold: i % 3 !== 1,
+        });
+      }
+
+      // 14 serene drifting fireflies for Phase 4 (steady-state revealed portrait).
+      this.driftingFireflies = [];
+      for (let i = 0; i < 14; i++) {
+        this.driftingFireflies.push({
+          nx: Math.random(),
+          ny: Math.random(),
+          vx: (Math.random() - 0.5) * 0.012,
+          vy: (Math.random() - 0.5) * 0.010,
+          swayAmp: 0.008 + Math.random() * 0.012,
+          swayFreq: 0.55 + Math.random() * 0.9,
+          blinkFreq: 1.1 + Math.random() * 1.4,
+          phase: Math.random() * Math.PI * 2,
+          size: 14 + (i % 4) * 3,
+          isGold: i % 3 !== 2,
+        });
+      }
+    }
+
+    _assignFireflyContours() {
+      const count = this.contours.length;
+      for (let i = 0; i < this.tracerFireflies.length; i++) {
+        this.tracerFireflies[i].pathIdx = count > 0 ? i % count : 0;
+        this.tracerFireflies[i].hasPrev = false;
+      }
+    }
+
+    _sampleContourPoint(path, u, reverse) {
+      if (!path || path.length === 0) return [0.5, 0.45];
+      if (path.length === 1) return path[0];
+      const t = Math.max(0, Math.min(1, reverse ? 1 - u : u));
+      const scaled = t * (path.length - 1);
+      const idx = Math.min(path.length - 2, Math.floor(scaled));
+      const frac = scaled - idx;
+      const p0 = path[idx];
+      const p1 = path[idx + 1];
+      return [p0[0] + (p1[0] - p0[0]) * frac, p0[1] + (p1[1] - p0[1]) * frac];
+    }
+
+    _spawnTrailSpark(x, y, isGold) {
+      const s = this.sparkPool[this._sparkCursor];
+      this._sparkCursor = (this._sparkCursor + 1) % this.sparkPool.length;
+      s.x = x + (Math.random() - 0.5) * 4;
+      s.y = y + (Math.random() - 0.5) * 4;
+      s.vx = (Math.random() - 0.5) * 14;
+      s.vy = -4 - Math.random() * 14;
+      s.maxLife = 0.55 + Math.random() * 0.55;
+      s.life = s.maxLife;
+      s.size = 7 + Math.random() * 7;
+      s.isGold = isGold;
+    }
+
     _startLoop() {
       const tick = (now) => {
         const dtMs = Math.min(60, Math.max(1, now - this.lastFrameTime));
@@ -620,20 +775,49 @@
       const dtSec = dtMs / 1000;
       this.revealElapsed += dtMs * speed;
 
-      const mode = config.animation_mode || "radial_astral";
-      const totalRevealTime = mode === "instant" ? 1 : this.revealDurationMs;
-      const globalProgress = Math.min(1.4, this.revealElapsed / totalRevealTime);
+      const mode = config.animation_mode || "firefly_contour";
+      const isFireflyMode = mode === "firefly_contour";
+      const revealSec = this.revealElapsed / 1000;
+
+      let globalProgress;
+      let backdropAlpha = 1.0;
+
+      if (isFireflyMode) {
+        if (this.allSettled) {
+          globalProgress = 1.4;
+          backdropAlpha = 1.0;
+        } else {
+          // Phase 1 (0..1s): dark awakening; Phase 2 (0.85..3.25s): contour trace;
+          // Phase 3 (3.05..5.35s): luminous wave character reveal.
+          const waveRaw = Math.max(0, (revealSec - 3.05) / 2.25);
+          globalProgress = Math.min(1.4, waveRaw);
+          const tBg = Math.max(0, Math.min(1, (revealSec - 2.35) / 2.2));
+          backdropAlpha = tBg * tBg * (3 - 2 * tBg);
+        }
+      } else {
+        const totalRevealTime = mode === "instant" ? 1 : this.revealDurationMs;
+        globalProgress = Math.min(1.4, this.revealElapsed / totalRevealTime);
+        backdropAlpha = 1.0;
+      }
+
+      if (typeof config.onRevealProgress === "function") {
+        config.onRevealProgress(backdropAlpha);
+      }
 
       const targetStrength =
         pointer.active && (config.cursor_magicka || mode === "cursor_magicka") ? 1.0 : 0.0;
       pointer.strength += (targetStrength - pointer.strength) * Math.min(1, dtSec * 10);
 
+      // Start completely pitch black when backdropAlpha == 0; fade in ambient world smoothly.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (this.ambientBuffer.width > 0 && this.portrait) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, width, height);
+
+      if (backdropAlpha > 0.01 && this.ambientBuffer.width > 0 && this.portrait) {
+        ctx.save();
+        ctx.globalAlpha = backdropAlpha;
         ctx.drawImage(this.ambientBuffer, 0, 0, width, height);
-      } else {
-        ctx.fillStyle = "#020205";
-        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
       }
 
       faceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -651,22 +835,30 @@
       const frameW = gridW + padX * 2;
       const frameH = gridH + padY * 2;
 
-      // Render low-opacity falling ASCII characters & floating particles strictly behind portrait frame.
-      this._renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH);
-      if (config.particles) {
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 0, mode === "stardust_embers"
-        );
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 1, mode === "stardust_embers"
-        );
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 2, mode === "stardust_embers"
-        );
-      }
+      // Render low-opacity falling ASCII characters & ambient particles scaled by backdropAlpha.
+      if (backdropAlpha > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = backdropAlpha;
+        this._renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH);
+        if (config.particles) {
+          this._renderParticleLayer(
+            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 0, mode === "stardust_embers"
+          );
+          this._renderParticleLayer(
+            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 1, mode === "stardust_embers"
+          );
+          this._renderParticleLayer(
+            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 2, mode === "stardust_embers"
+          );
+        }
+        ctx.restore();
 
-      // Delicate glowing frame, soft depth shadow, and pure obsidian portrait backing.
-      this._renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH);
+        // Delicate glowing frame, soft depth shadow, and pure obsidian portrait backing.
+        ctx.save();
+        ctx.globalAlpha = backdropAlpha;
+        this._renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH);
+        ctx.restore();
+      }
 
       // 1. Update subtle shimmer map on midtone cells after reveal settles.
       if (config.shimmer && globalProgress >= 0.85) {
@@ -740,9 +932,16 @@
             charToDraw = scrambleSet[sIdx];
           }
           const lumScale = localT + Math.sin(localT * Math.PI) * 0.28;
-          const r = Math.min(255, Math.max(0, (this.cellR[i] * lumScale) | 0));
-          const g = Math.min(255, Math.max(0, (this.cellG[i] * lumScale) | 0));
-          const b = Math.min(255, Math.max(0, (this.cellB[i] * lumScale) | 0));
+          let r = Math.min(255, Math.max(0, (this.cellR[i] * lumScale) | 0));
+          let g = Math.min(255, Math.max(0, (this.cellG[i] * lumScale) | 0));
+          let b = Math.min(255, Math.max(0, (this.cellB[i] * lumScale) | 0));
+          if (isFireflyMode && localT < 0.72) {
+            // Brief warm golden-white spark as the luminous particle wave reveals each glyph.
+            const spark = (1.0 - localT / 0.72) * 0.65;
+            r = Math.min(255, (r * (1 - spark) + 255 * spark) | 0);
+            g = Math.min(255, (g * (1 - spark) + 226 * spark) | 0);
+            b = Math.min(255, (b * (1 - spark) + 150 * spark) | 0);
+          }
           if (r === 0 && g === 0 && b === 0) continue;
 
           const px = originX + (this.cellCol[i] + 0.5) * cellW;
@@ -1005,6 +1204,191 @@
         ctx.moveTo(originX, scanY);
         ctx.lineTo(originX + gridW, scanY);
         ctx.stroke();
+        ctx.restore();
+      }
+
+      // 11. Firefly contour tracers, luminous wave particles, and Phase 4 drifting fireflies.
+      if (isFireflyMode) {
+        this._renderFireflyExperience(
+          ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH
+        );
+      }
+    }
+
+    _renderFireflyExperience(
+      ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH
+    ) {
+      const { trailCtx, trailBuffer, layout } = this;
+      const { dpr } = layout;
+      const tNow = now * 0.001;
+      const isMono = this.activeColorMode === "monochrome";
+
+      // Keep contour trails crisp during Phase 2 sketching; fade gracefully during Phase 3 reveal.
+      const fadeAlpha = this.allSettled ? 0.065 : revealSec > 3.1 ? 0.038 : 0.005;
+      trailCtx.save();
+      trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      trailCtx.globalCompositeOperation = "destination-out";
+      trailCtx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
+      trailCtx.fillRect(0, 0, width, height);
+      trailCtx.restore();
+
+      // Phase 1 & 2: Tracer fireflies glide organically along actual facial/hair/shoulder contours.
+      if (!this.allSettled && revealSec < 4.2) {
+        const tracerOpacity =
+          revealSec < 0.7
+            ? Math.max(0, revealSec / 0.7)
+            : revealSec > 3.2
+              ? Math.max(0, 1.0 - (revealSec - 3.2) / 1.0)
+              : 1.0;
+
+        if (tracerOpacity > 0.01) {
+          trailCtx.save();
+          trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          trailCtx.globalCompositeOperation = "lighter";
+          trailCtx.lineCap = "round";
+
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+
+          for (const f of this.tracerFireflies) {
+            const path = this.contours[f.pathIdx];
+            const startPt = this._sampleContourPoint(path, 0, f.reverse);
+            const startPx = originX + startPt[0] * gridW;
+            const startPy = originY + startPt[1] * gridH;
+
+            let curX;
+            let curY;
+            const traceStart = 0.85 + f.stagger;
+            const traceDuration = 2.15;
+
+            if (revealSec < traceStart) {
+              // Phase 1: gentle hover/converge from dark space toward contour start.
+              const approach = Math.max(0, Math.min(1, revealSec / Math.max(0.1, traceStart)));
+              const ease = approach * approach * (3 - 2 * approach);
+              const hx = originX + f.hoverNx * gridW;
+              const hy = originY + f.hoverNy * gridH;
+              const flutterX = Math.sin(tNow * f.flutterFreq + f.phase) * f.flutterAmp * (1.2 - ease * 0.7);
+              const flutterY = Math.cos(tNow * f.flutterFreq * 0.85 + f.phase) * f.flutterAmp * (1.2 - ease * 0.7);
+              curX = hx + (startPx - hx) * ease + flutterX;
+              curY = hy + (startPy - hy) * ease + flutterY;
+            } else {
+              // Phase 2: tight organic travel along actual NMS photo contours.
+              const rawU = Math.max(0, Math.min(1, (revealSec - traceStart) / traceDuration));
+              const u = rawU * rawU * (3 - 2 * rawU);
+              const pt = this._sampleContourPoint(path, u, f.reverse);
+              const fx = Math.sin(tNow * f.flutterFreq * 1.4 + f.phase) * (f.flutterAmp * 0.14);
+              const fy = Math.cos(tNow * f.flutterFreq * 1.2 + f.phase) * (f.flutterAmp * 0.14);
+              curX = originX + pt[0] * gridW + fx;
+              curY = originY + pt[1] * gridH + fy;
+
+              if (f.hasPrev && rawU < 1.0) {
+                trailCtx.strokeStyle = f.isGold
+                  ? `rgba(255, 214, 114, ${(0.46 * tracerOpacity).toFixed(3)})`
+                  : `rgba(255, 246, 222, ${(0.40 * tracerOpacity).toFixed(3)})`;
+                trailCtx.lineWidth = 2.1;
+                trailCtx.beginPath();
+                trailCtx.moveTo(f.prevX, f.prevY);
+                trailCtx.lineTo(curX, curY);
+                trailCtx.stroke();
+
+                if (Math.random() < 0.36 * speed) {
+                  this._spawnTrailSpark(curX, curY, f.isGold);
+                }
+              }
+            }
+
+            f.prevX = curX;
+            f.prevY = curY;
+            f.hasPrev = true;
+
+            const wingPulse = 0.65 + 0.35 * Math.sin(tNow * 6.0 + f.phase);
+            const drawSize = f.size * (0.85 + 0.25 * wingPulse);
+            ctx.globalAlpha = tracerOpacity * wingPulse;
+            const sprite = f.isGold ? this.spriteGold : this.spriteWarm;
+            ctx.drawImage(sprite, curX - drawSize * 0.5, curY - drawSize * 0.5, drawSize, drawSize);
+          }
+
+          ctx.restore();
+          trailCtx.restore();
+        }
+      }
+
+      // Composite offscreen glowing contour trails onto main canvas.
+      if (!this.allSettled || revealSec < 6.5) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.drawImage(trailBuffer, 0, 0, width, height);
+        ctx.restore();
+      }
+
+      // Update & draw sparkling trail motes.
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (const s of this.sparkPool) {
+        if (s.life <= 0) continue;
+        s.life -= dtSec * speed;
+        if (s.life <= 0) continue;
+        s.x += s.vx * dtSec * speed;
+        s.y += s.vy * dtSec * speed;
+        const alpha = Math.max(0, s.life / s.maxLife);
+        ctx.globalAlpha = alpha * 0.85;
+        const sprite = s.isGold ? this.spriteGold : this.spriteWarm;
+        ctx.drawImage(sprite, s.x - s.size * 0.5, s.y - s.size * 0.5, s.size, s.size);
+      }
+      ctx.restore();
+
+      // Phase 3: Expanding magical wave of luminous particles triggering character reveal.
+      if (!this.allSettled && globalProgress > 0.01 && globalProgress < 1.18) {
+        const cx = originX + gridW * 0.5;
+        const cy = originY + gridH * 0.44;
+        const maxR = Math.hypot(gridW * 0.52, gridH * 0.58);
+        const waveR = Math.min(1.05, globalProgress) * maxR;
+        const waveFade = globalProgress > 0.88 ? Math.max(0, 1.0 - (globalProgress - 0.88) / 0.30) : 1.0;
+
+        if (waveFade > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          for (const wp of this.waveParticles) {
+            const r = waveR * (1.0 + wp.radialJitter) + Math.sin(tNow * 4 + wp.phase) * 8;
+            const px = cx + Math.cos(wp.angle) * r;
+            const py = cy + Math.sin(wp.angle) * r * 1.08;
+            const shimmer = 0.55 + 0.45 * Math.sin(tNow * 7 + wp.phase);
+            ctx.globalAlpha = waveFade * shimmer * 0.78;
+            const sprite = !isMono && wp.isGold ? this.spriteGold : this.spriteWarm;
+            ctx.drawImage(sprite, px - wp.size * 0.5, py - wp.size * 0.5, wp.size, wp.size);
+          }
+          ctx.restore();
+        }
+      }
+
+      // Phase 4: Slowly drifting serene fireflies after the portrait is revealed.
+      if (revealSec > 4.2) {
+        const driftFade = Math.min(1.0, (revealSec - 4.2) / 1.4);
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (const df of this.driftingFireflies) {
+          df.nx += (df.vx + Math.sin(tNow * df.swayFreq + df.phase) * df.swayAmp) * dtSec * speed;
+          df.ny += (df.vy + Math.cos(tNow * df.swayFreq * 0.8 + df.phase) * df.swayAmp) * dtSec * speed;
+
+          if (df.nx < -0.03) df.nx = 1.03;
+          if (df.nx > 1.03) df.nx = -0.03;
+          if (df.ny < -0.03) df.ny = 1.03;
+          if (df.ny > 1.03) df.ny = -0.03;
+
+          const px = df.nx * width;
+          const py = df.ny * height;
+          const inCoreFace =
+            px > originX + gridW * 0.24 &&
+            px < originX + gridW * 0.76 &&
+            py > originY + gridH * 0.16 &&
+            py < originY + gridH * 0.76;
+
+          const blink = 0.30 + 0.70 * Math.pow(0.5 + 0.5 * Math.sin(tNow * df.blinkFreq + df.phase), 1.6);
+          ctx.globalAlpha = driftFade * blink * (inCoreFace ? 0.22 : 0.72);
+          const sprite = !isMono && df.isGold ? this.spriteGold : this.spriteWarm;
+          const sz = df.size * (0.85 + 0.25 * blink);
+          ctx.drawImage(sprite, px - sz * 0.5, py - sz * 0.5, sz, sz);
+        }
         ctx.restore();
       }
     }

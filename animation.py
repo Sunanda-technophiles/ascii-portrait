@@ -1,4 +1,4 @@
-"""Animation modes, reveal choreography, and standalone true-color HTML exporter."""
+"""Animation modes, facial contour extraction, reveal choreography, and standalone HTML exporter."""
 
 from __future__ import annotations
 
@@ -6,12 +6,13 @@ from dataclasses import asdict, dataclass
 import html
 import json
 import math
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 from ascii_generator import AsciiPortrait
 
 
 ANIMATION_MODES: Dict[str, str] = {
+    "firefly_contour": "Firefly Contour Reveal",
     "radial_astral": "Radial Astral Pulse",
     "arcane_rune": "Arcane Rune Decode",
     "cursor_magicka": "Interactive Cursor Lantern",
@@ -27,7 +28,7 @@ class AnimationSettings:
     """Configuration for browser true-color ASCII portrait animations."""
 
     speed: float = 1.0
-    animation_mode: str = "radial_astral"
+    animation_mode: str = "firefly_contour"
     bloom_intensity: float = 0.85
     scanline: bool = True
     particles: bool = True
@@ -40,8 +41,10 @@ class AnimationSettings:
             mode = "radial_astral"
         elif mode == "rain":
             mode = "arcane_rune"
+        elif mode == "firefly":
+            mode = "firefly_contour"
         if mode not in ANIMATION_MODES:
-            mode = "radial_astral"
+            mode = "firefly_contour"
 
         return AnimationSettings(
             speed=max(0.2, min(3.0, float(self.speed))),
@@ -79,7 +82,196 @@ class OverlaySettings:
         return asdict(self.normalized())
 
 
-def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "radial_astral") -> List[List[float]]:
+def extract_portrait_contours(
+    portrait: AsciiPortrait,
+    max_paths: int = 24,
+    max_points_per_path: int = 80,
+) -> List[List[List[float]]]:
+    """Extract crisp, ordered 1-pixel skeletal contour paths from the actual photo.
+
+    Uses Sobel gradient orientation + Non-Maximum Suppression (NMS) on the
+    portrait's luminance/edge grids, followed by bidirectional ridge chaining,
+    so fireflies trace the real hair, eyes, eyebrows, nose, lips, jawline,
+    glasses, and shoulders of whichever photograph was uploaded.
+    """
+    rows = portrait.rows
+    cols = portrait.columns
+    if rows < 6 or cols < 6 or not portrait.intensities:
+        return []
+
+    lum = portrait.intensities
+    cols_rgb = portrait.colors
+
+    # 1. Compute color-aware 3x3 Sobel magnitude & orientation on foreground cells.
+    # Including RGB channel gradients captures dark hair / coloured clothing boundaries
+    # even where grayscale luminance contrast is subtle.
+    mag = [[0.0] * cols for _ in range(rows)]
+    ang = [[0.0] * cols for _ in range(rows)]
+    nonzero_mags: List[float] = []
+
+    for y in range(1, rows - 1):
+        row_m1 = lum[y - 1]
+        row_0 = lum[y]
+        row_p1 = lum[y + 1]
+        line = portrait.lines[y]
+        has_rgb = bool(cols_rgb and y + 1 < len(cols_rgb))
+        for x in range(1, cols - 1):
+            if line[x] == " ":
+                continue
+            gx = (
+                (row_m1[x + 1] + 2 * row_0[x + 1] + row_p1[x + 1])
+                - (row_m1[x - 1] + 2 * row_0[x - 1] + row_p1[x - 1])
+            )
+            gy = (
+                (row_p1[x - 1] + 2 * row_p1[x] + row_p1[x + 1])
+                - (row_m1[x - 1] + 2 * row_m1[x] + row_m1[x + 1])
+            )
+            m = 0.25 * math.hypot(gx, gy)
+            if has_rgb:
+                c_l = cols_rgb[y][x - 1]
+                c_r = cols_rgb[y][x + 1]
+                c_u = cols_rgb[y - 1][x]
+                c_d = cols_rgb[y + 1][x]
+                cgx = max(abs(c_r[0] - c_l[0]), abs(c_r[1] - c_l[1]), abs(c_r[2] - c_l[2])) * 0.5
+                cgy = max(abs(c_d[0] - c_u[0]), abs(c_d[1] - c_u[1]), abs(c_d[2] - c_u[2])) * 0.5
+                m = max(m, math.hypot(cgx, cgy) * 0.85)
+            if portrait.edges and y < len(portrait.edges) and x < len(portrait.edges[y]):
+                m = max(m, float(portrait.edges[y][x]))
+            mag[y][x] = m
+            ang[y][x] = math.atan2(gy, gx)
+            if m > 4.0:
+                nonzero_mags.append(m)
+
+    if len(nonzero_mags) < 20:
+        return []
+
+    nonzero_mags.sort()
+    low_thresh = max(7.0, nonzero_mags[int(len(nonzero_mags) * 0.38)])
+
+    # 2. Non-Maximum Suppression (NMS) along gradient direction -> 1px skeletal edges.
+    ridge = [[0.0] * cols for _ in range(rows)]
+    ridge_pts: List[Tuple[float, int, int]] = []
+
+    for y in range(1, rows - 1):
+        for x in range(1, cols - 1):
+            m = mag[y][x]
+            if m < low_thresh:
+                continue
+            deg = (math.degrees(ang[y][x]) + 180.0) % 180.0
+            if deg < 22.5 or deg >= 157.5:
+                n1, n2 = mag[y][x - 1], mag[y][x + 1]
+            elif deg < 67.5:
+                n1, n2 = mag[y - 1][x + 1], mag[y + 1][x - 1]
+            elif deg < 112.5:
+                n1, n2 = mag[y - 1][x], mag[y + 1][x]
+            else:
+                n1, n2 = mag[y - 1][x - 1], mag[y + 1][x + 1]
+
+            if m >= n1 and m >= n2:
+                ridge[y][x] = m
+                ridge_pts.append((m, x, y))
+
+    if len(ridge_pts) < 12:
+        return []
+
+    # 3. Bidirectional ridge chaining (8-connected + small 2px gap bridging).
+    ridge_pts.sort(key=lambda item: item[0], reverse=True)
+    visited = [[False] * cols for _ in range(rows)]
+    chains: List[Tuple[float, List[Tuple[int, int]]]] = []
+
+    def step_chain(start_x: int, start_y: int, init_dx: float, init_dy: float, max_steps: int) -> List[Tuple[int, int]]:
+        pts: List[Tuple[int, int]] = []
+        cx, cy = start_x, start_y
+        dx_dir, dy_dir = init_dx, init_dy
+
+        for _ in range(max_steps):
+            best_score = -1e9
+            best_xy: Tuple[int, int] | None = None
+
+            # Search radius 1 first (tight 8-connected), fall back to radius 2 for tiny breaks.
+            for radius in (1, 2):
+                for ny in range(max(1, cy - radius), min(rows - 1, cy + radius + 1)):
+                    for nx in range(max(1, cx - radius), min(cols - 1, cx + radius + 1)):
+                        if nx == cx and ny == cy:
+                            continue
+                        if visited[ny][nx]:
+                            continue
+                        rm = ridge[ny][nx]
+                        if rm <= 0.0:
+                            continue
+                        vx, vy = nx - cx, ny - cy
+                        dist = math.hypot(vx, vy)
+                        score = rm - dist * 6.0
+                        if dx_dir != 0.0 or dy_dir != 0.0:
+                            dot = (vx * dx_dir + vy * dy_dir) / dist
+                            if dot < 0.15:
+                                continue  # follow smooth natural edges, avoid noisy foliage loops
+                            score += dot * 16.0
+                        if score > best_score:
+                            best_score = score
+                            best_xy = (nx, ny)
+                if best_xy is not None:
+                    break
+
+            if best_xy is None:
+                break
+
+            nx, ny = best_xy
+            vx, vy = nx - cx, ny - cy
+            d = math.hypot(vx, vy) or 1.0
+            dx_dir, dy_dir = vx / d, vy / d
+            visited[ny][nx] = True
+            pts.append((nx, ny))
+            cx, cy = nx, ny
+
+        return pts
+
+    for _, sx, sy in ridge_pts:
+        if visited[sy][sx]:
+            continue
+        visited[sy][sx] = True
+
+        # Determine initial tangent perpendicular to Sobel gradient.
+        tx = -math.sin(ang[sy][sx])
+        ty = math.cos(ang[sy][sx])
+
+        fwd = step_chain(sx, sy, tx, ty, max_points_per_path // 2)
+        bwd = step_chain(sx, sy, -tx, -ty, max_points_per_path // 2)
+        full_chain = list(reversed(bwd)) + [(sx, sy)] + fwd
+
+        if len(full_chain) >= 6:
+            # Score continuous structural contours higher than isolated corner speckles.
+            energy = sum(ridge[py][px] for px, py in full_chain)
+            avg_x = sum(px for px, _ in full_chain) / (len(full_chain) * cols)
+            avg_y = sum(py for _, py in full_chain) / (len(full_chain) * rows)
+            corner_dist = math.hypot(avg_x - 0.5, avg_y - 0.48)
+            spatial_weight = 1.15 - min(0.45, corner_dist * 0.55)
+            chains.append((energy * (1.0 + 0.03 * len(full_chain)) * spatial_weight, full_chain))
+
+    chains.sort(key=lambda item: item[0], reverse=True)
+    chosen = [c for _, c in chains[:max_paths]]
+
+    smooth_paths: List[List[List[float]]] = []
+    for chain in chosen:
+        smoothed: List[List[float]] = []
+        n = len(chain)
+        for i in range(n):
+            if i == 0 or i == n - 1:
+                sx, sy = float(chain[i][0]), float(chain[i][1])
+            else:
+                p0, p1, p2 = chain[i - 1], chain[i], chain[i + 1]
+                sx = (p0[0] + 2.0 * p1[0] + p2[0]) * 0.25
+                sy = (p0[1] + 2.0 * p1[1] + p2[1]) * 0.25
+            smoothed.append([
+                round((sx + 0.5) / cols, 4),
+                round((sy + 0.5) / rows, 4),
+            ])
+        smooth_paths.append(smoothed)
+
+    return smooth_paths
+
+
+def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "firefly_contour") -> List[List[float]]:
     """Compute normalized [0.0 .. 1.0] per-cell reveal timings.
 
     Timings control only when glyphs materialize and never alter resting
@@ -114,6 +306,10 @@ def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "radial
                 d = dist * 0.55 + (1.0 - lum) * 0.28 + jitter * 0.17
             elif animation_mode == "stardust_embers":
                 d = (1.0 - y / max(1, rows - 1)) * 0.78 + jitter * 0.22
+            elif animation_mode == "firefly_contour":
+                # Radial facial wave sweeping outward after contour tracing completes.
+                dist = math.hypot(x - cx, (y - cy) * 1.12) / max_dist
+                d = dist * 0.82 + jitter * 0.18
             else:
                 dist = math.hypot(x - cx, (y - cy) * 1.15) / max_dist
                 d = dist * 0.84 + jitter * 0.16
@@ -130,11 +326,12 @@ def build_standalone_html(
     overlay_settings: OverlaySettings,
     animation_js: str,
 ) -> str:
-    """Create a self-contained pure-black animated HTML export with full true-color RGB matrix."""
+    """Create a self-contained pure-black animated HTML export with contours & firefly reveal."""
     anim = anim_settings.normalized()
     overlay = overlay_settings.normalized()
     payload = portrait.to_payload()
     payload["delays"] = compute_reveal_delays(portrait, anim.animation_mode)
+    payload["contours"] = extract_portrait_contours(portrait)
 
     data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     anim_json = json.dumps(anim.to_dict(), separators=(",", ":"))
@@ -229,18 +426,28 @@ def build_standalone_html(
       const portraitData = {data_json};
       const animConfig = {anim_json};
       const overlayConfig = {overlay_json};
-      const canvas = document.getElementById('asciiCanvas');
-      const renderer = new AsciiPortraitAnimator(canvas, animConfig);
-      renderer.setPortrait(portraitData);
-
       const overlayEl = document.getElementById('overlayTitle');
+      let overlayGate = 1.0;
       function applyOverlay(cfg) {{
         overlayEl.textContent = cfg.text || '';
         overlayEl.className = 'typography-overlay pos-' + (cfg.position || 'bottom');
-        overlayEl.style.opacity = cfg.position === 'hidden' ? '0' : String(cfg.opacity ?? 0.9);
+        const baseOp = cfg.position === 'hidden' ? 0 : (cfg.opacity ?? 0.9);
+        overlayEl.style.opacity = String(baseOp * overlayGate);
         const baseVw = Math.min(window.innerWidth * 0.075, 86);
         overlayEl.style.fontSize = Math.max(22, Math.round(baseVw * (cfg.size || 1))) + 'px';
       }}
+      const canvas = document.getElementById('asciiCanvas');
+      const renderer = new AsciiPortraitAnimator(canvas, {{
+        ...animConfig,
+        onRevealProgress: (alpha) => {{
+          if (Math.abs(overlayGate - alpha) > 0.015) {{
+            overlayGate = alpha;
+            const baseOp = overlayConfig.position === 'hidden' ? 0 : (overlayConfig.opacity ?? 0.9);
+            overlayEl.style.opacity = String(baseOp * alpha);
+          }}
+        }},
+      }});
+      renderer.setPortrait(portraitData);
       applyOverlay(overlayConfig);
       window.addEventListener('resize', () => applyOverlay(overlayConfig));
 

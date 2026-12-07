@@ -99,7 +99,8 @@
           <label for="animModeSelect">Animation Style</label>
         </div>
         <select id="animModeSelect">
-          <option value="radial_astral" selected>Radial Astral Pulse</option>
+          <option value="firefly_contour" selected>Firefly Contour Reveal</option>
+          <option value="radial_astral">Radial Astral Pulse</option>
           <option value="arcane_rune">Arcane Rune Decode</option>
           <option value="cursor_magicka">Interactive Cursor Lantern</option>
           <option value="stardust_embers">Floating Stardust &amp; Motes</option>
@@ -376,16 +377,29 @@
         document.getElementById("overlayOpacityVal").textContent = Math.round(parseFloat(controls.overlayOpacity.value) * 100) + "%";
       }
 
+      let animator = null;
+      let overlayGate = 1.0;
+
       function applyOverlay() {
         const cfg = getOverlayConfig();
         overlayTitle.textContent = cfg.text;
         overlayTitle.className = "typography-overlay pos-" + cfg.position;
-        overlayTitle.style.opacity = cfg.position === "hidden" ? "0" : String(cfg.opacity);
+        const targetOpacity = cfg.position === "hidden" ? 0 : cfg.opacity;
+        overlayTitle.style.opacity = String(targetOpacity * overlayGate);
         const basePx = Math.min(window.innerWidth * 0.075, 86);
         overlayTitle.style.fontSize = Math.max(20, Math.round(basePx * cfg.size)) + "px";
       }
 
-      const animator = new AsciiPortraitAnimator(canvas, getAnimConfig());
+      animator = new AsciiPortraitAnimator(canvas, {
+        ...getAnimConfig(),
+        onRevealProgress: (alpha) => {
+          if (Math.abs(overlayGate - alpha) > 0.015) {
+            overlayGate = alpha;
+            const cfg = getOverlayConfig();
+            overlayTitle.style.opacity = cfg.position === "hidden" ? "0" : String(cfg.opacity * alpha);
+          }
+        },
+      });
 
       async function generatePortrait(preserveProgress = false) {
         try {
