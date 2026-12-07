@@ -13,10 +13,6 @@
   </main>
 
   <div class="floating-bar" id="floatingBar">
-    <div class="mode-switch" role="group" aria-label="Rendering Mode">
-      <button class="mode-btn" id="floatBwBtn" type="button" data-mode="monochrome" title="Black &amp; White mode (M)">B&amp;W</button>
-      <button class="mode-btn active" id="floatColorBtn" type="button" data-mode="true_color" title="Full Colour mode (M)">Colour</button>
-    </div>
     <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
     <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
@@ -93,6 +89,11 @@
 
     <section class="section">
       <div class="section-title">Animation &amp; Magicka</div>
+
+      <div class="mode-switch mode-switch-drawer" role="group" aria-label="Still or Live Portrait">
+        <button class="mode-btn active" id="drawerStillBtn" type="button" data-live="false">Still</button>
+        <button class="mode-btn" id="drawerLiveBtn" type="button" data-live="true">Live</button>
+      </div>
 
       <div class="field">
         <div class="field-head">
@@ -279,11 +280,14 @@
       const toastEl = document.getElementById("statusToast");
       const saturationField = document.getElementById("saturationField");
       const modeButtons = [
-        document.getElementById("floatBwBtn"),
-        document.getElementById("floatColorBtn"),
         document.getElementById("drawerBwBtn"),
         document.getElementById("drawerColorBtn"),
       ];
+      const liveButtons = [
+        document.getElementById("drawerStillBtn"),
+        document.getElementById("drawerLiveBtn"),
+      ];
+      let liveMode = false;
 
       const controls = {
         colorMode: document.getElementById("colorModeSelect"),
@@ -332,6 +336,7 @@
           particles: controls.particles.checked,
           shimmer: controls.shimmer.checked,
           cursor_magicka: controls.magicka.checked,
+          live_mode: liveMode,
         };
       }
 
@@ -514,10 +519,30 @@
       ].forEach((el) => {
         el.addEventListener("input", () => scheduleGenerate(true));
       });
+      function syncLiveUI(isLive) {
+        liveMode = Boolean(isLive);
+        liveButtons.forEach((btn) => {
+          if (!btn) return;
+          const btnLive = btn.getAttribute("data-live") === "true";
+          btn.classList.toggle("active", btnLive === liveMode);
+        });
+      }
+
+      function switchLiveMode(isLive) {
+        syncLiveUI(isLive);
+        // Preserves generated portrait & existing reveal state with zero regeneration.
+        animator.setLiveMode(liveMode);
+        showToast(liveMode ? "LIVE mode active (hair, lighting & depth)" : "STILL mode active");
+      }
+
       controls.colorMode.addEventListener("change", () => switchColorMode(controls.colorMode.value));
       modeButtons.forEach((btn) => {
         if (!btn) return;
         btn.addEventListener("click", () => switchColorMode(btn.getAttribute("data-mode")));
+      });
+      liveButtons.forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener("click", () => switchLiveMode(btn.getAttribute("data-live") === "true"));
       });
       [controls.polarity, controls.removeBg].forEach((el) => {
         el.addEventListener("change", () => scheduleGenerate(true));
@@ -599,10 +624,14 @@
           const next = controls.colorMode.value === "monochrome" ? "true_color" : "monochrome";
           switchColorMode(next);
         }
+        if (e.key === "l" || e.key === "L") {
+          switchLiveMode(!liveMode);
+        }
       });
 
       updateValueReadouts();
       syncModeUI(controls.colorMode.value);
+      syncLiveUI(liveMode);
       applyOverlay();
       generatePortrait(false);
     })();

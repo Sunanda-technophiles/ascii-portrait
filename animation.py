@@ -34,6 +34,7 @@ class AnimationSettings:
     particles: bool = True
     shimmer: bool = True
     cursor_magicka: bool = True
+    live_mode: bool = False
 
     def normalized(self) -> "AnimationSettings":
         mode = self.animation_mode
@@ -54,6 +55,7 @@ class AnimationSettings:
             particles=bool(self.particles),
             shimmer=bool(self.shimmer),
             cursor_magicka=bool(self.cursor_magicka),
+            live_mode=bool(self.live_mode),
         )
 
     def to_dict(self) -> dict:

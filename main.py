@@ -90,6 +90,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
         particles=bool(anim_raw.get("particles", True)),
         shimmer=bool(anim_raw.get("shimmer", True)),
         cursor_magicka=bool(anim_raw.get("cursor_magicka", True)),
+        live_mode=bool(anim_raw.get("live_mode", params.get("live_mode", False))),
     ).normalized()
 
     ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}
