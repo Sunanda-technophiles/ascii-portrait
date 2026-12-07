@@ -10,6 +10,7 @@
   const ARCANE_RUNES = ["ᚠ", "ᚢ", "ᚦ", "ᚨ", "ᚱ", "ᚲ", "ᚷ", "ᚹ", "✦", "✧", "⋆"];
   const STANDARD_SCRAMBLE = "087?+=*:-.";
   const LIVING_CYCLE_GLYPHS = ["7", "?", "+", "=", "*", "-"];
+  const FALLING_GLYPHS = ["0", "8", "7", "?", "+", "=", ":", ".", "-"];
   const PARTICLE_GLYPHS = ["✦", "✧", "·", "*"];
 
   class AsciiPortraitAnimator {
@@ -29,6 +30,10 @@
       // 1/4-resolution offscreen buffer for hardware-accelerated true-color optical bloom.
       this.glowBuffer = document.createElement("canvas");
       this.glowCtx = this.glowBuffer.getContext("2d");
+
+      // Offscreen pre-baked ambient purple-blue radial backdrop (re-rendered only on resize).
+      this.ambientBuffer = document.createElement("canvas");
+      this.ambientCtx = this.ambientBuffer.getContext("2d");
 
       this.config = Object.assign(
         {
@@ -78,6 +83,7 @@
       this._activeIndices = [];
 
       this.particles = [];
+      this.fallingStreams = [];
       this.shimmerMap = new Map();
 
       this.pointer = {
@@ -120,6 +126,7 @@
 
       this.resize();
       this._initParticles();
+      this._initFallingStreams();
       this._startLoop();
     }
 
@@ -389,6 +396,9 @@
       this.glowBuffer.width = Math.max(100, Math.floor(width * 0.25));
       this.glowBuffer.height = Math.max(80, Math.floor(height * 0.25));
 
+      this.ambientBuffer.width = pw;
+      this.ambientBuffer.height = ph;
+
       this.layout.width = width;
       this.layout.height = height;
       this.layout.dpr = dpr;
@@ -398,8 +408,10 @@
         const rows = this.portrait.rows || 112;
         const charAspect = 0.62;
 
-        const maxGridW = width * 0.92;
-        const maxGridH = height * 0.90;
+        // Slightly enlarged portrait framing while keeping clean breathing room for the delicate frame.
+        const frameMargin = Math.max(14, Math.min(26, Math.min(width, height) * 0.024));
+        const maxGridW = Math.max(200, width - frameMargin * 2);
+        const maxGridH = Math.max(180, height - frameMargin * 2);
 
         const cellWByWidth = maxGridW / cols;
         const cellWByHeight = (maxGridH / rows) * charAspect;
@@ -419,6 +431,7 @@
         this.layout.originX = (width - gridW) * 0.5;
         this.layout.originY = (height - gridH) * 0.5;
 
+        this._bakeAmbientBackdrop();
         this._bakeStaticPortrait();
         if (this.allSettled) {
           this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -448,27 +461,114 @@
     }
 
     _initParticles() {
-      const count = 78;
+      const count = 84;
       this.particles = [];
       for (let i = 0; i < count; i++) {
         const layer = i % 3;
-        const depthScale = layer === 0 ? 0.55 : layer === 1 ? 1.0 : 1.55;
+        const depthScale = layer === 0 ? 0.55 : layer === 1 ? 1.0 : 1.45;
+        // Place most particles in flanking margins so empty black side areas feel alive.
+        const onLeft = i % 2 === 0;
+        const sideBand = onLeft ? Math.random() * 0.34 : 0.66 + Math.random() * 0.34;
         this.particles.push({
           layer,
           depthScale,
-          nx: Math.random(),
+          nx: i % 5 === 0 ? Math.random() : sideBand,
           ny: Math.random(),
-          vx: (Math.random() - 0.5) * 0.006 * depthScale,
-          vy: (-0.008 - Math.random() * 0.016) * depthScale,
-          swayAmp: (0.003 + Math.random() * 0.008) * depthScale,
-          swayFreq: 0.7 + Math.random() * 1.4,
-          alpha: (layer === 0 ? 0.14 : layer === 1 ? 0.28 : 0.44) * (0.65 + Math.random() * 0.35),
-          size: layer === 0 ? 8 : layer === 1 ? 11 : 15,
+          vx: (Math.random() - 0.5) * 0.005 * depthScale,
+          vy: (-0.006 - Math.random() * 0.013) * depthScale,
+          swayAmp: (0.003 + Math.random() * 0.007) * depthScale,
+          swayFreq: 0.6 + Math.random() * 1.2,
+          alpha: (layer === 0 ? 0.16 : layer === 1 ? 0.26 : 0.36) * (0.65 + Math.random() * 0.35),
+          size: layer === 0 ? 9 : layer === 1 ? 11 : 14,
+          radius: layer === 0 ? 1.5 : layer === 1 ? 2.2 : 3.0,
           glyph: PARTICLE_GLYPHS[(i + layer) % PARTICLE_GLYPHS.length],
           phase: Math.random() * Math.PI * 2,
           sampleIdx: i,
+          isOrb: i % 3 === 0,
         });
       }
+    }
+
+    _initFallingStreams() {
+      const streamCount = 28;
+      this.fallingStreams = [];
+      for (let i = 0; i < streamCount; i++) {
+        // Distribute streams evenly across left and right outer areas.
+        const onLeft = i % 2 === 0;
+        const frac = (Math.floor(i / 2) + 0.5) / (streamCount * 0.5);
+        const nx = onLeft ? frac * 0.32 : 1.0 - frac * 0.32;
+        const len = 5 + (i % 5);
+        const glyphs = [];
+        for (let k = 0; k < len; k++) {
+          glyphs.push(FALLING_GLYPHS[(i * 7 + k * 3) % FALLING_GLYPHS.length]);
+        }
+        this.fallingStreams.push({
+          nx,
+          ny: Math.random(),
+          speed: 0.018 + (i % 6) * 0.0045,
+          fontSize: 10 + (i % 3) * 2,
+          alpha: 0.045 + (i % 4) * 0.018,
+          phase: i * 0.9,
+          glyphs,
+          hueShift: i % 3,
+        });
+      }
+    }
+
+    _bakeAmbientBackdrop() {
+      const { ambientCtx, layout } = this;
+      const { width, height, dpr, originX, originY, gridW, gridH } = layout;
+
+      ambientCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ambientCtx.fillStyle = "#020205";
+      ambientCtx.fillRect(0, 0, width, height);
+
+      // Left-flank soft purple-violet ambient glow.
+      const leftX = Math.max(width * 0.14, originX * 0.48);
+      const leftY = height * 0.48;
+      const leftR = Math.max(width, height) * 0.46;
+      const leftGrad = ambientCtx.createRadialGradient(leftX, leftY, 0, leftX, leftY, leftR);
+      leftGrad.addColorStop(0, "rgba(104, 72, 198, 0.15)");
+      leftGrad.addColorStop(0.45, "rgba(56, 74, 168, 0.07)");
+      leftGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ambientCtx.fillStyle = leftGrad;
+      ambientCtx.fillRect(0, 0, width, height);
+
+      // Right-flank deep sapphire-indigo ambient glow.
+      const rightX = Math.min(width * 0.86, originX + gridW + (width - (originX + gridW)) * 0.52);
+      const rightY = height * 0.54;
+      const rightR = Math.max(width, height) * 0.46;
+      const rightGrad = ambientCtx.createRadialGradient(rightX, rightY, 0, rightX, rightY, rightR);
+      rightGrad.addColorStop(0, "rgba(58, 96, 204, 0.13)");
+      rightGrad.addColorStop(0.45, "rgba(88, 56, 170, 0.06)");
+      rightGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ambientCtx.fillStyle = rightGrad;
+      ambientCtx.fillRect(0, 0, width, height);
+
+      // Backstage atmospheric depth halo centered behind the portrait frame.
+      const cx = originX + gridW * 0.5;
+      const cy = originY + gridH * 0.5;
+      const backR = Math.max(gridW, gridH) * 0.78;
+      const backGrad = ambientCtx.createRadialGradient(cx, cy, Math.min(gridW, gridH) * 0.18, cx, cy, backR);
+      backGrad.addColorStop(0, "rgba(86, 74, 176, 0.11)");
+      backGrad.addColorStop(0.6, "rgba(32, 48, 112, 0.045)");
+      backGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ambientCtx.fillStyle = backGrad;
+      ambientCtx.fillRect(0, 0, width, height);
+
+      // Cinematic outer radial vignette for refined dark framing.
+      const vig = ambientCtx.createRadialGradient(
+        width * 0.5,
+        height * 0.5,
+        Math.min(width, height) * 0.28,
+        width * 0.5,
+        height * 0.5,
+        Math.max(width, height) * 0.78
+      );
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(1, "rgba(0, 0, 0, 0.62)");
+      ambientCtx.fillStyle = vig;
+      ambientCtx.fillRect(0, 0, width, height);
     }
 
     _startLoop() {
@@ -529,8 +629,12 @@
       pointer.strength += (targetStrength - pointer.strength) * Math.min(1, dtSec * 10);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, width, height);
+      if (this.ambientBuffer.width > 0 && this.portrait) {
+        ctx.drawImage(this.ambientBuffer, 0, 0, width, height);
+      } else {
+        ctx.fillStyle = "#020205";
+        ctx.fillRect(0, 0, width, height);
+      }
 
       faceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       faceCtx.clearRect(0, 0, width, height);
@@ -538,6 +642,31 @@
       if (!this.portrait || cellCount === 0) {
         return;
       }
+
+      // Compute portrait frame geometry once per frame.
+      const padX = Math.max(8, Math.min(16, cellW * 1.4));
+      const padY = Math.max(8, Math.min(16, cellH * 1.1));
+      const frameX = originX - padX;
+      const frameY = originY - padY;
+      const frameW = gridW + padX * 2;
+      const frameH = gridH + padY * 2;
+
+      // Render low-opacity falling ASCII characters & floating particles strictly behind portrait frame.
+      this._renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH);
+      if (config.particles) {
+        this._renderParticleLayer(
+          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 0, mode === "stardust_embers"
+        );
+        this._renderParticleLayer(
+          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 1, mode === "stardust_embers"
+        );
+        this._renderParticleLayer(
+          ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 2, mode === "stardust_embers"
+        );
+      }
+
+      // Delicate glowing frame, soft depth shadow, and pure obsidian portrait backing.
+      this._renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH);
 
       // 1. Update subtle shimmer map on midtone cells after reveal settles.
       if (config.shimmer && globalProgress >= 0.85) {
@@ -814,20 +943,13 @@
         this.hasSpringMotion = anyMotion;
       }
 
-      // 7. Far parallax stardust layer behind portrait.
-      if (config.particles) {
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH, 0, mode === "stardust_embers"
-        );
-      }
-
-      // 8. Composite crisp foreground true-color ASCII characters with gentle breathing.
+      // 7. Composite crisp foreground true-color ASCII characters with gentle breathing.
       ctx.save();
       ctx.globalAlpha = breath;
       ctx.drawImage(this.faceBuffer, 0, 0, width, height);
       ctx.restore();
 
-      // 9. Hardware-accelerated 1/4-res True-Color Optical Bloom pass.
+      // 8. Hardware-accelerated 1/4-res True-Color Optical Bloom pass.
       const bloomStrength = Number(config.bloom_intensity) || 0;
       if (bloomStrength > 0.02) {
         const gw = this.glowBuffer.width;
@@ -849,7 +971,7 @@
         ctx.restore();
       }
 
-      // 10. Cursor Magicka lantern halo.
+      // 9. Cursor Magicka lantern halo.
       if (lanternActive) {
         const sample = this.paletteSamples[Math.floor(this.paletteSamples.length * 0.5)] || [255, 240, 220];
         ctx.save();
@@ -865,7 +987,7 @@
         ctx.restore();
       }
 
-      // 11. Hairline cinematic scanline beam.
+      // 10. Hairline cinematic scanline beam (clipped cleanly inside frame).
       if (config.scanline && scanCycle >= 0 && scanCycle <= 1.02) {
         const hi = this.paletteSamples[0] || [255, 255, 255];
         ctx.save();
@@ -885,38 +1007,132 @@
         ctx.stroke();
         ctx.restore();
       }
+    }
 
-      // 12. Mid & near stardust motes.
-      if (config.particles) {
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH, 1, mode === "stardust_embers"
-        );
-        this._renderParticleLayer(
-          ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH, 2, mode === "stardust_embers"
-        );
+    _renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH) {
+      if (this.fallingStreams.length === 0) return;
+      const sidePad = frameX;
+      // Only render side falling code when noticeable margin exists outside the portrait frame.
+      if (sidePad < 24 && frameY < 24) return;
+
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const t = now * 0.001;
+      for (const s of this.fallingStreams) {
+        s.ny += s.speed * dtSec * speed;
+        if (s.ny > 1.18) {
+          s.ny = -0.18;
+        }
+
+        const px = s.nx * width;
+        // Skip streams that would pass behind or touch the framed portrait interior.
+        if (px >= frameX - 8 && px <= frameX + frameW + 8) continue;
+
+        ctx.font = `500 ${s.fontSize}px "DejaVu Sans Mono", "Courier New", monospace`;
+        const stepY = s.fontSize * 1.45;
+        const headY = s.ny * height;
+        const swayAlpha = 0.78 + 0.22 * Math.sin(t * 1.1 + s.phase);
+
+        for (let k = 0; k < s.glyphs.length; k++) {
+          const gy = headY - k * stepY;
+          if (gy < -20 || gy > height + 20) continue;
+          const fade = (1.0 - k / s.glyphs.length) * s.alpha * swayAlpha;
+          if (fade <= 0.006) continue;
+
+          if (s.hueShift === 0) {
+            ctx.fillStyle = `rgba(148, 134, 238, ${fade.toFixed(3)})`;
+          } else if (s.hueShift === 1) {
+            ctx.fillStyle = `rgba(110, 158, 240, ${fade.toFixed(3)})`;
+          } else {
+            ctx.fillStyle = `rgba(176, 162, 242, ${fade.toFixed(3)})`;
+          }
+          ctx.fillText(s.glyphs[k], px, gy);
+        }
       }
 
-      // Subtle outer obsidian vignette.
-      ctx.save();
-      const vig = ctx.createRadialGradient(
-        width * 0.5,
-        height * 0.48,
-        Math.min(gridW, gridH) * 0.34,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.74
-      );
-      vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, "rgba(0,0,0,0.46)");
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, width, height);
       ctx.restore();
     }
 
-    _renderParticleLayer(ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH, targetLayer, richMode) {
-      const samples = this.paletteSamples;
-      const pointerOffsetX = (this.pointer.nx - 0.5) * 18;
-      const pointerOffsetY = (this.pointer.ny - 0.5) * 12;
+    _renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH) {
+      const radius = 10;
+      const pulse = 0.85 + 0.15 * Math.sin(now * 0.0014 * speed);
+
+      ctx.save();
+      // Soft multi-depth drop shadow lifting the portrait off the ambient side backdrop.
+      ctx.shadowColor = "rgba(0, 0, 0, 0.90)";
+      ctx.shadowBlur = 34;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 10;
+      ctx.fillStyle = "#010103";
+      this._roundRectPath(ctx, frameX, frameY, frameW, frameH, radius);
+      ctx.fill();
+      ctx.restore();
+
+      // Delicate purple-blue glowing border hairline.
+      ctx.save();
+      const borderGrad = ctx.createLinearGradient(frameX, frameY, frameX + frameW, frameY + frameH);
+      borderGrad.addColorStop(0, `rgba(166, 144, 248, ${(0.26 * pulse).toFixed(3)})`);
+      borderGrad.addColorStop(0.5, `rgba(104, 158, 244, ${(0.20 * pulse).toFixed(3)})`);
+      borderGrad.addColorStop(1, `rgba(166, 144, 248, ${(0.26 * pulse).toFixed(3)})`);
+
+      ctx.shadowColor = `rgba(128, 114, 232, ${(0.26 * pulse).toFixed(3)})`;
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 1;
+      this._roundRectPath(ctx, frameX, frameY, frameW, frameH, radius);
+      ctx.stroke();
+
+      // Crisp minimalist corner ticks for editorial gallery depth.
+      const tick = 12;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = `rgba(206, 198, 255, ${(0.38 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(frameX + tick, frameY);
+      ctx.lineTo(frameX + radius * 0.4, frameY);
+      ctx.moveTo(frameX, frameY + tick);
+      ctx.lineTo(frameX, frameY + radius * 0.4);
+      // Top-right
+      ctx.moveTo(frameX + frameW - tick, frameY);
+      ctx.lineTo(frameX + frameW - radius * 0.4, frameY);
+      ctx.moveTo(frameX + frameW, frameY + tick);
+      ctx.lineTo(frameX + frameW, frameY + radius * 0.4);
+      // Bottom-left
+      ctx.moveTo(frameX + tick, frameY + frameH);
+      ctx.lineTo(frameX + radius * 0.4, frameY + frameH);
+      ctx.moveTo(frameX, frameY + frameH - tick);
+      ctx.lineTo(frameX, frameY + frameH - radius * 0.4);
+      // Bottom-right
+      ctx.moveTo(frameX + frameW - tick, frameY + frameH);
+      ctx.lineTo(frameX + frameW - radius * 0.4, frameY + frameH);
+      ctx.moveTo(frameX + frameW, frameY + frameH - tick);
+      ctx.lineTo(frameX + frameW, frameY + frameH - radius * 0.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _roundRectPath(ctx, x, y, w, h, r) {
+      const cr = Math.min(r, w * 0.5, h * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + cr, y);
+      ctx.lineTo(x + w - cr, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + cr);
+      ctx.lineTo(x + w, y + h - cr);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h);
+      ctx.lineTo(x + cr, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - cr);
+      ctx.lineTo(x, y + cr);
+      ctx.quadraticCurveTo(x, y, x + cr, y);
+      ctx.closePath();
+    }
+
+    _renderParticleLayer(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, targetLayer, richMode) {
+      const isMono = this.activeColorMode === "monochrome";
+      const pointerOffsetX = (this.pointer.nx - 0.5) * 14;
+      const pointerOffsetY = (this.pointer.ny - 0.5) * 10;
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
@@ -926,7 +1142,7 @@
       for (const p of this.particles) {
         if (p.layer !== targetLayer) continue;
 
-        const mult = richMode ? 1.35 : 1.0;
+        const mult = richMode ? 1.3 : 1.0;
         p.nx += (p.vx + Math.sin(now * 0.001 * p.swayFreq + p.phase) * p.swayAmp) * dtSec * speed * mult;
         p.ny += p.vy * dtSec * speed * mult;
 
@@ -940,19 +1156,33 @@
         const px = p.nx * width - pointerOffsetX * p.depthScale * this.pointer.strength;
         const py = p.ny * height - pointerOffsetY * p.depthScale * this.pointer.strength;
 
-        const inCoreFace =
-          px > originX + gridW * 0.24 &&
-          px < originX + gridW * 0.76 &&
-          py > originY + gridH * 0.16 &&
-          py < originY + gridH * 0.76;
+        // Keep all ambient particles strictly behind/outside the framed portrait.
+        if (px >= frameX && px <= frameX + frameW && py >= frameY && py <= frameY + frameH) {
+          continue;
+        }
 
-        const pulse = 0.55 + 0.45 * Math.sin(now * 0.0024 + p.phase);
-        const alpha = Math.min(0.75, p.alpha * pulse * (richMode ? 1.3 : 1.0) * (inCoreFace ? 0.2 : 1.0));
-        const rgb = samples[p.sampleIdx % samples.length] || [235, 235, 235];
+        const pulse = 0.58 + 0.42 * Math.sin(now * 0.002 + p.phase);
+        const alpha = Math.min(0.55, p.alpha * pulse * (richMode ? 1.2 : 1.0));
+        const rgb = isMono
+          ? [210, 214, 224]
+          : p.sampleIdx % 2 === 0
+            ? [154, 134, 242]
+            : [112, 162, 244];
 
-        ctx.font = `${p.size}px "DejaVu Sans Mono", "Courier New", monospace`;
-        ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
-        ctx.fillText(p.glyph, px, py);
+        if (p.isOrb) {
+          const r = p.radius * (0.9 + 0.25 * pulse);
+          const g = ctx.createRadialGradient(px, py, 0, px, py, r * 3.2);
+          g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`);
+          g.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, r * 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.font = `${p.size}px "DejaVu Sans Mono", "Courier New", monospace`;
+          ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
+          ctx.fillText(p.glyph, px, py);
+        }
       }
 
       ctx.restore();
