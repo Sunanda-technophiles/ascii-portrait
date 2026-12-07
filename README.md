@@ -1,54 +1,31 @@
-# ASCII Portrait Studio
+# True-Color ASCII Portrait Studio
 
-A cinematic Python + HTML5 Canvas ASCII face portrait generator that transforms real photographs into luminous monochrome character artwork on a pure black background.
+A photorealistic Python + HTML5 Canvas ASCII face portrait engine that renders every character in the true RGB color of the source photograph on a pure black background.
 
 ## Features
 
-- **Real Portrait Conversion**: Preserves facial structure, proportions (monospace aspect-ratio calibrated), hairstyle, glasses, bindi, pose, and fine textures using Pillow grayscale enhancement, edge preservation, and optional border-connected studio backdrop isolation.
-- **Multiple Character Sets & Custom Ramps**: Includes Standard (`@#%&*+=-:.`), Detailed (70-level), Minimal, Editorial, Binary, Blocks, and custom ramps.
-- **Polarity Modes**: Supports **Terminal Glow** (optimized for pure black background) and **Classic Density** (`@` for darkest areas to `.` for brightest areas).
-- **Cinematic Animations**: Gradual face-out radial / luminance / scanline / matrix reveal, soft offscreen phosphor bloom, subtle scanline beam, floating terminal particles, and subtle character shimmer.
-- **Editorial Overlay Typography**: Large serif overlay initially displaying `TRINA`, customizable in text, position, size, and opacity.
-- **Exports**: Download and save standalone animated `.html`, plain-text `.txt`, and high-resolution `.png` files into `output/`.
-
-## Project Structure
-
-```text
-ascii-portrait/
-├── main.py
-├── image_processor.py
-├── ascii_generator.py
-├── animation.py
-├── requirements.txt
-├── README.md
-├── templates/
-│   └── index.html
-├── static/
-│   ├── css/
-│   │   └── style.css
-│   ├── js/
-│   │   └── animation.js
-│   └── samples/
-│       └── default_portrait.jpg
-└── output/
-```
+- **True-Color RGB Pixel Sampling**: Resamples the EXIF-corrected RGB photo with `LANCZOS` alongside calibrated luminance and unsharp masking, preserving natural skin tones, hair, eye color, glasses reflections, clothing colors, and colored bindis up to **320 columns**.
+- **Color Grading & Modes**: Switch between **True Photo Color**, **Vivid Studio Color**, and **Monochrome Terminal**, with tunable **Color Vibrance / Saturation** (`0.0–2.0`) and **Background Black Threshold** (`0–90`).
+- **60 FPS Optical Bloom & Cursor Magicka**: Offscreen 1/4-resolution true-color bloom, radial/rune/scanline reveal animations, palette-sampled stardust motes, and interactive spring-physics cursor lantern illumination.
+- **Editorial Typography Overlay**: Large serif overlay initially displaying `LOVE`, customizable in text, position, size, and opacity.
+- **Full Export Parity**: Export plain-text `.txt`, self-contained animated true-color `.html`, and 4K optical-bloom `.png` into `output/`.
 
 ## Installation & Running (Linux)
 
 ```bash
-cd ascii-portrait
+cd "/home/sunanda/picture frame/ascii-portrait"
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python3 main.py
 ```
 
-Then open `http://127.0.0.1:8000` in your browser.
+Open `http://127.0.0.1:8000` in your browser.
 
 ### Headless CLI Export
 
 ```bash
-python3 main.py --cli static/samples/default_portrait.jpg --columns 160 --overlay TRINA
+python3 main.py --cli static/samples/default_portrait.jpg --columns 220 --color-mode true_color --overlay LOVE
 ```
 
 ## Keyboard Shortcuts (Web UI)

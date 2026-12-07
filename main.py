@@ -1,4 +1,4 @@
-"""ASCII Portrait Generator — Fantasy & Bioluminescent Studio Server & CLI."""
+"""ASCII Portrait Generator — True-Color Photorealistic Studio Server & CLI."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from animation import (
     compute_reveal_delays,
 )
 from ascii_generator import (
-    FANTASY_PALETTES,
+    COLOR_MODES,
     AsciiPortrait,
     generate_ascii_portrait,
     render_high_res_png,
@@ -61,22 +61,21 @@ def _resolve_source(image_id: str) -> Path | bytes:
 
 
 def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationSettings, OverlaySettings]:
-    """Run image processing and fantasy ASCII generation from request parameters."""
+    """Run image processing and true-color ASCII generation from request parameters."""
     source = _resolve_source(str(params.get("image_id", "default")))
 
-    columns = int(params.get("columns", 160))
+    columns = max(32, min(400, int(params.get("columns", 180))))
     brightness = float(params.get("brightness", 1.0))
-    contrast = float(params.get("contrast", 1.35))
-    sharpness = float(params.get("sharpness", 1.35))
-    rim_light = float(params.get("rim_light", 0.45))
-    remove_bg = bool(params.get("remove_background", True))
-    charset_name = str(params.get("charset", "standard"))
+    contrast = float(params.get("contrast", 1.25))
+    sharpness = float(params.get("sharpness", 1.4))
+    saturation = float(params.get("saturation", 1.0))
+    shadow_cutoff = int(params.get("shadow_cutoff", 0))
+    rim_light = float(params.get("rim_light", 0.0))
+    remove_bg = bool(params.get("remove_background", False))
+    charset_name = str(params.get("charset", "living_code"))
     custom_charset = str(params.get("custom_charset", ""))
     polarity = str(params.get("polarity", "terminal_glow"))
-
-    palette_name = str(params.get("palette", "celestial_gold"))
-    custom_mid = str(params.get("custom_mid", "#6d28d9"))
-    custom_high = str(params.get("custom_high", "#fde68a"))
+    color_mode = str(params.get("color_mode", "true_color"))
 
     anim_raw = params.get("animation") if isinstance(params.get("animation"), dict) else {}
     mode_val = anim_raw.get("animation_mode") or params.get("animation_mode") or params.get("reveal_style") or "radial_astral"
@@ -94,7 +93,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
 
     ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}
     overlay_cfg = OverlaySettings(
-        text=str(ov_raw.get("text", "TRINA")),
+        text=str(ov_raw.get("text", params.get("overlay_text", "LOVE"))),
         position=str(ov_raw.get("position", "bottom")),
         size=float(ov_raw.get("size", 1.0)),
         opacity=float(ov_raw.get("opacity", 0.9)),
@@ -103,10 +102,12 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
     processed = process_image(
         source=source,
         columns=columns,
-        char_aspect=0.56,
+        char_aspect=0.62,
         brightness=brightness,
         contrast=contrast,
         sharpness=sharpness,
+        saturation=saturation,
+        shadow_cutoff=shadow_cutoff,
         remove_background=remove_bg,
     )
     portrait = generate_ascii_portrait(
@@ -114,10 +115,8 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
         charset_name=charset_name,
         custom_charset=custom_charset,
         polarity=polarity,
+        color_mode=color_mode,
         rim_light_boost=rim_light,
-        palette_name=palette_name,
-        custom_mid=custom_mid,
-        custom_high=custom_high,
     )
     return portrait, anim_cfg, overlay_cfg
 
@@ -140,9 +139,9 @@ def _parse_multipart_image(content_type: str, body: bytes) -> bytes:
 
 
 class AsciiPortraitHandler(BaseHTTPRequestHandler):
-    """HTTP request handler serving the Studio UI and Fantasy ASCII portrait APIs."""
+    """HTTP request handler serving the Studio UI and True-Color ASCII portrait APIs."""
 
-    server_version = "FantasyAsciiStudio/2.0"
+    server_version = "TrueColorAsciiStudio/3.0"
 
     def log_message(self, format: str, *args) -> None:
         print(f"[{self.log_date_time_string()}] {format % args}")
@@ -300,7 +299,7 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
 
 
 def run_cli(args: argparse.Namespace) -> None:
-    """Generate TXT, standalone fantasy HTML, and 4K PNG portraits from the CLI."""
+    """Generate TXT, standalone true-color HTML, and 4K PNG portraits from the CLI."""
     src = Path(args.cli).expanduser().resolve()
     if not src.exists():
         raise FileNotFoundError(f"Input image not found: {src}")
@@ -311,16 +310,19 @@ def run_cli(args: argparse.Namespace) -> None:
     processed = process_image(
         source=src,
         columns=args.columns,
+        char_aspect=0.62,
         brightness=args.brightness,
         contrast=args.contrast,
-        remove_background=not args.keep_bg,
+        saturation=args.saturation,
+        shadow_cutoff=args.shadow_cutoff,
+        remove_background=args.isolate_bg,
     )
     portrait = generate_ascii_portrait(
         processed=processed,
         charset_name=args.charset,
         polarity=args.polarity,
+        color_mode=args.color_mode,
         rim_light_boost=args.rim_light,
-        palette_name=args.palette,
     )
 
     anim_cfg = AnimationSettings(
@@ -350,28 +352,30 @@ def run_cli(args: argparse.Namespace) -> None:
         bloom_intensity=anim_cfg.bloom_intensity,
     )
 
-    print(f"Generated Fantasy ASCII portrait ({portrait.columns}x{portrait.rows}, palette={portrait.palette_name}):")
+    print(f"Generated True-Color ASCII portrait ({portrait.columns}x{portrait.rows}, mode={portrait.color_mode}):")
     print(f"  TXT : {txt_out}")
     print(f"  HTML: {html_out}")
     print(f"  PNG : {png_out}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Fantasy & Bioluminescent ASCII Portrait Studio")
+    parser = argparse.ArgumentParser(description="True-Color Photorealistic ASCII Portrait Studio")
     parser.add_argument("--host", default="127.0.0.1", help="Server bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Server port (default: 8000)")
     parser.add_argument("--cli", metavar="IMAGE_PATH", help="Run headless export on an image file")
-    parser.add_argument("--columns", type=int, default=160, help="ASCII grid width in characters")
-    parser.add_argument("--contrast", type=float, default=1.35, help="Contrast multiplier")
+    parser.add_argument("--columns", type=int, default=180, help="ASCII grid width in characters (up to 400)")
+    parser.add_argument("--contrast", type=float, default=1.25, help="Contrast multiplier")
     parser.add_argument("--brightness", type=float, default=1.0, help="Brightness multiplier")
-    parser.add_argument("--charset", default="standard", help="Character set name")
+    parser.add_argument("--saturation", type=float, default=1.0, help="Color vibrance / saturation (0.0-2.0)")
+    parser.add_argument("--shadow-cutoff", type=int, default=0, help="Background black threshold (0-120)")
+    parser.add_argument("--charset", default="living_code", help="Character set name")
     parser.add_argument("--polarity", default="terminal_glow", choices=["terminal_glow", "dark_to_dense"])
-    parser.add_argument("--palette", default="celestial_gold", choices=list(FANTASY_PALETTES.keys()))
+    parser.add_argument("--color-mode", default="true_color", choices=list(COLOR_MODES.keys()))
     parser.add_argument("--mode", default="radial_astral", choices=list(ANIMATION_MODES.keys()))
-    parser.add_argument("--rim-light", type=float, default=0.45, help="Rim-light contour boost (0.0-1.5)")
+    parser.add_argument("--rim-light", type=float, default=0.0, help="Rim-light contour boost (0.0-1.5)")
     parser.add_argument("--bloom", type=float, default=0.85, help="Optical bloom intensity (0.0-1.5)")
-    parser.add_argument("--overlay", default="TRINA", help="Overlay typography text")
-    parser.add_argument("--keep-bg", action="store_true", help="Disable background isolation")
+    parser.add_argument("--overlay", default="LOVE", help="Overlay typography text")
+    parser.add_argument("--isolate-bg", action="store_true", help="Isolate uniform backdrop to black")
 
     args = parser.parse_args()
 
@@ -380,7 +384,7 @@ def main() -> None:
         return
 
     server = ThreadingHTTPServer((args.host, args.port), AsciiPortraitHandler)
-    print(f"Fantasy ASCII Portrait Studio running at http://{args.host}:{args.port}")
+    print(f"True-Color ASCII Portrait Studio running at http://{args.host}:{args.port}")
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()

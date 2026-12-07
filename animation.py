@@ -1,11 +1,11 @@
-"""Fantasy animation modes, reveal choreography, and standalone HTML exporter."""
+"""Animation modes, reveal choreography, and standalone true-color HTML exporter."""
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 import html
 import json
 import math
-from dataclasses import asdict, dataclass
 from typing import Dict, List
 
 from ascii_generator import AsciiPortrait
@@ -15,7 +15,7 @@ ANIMATION_MODES: Dict[str, str] = {
     "radial_astral": "Radial Astral Pulse",
     "arcane_rune": "Arcane Rune Decode",
     "cursor_magicka": "Interactive Cursor Lantern",
-    "stardust_embers": "Floating Stardust & Embers",
+    "stardust_embers": "Floating Stardust & Motes",
     "luminance": "Luminance Build",
     "scanline": "Terminal Sweep",
     "instant": "Instant Reveal",
@@ -24,7 +24,7 @@ ANIMATION_MODES: Dict[str, str] = {
 
 @dataclass
 class AnimationSettings:
-    """Configuration for browser fantasy ASCII portrait animations."""
+    """Configuration for browser true-color ASCII portrait animations."""
 
     speed: float = 1.0
     animation_mode: str = "radial_astral"
@@ -36,7 +36,6 @@ class AnimationSettings:
 
     def normalized(self) -> "AnimationSettings":
         mode = self.animation_mode
-        # Support legacy aliases gracefully
         if mode == "radial":
             mode = "radial_astral"
         elif mode == "rain":
@@ -62,7 +61,7 @@ class AnimationSettings:
 class OverlaySettings:
     """Configuration for the large editorial typography overlay."""
 
-    text: str = "TRINA"
+    text: str = "LOVE"
     position: str = "bottom"
     size: float = 1.0
     opacity: float = 0.9
@@ -83,8 +82,8 @@ class OverlaySettings:
 def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "radial_astral") -> List[List[float]]:
     """Compute normalized [0.0 .. 1.0] per-cell reveal timings.
 
-    Timings control only when/how glyphs materialize and never mutate the resting
-    facial coordinates, keeping identity, glasses, and bindi 100% faithful.
+    Timings control only when glyphs materialize and never alter resting
+    facial coordinates, preserving identity, glasses, and bindi.
     """
     rows = portrait.rows
     cols = portrait.columns
@@ -111,14 +110,11 @@ def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "radial
             elif animation_mode == "luminance":
                 d = (1.0 - lum) * 0.82 + jitter * 0.18
             elif animation_mode == "arcane_rune":
-                # Concentric + top-down mystical decode order favoring bright landmarks first.
                 dist = math.hypot(x - cx, (y - cy) * 1.15) / max_dist
                 d = dist * 0.55 + (1.0 - lum) * 0.28 + jitter * 0.17
             elif animation_mode == "stardust_embers":
-                # Bottom-to-top rising ember reveal
                 d = (1.0 - y / max(1, rows - 1)) * 0.78 + jitter * 0.22
             else:
-                # radial_astral & cursor_magicka: smooth face-center outward reveal
                 dist = math.hypot(x - cx, (y - cy) * 1.15) / max_dist
                 d = dist * 0.84 + jitter * 0.16
 
@@ -134,28 +130,27 @@ def build_standalone_html(
     overlay_settings: OverlaySettings,
     animation_js: str,
 ) -> str:
-    """Create a self-contained pure-black animated HTML export with fantasy LUTs & cursor magicka."""
+    """Create a self-contained pure-black animated HTML export with full true-color RGB matrix."""
     anim = anim_settings.normalized()
     overlay = overlay_settings.normalized()
     payload = portrait.to_payload()
     payload["delays"] = compute_reveal_delays(portrait, anim.animation_mode)
 
-    data_json = json.dumps(payload, separators=(",", ":"))
+    data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     anim_json = json.dumps(anim.to_dict(), separators=(",", ":"))
-    overlay_json = json.dumps(overlay.to_dict(), separators=(",", ":"))
+    overlay_json = json.dumps(overlay.to_dict(), separators=(",", ":")).replace("</", "<\\/")
     safe_title = html.escape(overlay.text.strip() or "ASCII Portrait")
 
-    # Subtle typography glow matches the highlight stop of the active fantasy LUT.
-    lut = portrait.lut
-    hi = lut[235] if len(lut) == 256 else [255, 255, 255]
-    glow_rgb = f"rgba({hi[0]}, {hi[1]}, {hi[2]}, 0.35)"
+    samples = portrait.palette_samples or [[255, 255, 255]]
+    hi = samples[len(samples) // 2]
+    glow_rgb = f"rgba({hi[0]}, {hi[1]}, {hi[2]}, 0.34)"
 
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{safe_title} — Fantasy ASCII Portrait</title>
+  <title>{safe_title} — True-Color ASCII Portrait</title>
   <style>
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     html, body {{
@@ -180,6 +175,7 @@ def build_standalone_html(
       display: block;
       width: 100%;
       height: 100%;
+      cursor: crosshair;
     }}
     .typography-overlay {{
       position: absolute;

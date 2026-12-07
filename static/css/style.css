@@ -14,7 +14,7 @@
   --text-dim: #9a9aa6;
   --control-bg: rgba(255, 255, 255, 0.06);
   --control-hover: rgba(255, 255, 255, 0.14);
-  --overlay-glow: rgba(255, 217, 128, 0.32);
+  --overlay-glow: rgba(255, 255, 255, 0.28);
 }
 
 html,
@@ -136,6 +136,57 @@ body {
   background: rgba(255, 255, 255, 0.15);
   border-color: rgba(255, 255, 255, 0.42);
   color: #ffffff;
+}
+
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(14, 14, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 2px;
+  backdrop-filter: blur(12px);
+}
+
+.mode-switch-drawer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+
+.mode-btn {
+  appearance: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  border: none;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.mode-switch-drawer .mode-btn {
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.mode-btn:hover {
+  color: #ffffff;
+}
+
+.mode-btn.active {
+  background: #ffffff;
+  color: #000000;
+}
+
+.field.muted {
+  opacity: 0.45;
 }
 
 .status-toast {

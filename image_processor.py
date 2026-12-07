@@ -1,22 +1,26 @@
-"""Image loading, portrait enhancement, aspect-ratio calibration, and rim-light extraction."""
+"""Image loading, perceptual grayscale, Sobel edge extraction, and true-color RGB sampling."""
 
 from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
 from io import BytesIO
+import math
 from pathlib import Path
-from typing import BinaryIO, List, Union
+from typing import BinaryIO, List, Tuple, Union
 
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 
 ImageSource = Union[str, Path, bytes, BinaryIO]
 
+# ITU-R BT.709 perceptual luminance weights for RGB -> L conversion.
+_BT709_MATRIX = (0.2126, 0.7152, 0.0722, 0.0)
+
 
 @dataclass
 class ProcessedImage:
-    """Processed grayscale portrait grids ready for ASCII character mapping."""
+    """Processed luminance, true RGB colors, Sobel edges, orientation, mask, and rim grids."""
 
     columns: int
     rows: int
@@ -24,13 +28,15 @@ class ProcessedImage:
     source_height: int
     char_aspect: float
     luminance: List[List[int]]
+    colors: List[List[List[int]]]
     edges: List[List[float]]
+    edge_angles: List[List[float]]
     mask: List[List[float]]
     rim_light: List[List[float]]
 
 
-def load_grayscale_image(source: ImageSource) -> Image.Image:
-    """Load an image from path, bytes, or stream and convert cleanly to grayscale."""
+def load_rgb_image(source: ImageSource) -> Image.Image:
+    """Load an image from path, bytes, or stream, normalize EXIF orientation, and return RGB."""
     if isinstance(source, (str, Path)):
         img = Image.open(source)
     elif isinstance(source, (bytes, bytearray)):
@@ -40,33 +46,39 @@ def load_grayscale_image(source: ImageSource) -> Image.Image:
 
     img = ImageOps.exif_transpose(img)
 
-    # Composite transparent PNGs/WEBPs onto pure black so edges remain clean.
+    # Composite transparent PNGs/WEBPs onto pure black so dark boundaries remain crisp.
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
         rgba = img.convert("RGBA")
         black_bg = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
-        img = Image.alpha_composite(black_bg, rgba).convert("RGB")
+        return Image.alpha_composite(black_bg, rgba).convert("RGB")
 
-    return img.convert("L")
+    return img.convert("RGB")
+
+
+def load_grayscale_image(source: ImageSource) -> Image.Image:
+    """Load an image and convert to perceptual BT.709 grayscale ('L')."""
+    return load_rgb_image(source).convert("L", matrix=_BT709_MATRIX)
 
 
 def compute_grid_dimensions(
     source_width: int,
     source_height: int,
-    columns: int = 160,
-    char_aspect: float = 0.56,
+    columns: int = 180,
+    char_aspect: float = 0.62,
 ) -> tuple[int, int]:
     """Compute (columns, rows) corrected for monospace character aspect ratio."""
-    cols = max(32, min(320, int(columns)))
+    cols = max(32, min(400, int(columns)))
     aspect = max(0.35, min(1.0, float(char_aspect)))
     rows = max(16, int(round(cols * (source_height / max(1, source_width)) * aspect)))
     return cols, rows
 
 
-def _compute_gradient_grid(small_gray: Image.Image) -> List[List[float]]:
-    """Compute central-difference gradient magnitude without border artifacts."""
+def _compute_sobel_grid(small_gray: Image.Image) -> tuple[List[List[float]], List[List[float]]]:
+    """Compute 3x3 Sobel gradient magnitude and edge orientation (radians) in [-pi, pi]."""
     w, h = small_gray.size
     px = small_gray.load()
-    grad: List[List[float]] = [[0.0] * w for _ in range(h)]
+    mag: List[List[float]] = [[0.0] * w for _ in range(h)]
+    angles: List[List[float]] = [[0.0] * w for _ in range(h)]
 
     for y in range(h):
         ym = max(0, y - 1)
@@ -74,10 +86,65 @@ def _compute_gradient_grid(small_gray: Image.Image) -> List[List[float]]:
         for x in range(w):
             xm = max(0, x - 1)
             xp = min(w - 1, x + 1)
-            gx = abs(int(px[xp, y]) - int(px[xm, y]))
-            gy = abs(int(px[x, yp]) - int(px[x, ym]))
-            grad[y][x] = 0.5 * (gx + gy)
-    return grad
+
+            tl = int(px[xm, ym])
+            tc = int(px[x, ym])
+            tr = int(px[xp, ym])
+            ml = int(px[xm, y])
+            mr = int(px[xp, y])
+            bl = int(px[xm, yp])
+            bc = int(px[x, yp])
+            br = int(px[xp, yp])
+
+            gx = (tr + 2 * mr + br) - (tl + 2 * ml + bl)
+            gy = (bl + 2 * bc + br) - (tl + 2 * tc + tr)
+
+            # Scale by 1/4 so magnitudes stay comparable to [0..255] contrast steps.
+            m = 0.25 * math.hypot(gx, gy)
+            mag[y][x] = m
+            angles[y][x] = math.atan2(gy, gx)
+
+    return mag, angles
+
+
+def _sharpen_sampled_luminance(
+    luminance: List[List[int]],
+    edges: List[List[float]],
+    sharpness: float,
+) -> List[List[int]]:
+    """Apply subtle edge-aware micro-sharpening on the final sampled character grid.
+
+    Boosts local separation between bright and dark sides of eyes, lips, nostrils,
+    and hair strands without introducing ringing in smooth skin regions.
+    """
+    rows = len(luminance)
+    cols = len(luminance[0]) if rows else 0
+    if rows < 3 or cols < 3 or sharpness <= 0.05:
+        return luminance
+
+    strength = min(0.55, 0.22 * sharpness)
+    out: List[List[int]] = [[0] * cols for _ in range(rows)]
+
+    for y in range(rows):
+        ym = max(0, y - 1)
+        yp = min(rows - 1, y + 1)
+        for x in range(cols):
+            xm = max(0, x - 1)
+            xp = min(cols - 1, x + 1)
+            center = luminance[y][x]
+            local_avg = (
+                luminance[ym][x]
+                + luminance[yp][x]
+                + luminance[y][xm]
+                + luminance[y][xp]
+            ) * 0.25
+            detail = center - local_avg
+            # Gate sharpening by edge magnitude to keep cheek gradients silky smooth.
+            edge_gate = min(1.0, edges[y][x] / 28.0)
+            sharpened = center + detail * strength * (0.35 + 0.65 * edge_gate)
+            out[y][x] = max(0, min(255, int(round(sharpened))))
+
+    return out
 
 
 def _compute_background_mask(
@@ -145,11 +212,7 @@ def _compute_rim_light_grid(
     edges: List[List[float]],
     mask: List[List[float]],
 ) -> List[List[float]]:
-    """Compute normalized [0.0..1.0] rim-light map along hair silhouettes and contours.
-
-    Highlights outer subject edges and strong facial boundaries while leaving
-    deep dark interior landmarks (bindi, pupils, glasses frames) crisp.
-    """
+    """Compute normalized [0.0..1.0] rim-light map along hair silhouettes and contours."""
     rows = len(luminance)
     cols = len(luminance[0]) if rows else 0
     rim: List[List[float]] = [[0.0] * cols for _ in range(rows)]
@@ -162,7 +225,6 @@ def _compute_rim_light_grid(
             if m < 0.22:
                 continue
 
-            # Detect proximity to silhouette boundary where background meets hair/shoulders.
             min_neighbor_m = min(
                 mask[ym][x],
                 mask[yp][x],
@@ -171,16 +233,13 @@ def _compute_rim_light_grid(
             )
             silhouette_band = max(0.0, min(1.0, (0.98 - min_neighbor_m) * 1.45)) * m
 
-            # Contour rim: strong gradient on non-black interior surfaces (nose, glasses glint, folds).
             edge_norm = min(1.0, edges[y][x] / 52.0)
             lum = luminance[y][x]
             if lum < 36 and silhouette_band < 0.25:
-                # Preserve bindi, pupils, and dark frames inside the face.
                 contour_term = 0.0
             else:
                 contour_term = edge_norm * 0.65 * m
 
-            # Soft radial edge vignette boost towards upper/outer hair crown.
             nx = (x / max(1, cols - 1)) * 2.0 - 1.0
             ny = (y / max(1, rows - 1)) * 2.0 - 1.0
             radial = min(1.0, (nx * nx + ny * ny) ** 0.5)
@@ -192,56 +251,132 @@ def _compute_rim_light_grid(
     return rim
 
 
+def _grade_rgb_pixel(
+    r: int,
+    g: int,
+    b: int,
+    lum: int,
+    mask_val: float,
+    shadow_cutoff: int,
+) -> List[int]:
+    """Apply smooth shadow cutoff and backdrop attenuation while preserving exact hue."""
+    if mask_val < 0.08:
+        return [0, 0, 0]
+
+    cutoff = max(0, min(120, int(shadow_cutoff)))
+    if cutoff > 0:
+        if lum <= cutoff * 0.35:
+            return [0, 0, 0]
+        if lum < cutoff:
+            t = (lum - cutoff * 0.35) / max(1.0, cutoff * 0.65)
+            roll = t * t * (3.0 - 2.0 * t)
+            scale = roll * mask_val
+            return [
+                max(0, min(255, int(round(r * scale)))),
+                max(0, min(255, int(round(g * scale)))),
+                max(0, min(255, int(round(b * scale)))),
+            ]
+
+    if mask_val < 0.99:
+        fade = mask_val * mask_val if mask_val < 0.95 else mask_val
+        return [
+            max(0, min(255, int(round(r * fade)))),
+            max(0, min(255, int(round(g * fade)))),
+            max(0, min(255, int(round(b * fade)))),
+        ]
+
+    return [r, g, b]
+
+
 def process_image(
     source: ImageSource,
-    columns: int = 160,
-    char_aspect: float = 0.56,
+    columns: int = 180,
+    char_aspect: float = 0.62,
     brightness: float = 1.0,
-    contrast: float = 1.35,
-    sharpness: float = 1.35,
-    remove_background: bool = True,
+    contrast: float = 1.25,
+    sharpness: float = 1.4,
+    saturation: float = 1.0,
+    shadow_cutoff: int = 0,
+    remove_background: bool = False,
     bg_tolerance: float = 28.0,
 ) -> ProcessedImage:
-    """Process a source photograph into calibrated luminance, edge, mask, and rim grids."""
-    gray = load_grayscale_image(source)
-    src_w, src_h = gray.size
-
+    """Process a photograph into perceptual luminance, Sobel edges, and exact sampled RGB grids."""
+    rgb = load_rgb_image(source)
+    src_w, src_h = rgb.size
     cols, rows = compute_grid_dimensions(
         src_w, src_h, columns=columns, char_aspect=char_aspect
     )
 
-    enhanced = ImageOps.autocontrast(gray, cutoff=1)
+    # BT.709 perceptual grayscale preserves natural skin tone luminance relationships.
+    gray = rgb.convert("L", matrix=_BT709_MATRIX)
+    enhanced_gray = ImageOps.autocontrast(gray, cutoff=0.5)
+
+    # Wide-radius local contrast enhancement reveals 3D facial contours and hair texture.
+    local_radius = max(6.0, min(22.0, min(src_w, src_h) * 0.022))
+    enhanced_gray = enhanced_gray.filter(
+        ImageFilter.UnsharpMask(radius=local_radius, percent=42, threshold=2)
+    )
 
     if abs(brightness - 1.0) > 1e-3:
-        enhanced = ImageEnhance.Brightness(enhanced).enhance(max(0.2, min(2.5, brightness)))
+        b_clamped = max(0.2, min(2.5, brightness))
+        enhanced_gray = ImageEnhance.Brightness(enhanced_gray).enhance(b_clamped)
+        rgb = ImageEnhance.Brightness(rgb).enhance(b_clamped)
 
     if abs(contrast - 1.0) > 1e-3:
-        enhanced = ImageEnhance.Contrast(enhanced).enhance(max(0.2, min(3.0, contrast)))
+        c_clamped = max(0.2, min(3.0, contrast))
+        enhanced_gray = ImageEnhance.Contrast(enhanced_gray).enhance(c_clamped)
+
+    sat_clamped = max(0.0, min(2.0, float(saturation)))
+    if abs(sat_clamped - 1.0) > 1e-3:
+        rgb = ImageEnhance.Color(rgb).enhance(sat_clamped)
 
     if sharpness > 0.05:
-        enhanced = enhanced.filter(
+        enhanced_gray = enhanced_gray.filter(
             ImageFilter.UnsharpMask(
-                radius=1.2,
-                percent=int(min(280, max(20, 105 * sharpness))),
-                threshold=2,
+                radius=1.1,
+                percent=int(min(300, max(20, 125 * sharpness))),
+                threshold=1,
             )
         )
 
-    small_orig = gray.resize((cols, rows), Image.Resampling.LANCZOS)
-    small_enhanced = enhanced.resize((cols, rows), Image.Resampling.LANCZOS)
+    # Multi-step antialiasing pyramid (reducing_gap=2.0) prevents aliasing on fine hair & eyes.
+    small_orig_gray = gray.resize((cols, rows), Image.Resampling.LANCZOS, reducing_gap=2.0)
+    small_enhanced_gray = enhanced_gray.resize((cols, rows), Image.Resampling.LANCZOS, reducing_gap=2.0)
+    small_rgb = rgb.resize((cols, rows), Image.Resampling.LANCZOS, reducing_gap=2.0)
 
-    edges = _compute_gradient_grid(small_orig)
+    edges, edge_angles = _compute_sobel_grid(small_enhanced_gray)
     if remove_background:
         mask = _compute_background_mask(
-            small_orig,
+            small_orig_gray,
             edges,
             tolerance=max(8.0, min(65.0, float(bg_tolerance))),
         )
     else:
         mask = [[1.0] * cols for _ in range(rows)]
 
-    epx = small_enhanced.load()
-    luminance = [[int(epx[x, y]) for x in range(cols)] for y in range(rows)]
+    epx = small_enhanced_gray.load()
+    rpx = small_rgb.load()
+
+    raw_luminance = [[int(epx[x, y]) for x in range(cols)] for y in range(rows)]
+    luminance = _sharpen_sampled_luminance(raw_luminance, edges, sharpness)
+
+    colors: List[List[List[int]]] = []
+    for y in range(rows):
+        col_row: List[List[int]] = []
+        for x in range(cols):
+            r, g, b = rpx[x, y]
+            col_row.append(
+                _grade_rgb_pixel(
+                    r=int(r),
+                    g=int(g),
+                    b=int(b),
+                    lum=luminance[y][x],
+                    mask_val=mask[y][x],
+                    shadow_cutoff=shadow_cutoff,
+                )
+            )
+        colors.append(col_row)
+
     rim_light = _compute_rim_light_grid(luminance, edges, mask)
 
     return ProcessedImage(
@@ -251,7 +386,9 @@ def process_image(
         source_height=src_h,
         char_aspect=char_aspect,
         luminance=luminance,
+        colors=colors,
         edges=edges,
+        edge_angles=edge_angles,
         mask=mask,
         rim_light=rim_light,
     )

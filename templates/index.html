@@ -3,24 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fantasy ASCII Portrait Studio</title>
+  <title>True-Color ASCII Portrait Studio</title>
   <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
   <main class="stage" id="stage">
     <canvas id="asciiCanvas"></canvas>
-    <div id="overlayTitle" class="typography-overlay pos-bottom">TRINA</div>
+    <div id="overlayTitle" class="typography-overlay pos-bottom">LOVE</div>
   </main>
 
   <div class="floating-bar" id="floatingBar">
+    <div class="mode-switch" role="group" aria-label="Rendering Mode">
+      <button class="mode-btn" id="floatBwBtn" type="button" data-mode="monochrome" title="Black &amp; White mode (M)">B&amp;W</button>
+      <button class="mode-btn active" id="floatColorBtn" type="button" data-mode="true_color" title="Full Colour mode (M)">Colour</button>
+    </div>
     <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
     <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
   </div>
 
-  <aside class="control-drawer" id="controlDrawer" aria-label="Fantasy Portrait Controls">
+  <aside class="control-drawer" id="controlDrawer" aria-label="Portrait Controls">
     <div class="drawer-header">
-      <h2>Fantasy ASCII Studio</h2>
+      <h2>True-Color ASCII</h2>
       <span class="grid-meta" id="gridMeta">-- x --</span>
     </div>
 
@@ -36,42 +40,46 @@
     </section>
 
     <section class="section">
-      <div class="section-title">Fantasy Color Palette</div>
+      <div class="section-title">Rendering Mode &amp; Colour</div>
+
+      <div class="mode-switch mode-switch-drawer" role="group" aria-label="Black and White or Full Colour">
+        <button class="mode-btn" id="drawerBwBtn" type="button" data-mode="monochrome">Black &amp; White</button>
+        <button class="mode-btn active" id="drawerColorBtn" type="button" data-mode="true_color">Full Colour</button>
+      </div>
 
       <div class="field">
         <div class="field-head">
-          <label for="paletteSelect">Color LUT</label>
+          <label for="colorModeSelect">Colour Profile</label>
         </div>
-        <select id="paletteSelect">
-          <option value="celestial_gold" selected>Celestial Gold (Indigo → Amber → Starlight)</option>
-          <option value="cyber_arcane">Cyber-Arcane (Void → Cyan → Violet)</option>
-          <option value="bioluminescent">Bioluminescent Spirit (Moss → Emerald → Mint)</option>
-          <option value="phoenix_ember">Phoenix Ember (Crimson → Molten → Gold)</option>
-          <option value="silver">Monochrome Silver (Classic Terminal)</option>
-          <option value="custom">Custom Dual-Tone Picker…</option>
+        <select id="colorModeSelect">
+          <option value="true_color" selected>Full Colour (Natural)</option>
+          <option value="true_color_vivid">Full Colour (Vivid)</option>
+          <option value="monochrome">Black &amp; White</option>
         </select>
-        <div class="palette-bar" id="paletteBar"></div>
       </div>
 
-      <div class="field" id="customPaletteWrap" style="display: none;">
-        <div class="color-pickers">
-          <label class="color-chip">
-            <span>Midtone</span>
-            <input id="customMidInput" type="color" value="#6d28d9" />
-          </label>
-          <label class="color-chip">
-            <span>Highlight</span>
-            <input id="customHighInput" type="color" value="#fde68a" />
-          </label>
+      <div class="field" id="saturationField">
+        <div class="field-head">
+          <label for="saturationInput">Color Vibrance / Saturation</label>
+          <span class="field-val" id="saturationVal">1.00</span>
         </div>
+        <input id="saturationInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
       <div class="field">
         <div class="field-head">
-          <label for="rimLightInput">Halo / Rim-Light Boost</label>
-          <span class="field-val" id="rimLightVal">0.45</span>
+          <label for="shadowCutoffInput">Background Black Threshold</label>
+          <span class="field-val" id="shadowCutoffVal">0</span>
         </div>
-        <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.45" />
+        <input id="shadowCutoffInput" type="range" min="0" max="90" step="2" value="0" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="rimLightInput">Rim-Light Halo</label>
+          <span class="field-val" id="rimLightVal">0.00</span>
+        </div>
+        <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.00" />
       </div>
 
       <div class="field">
@@ -94,7 +102,7 @@
           <option value="radial_astral" selected>Radial Astral Pulse</option>
           <option value="arcane_rune">Arcane Rune Decode</option>
           <option value="cursor_magicka">Interactive Cursor Lantern</option>
-          <option value="stardust_embers">Floating Stardust &amp; Embers</option>
+          <option value="stardust_embers">Floating Stardust &amp; Motes</option>
           <option value="luminance">Luminance Build</option>
           <option value="scanline">Terminal Sweep</option>
           <option value="instant">Instant Reveal</option>
@@ -123,7 +131,7 @@
           <input id="scanlineToggle" type="checkbox" checked />
         </label>
         <label class="toggle-chip">
-          <span>Arcane Shimmer</span>
+          <span>Breathing Shimmer</span>
           <input id="shimmerToggle" type="checkbox" checked />
         </label>
       </div>
@@ -135,17 +143,17 @@
       <div class="field">
         <div class="field-head">
           <label for="densityInput">Character Density</label>
-          <span class="field-val" id="densityVal">160 cols</span>
+          <span class="field-val" id="densityVal">180 cols</span>
         </div>
-        <input id="densityInput" type="range" min="70" max="240" step="5" value="160" />
+        <input id="densityInput" type="range" min="70" max="400" step="5" value="180" />
       </div>
 
       <div class="field">
         <div class="field-head">
           <label for="contrastInput">Contrast</label>
-          <span class="field-val" id="contrastVal">1.35</span>
+          <span class="field-val" id="contrastVal">1.25</span>
         </div>
-        <input id="contrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.35" />
+        <input id="contrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.25" />
       </div>
 
       <div class="field">
@@ -169,7 +177,8 @@
           <label for="charsetSelect">Character Set</label>
         </div>
         <select id="charsetSelect">
-          <option value="standard" selected>Standard (@#%&amp;*+=-:.)</option>
+          <option value="living_code" selected>Living Code (087?+=*:-.)</option>
+          <option value="standard">Standard (@#%&amp;*+=-:.)</option>
           <option value="detailed">Detailed (70-level ramp)</option>
           <option value="minimal">Minimal (@#*+=-:.)</option>
           <option value="editorial">Editorial (#WMB8&amp;%*o+=-:.)</option>
@@ -199,7 +208,7 @@
       <div class="toggle-grid">
         <label class="toggle-chip">
           <span>Isolate Black BG</span>
-          <input id="removeBgToggle" type="checkbox" checked />
+          <input id="removeBgToggle" type="checkbox" />
         </label>
       </div>
     </section>
@@ -211,7 +220,7 @@
         <div class="field-head">
           <label for="overlayTextInput">Overlay Word</label>
         </div>
-        <input id="overlayTextInput" type="text" maxlength="32" value="TRINA" placeholder="TRINA" />
+        <input id="overlayTextInput" type="text" maxlength="32" value="LOVE" placeholder="LOVE" />
       </div>
 
       <div class="field">
@@ -246,7 +255,7 @@
     <section class="section">
       <div class="section-title">Export Artwork</div>
       <div class="export-stack">
-        <button class="action-btn primary" id="exportPngBtn" type="button">Save 4K Fantasy PNG</button>
+        <button class="action-btn primary" id="exportPngBtn" type="button">Save 4K True-Color PNG</button>
         <div class="btn-row">
           <button class="action-btn" id="exportHtmlBtn" type="button">Export HTML</button>
           <button class="action-btn" id="exportTxtBtn" type="button">Export TXT</button>
@@ -267,21 +276,18 @@
       const floatingBar = document.getElementById("floatingBar");
       const gridMeta = document.getElementById("gridMeta");
       const toastEl = document.getElementById("statusToast");
-      const paletteBar = document.getElementById("paletteBar");
-
-      const PALETTE_GRADIENTS = {
-        silver: "linear-gradient(90deg, #000000 0%, #242428 22%, #7c7e85 50%, #d4d6dc 78%, #ffffff 100%)",
-        celestial_gold: "linear-gradient(90deg, #000000 0%, #160f3d 20%, #5b2a86 45%, #e58d26 75%, #fffaf0 100%)",
-        cyber_arcane: "linear-gradient(90deg, #000000 0%, #081c3a 20%, #7b2cbf 46%, #00d4ff 76%, #f2fdff 100%)",
-        bioluminescent: "linear-gradient(90deg, #000000 0%, #07261b 20%, #0d9f6e 48%, #5ef2bd 78%, #f4fff9 100%)",
-        phoenix_ember: "linear-gradient(90deg, #000000 0%, #260909 20%, #a61c1c 46%, #ff6b1a 76%, #fff8db 100%)",
-      };
+      const saturationField = document.getElementById("saturationField");
+      const modeButtons = [
+        document.getElementById("floatBwBtn"),
+        document.getElementById("floatColorBtn"),
+        document.getElementById("drawerBwBtn"),
+        document.getElementById("drawerColorBtn"),
+      ];
 
       const controls = {
-        palette: document.getElementById("paletteSelect"),
-        customPaletteWrap: document.getElementById("customPaletteWrap"),
-        customMid: document.getElementById("customMidInput"),
-        customHigh: document.getElementById("customHighInput"),
+        colorMode: document.getElementById("colorModeSelect"),
+        saturation: document.getElementById("saturationInput"),
+        shadowCutoff: document.getElementById("shadowCutoffInput"),
         rimLight: document.getElementById("rimLightInput"),
         bloom: document.getElementById("bloomInput"),
         animMode: document.getElementById("animModeSelect"),
@@ -316,27 +322,6 @@
         toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
       }
 
-      function updatePalettePreview() {
-        const key = controls.palette.value;
-        controls.customPaletteWrap.style.display = key === "custom" ? "block" : "none";
-        if (key === "custom") {
-          const m = controls.customMid.value;
-          const h = controls.customHigh.value;
-          paletteBar.style.background = `linear-gradient(90deg, #000000 0%, ${m} 48%, ${h} 85%, #ffffff 100%)`;
-          document.documentElement.style.setProperty("--overlay-glow", `${h}55`);
-        } else {
-          paletteBar.style.background = PALETTE_GRADIENTS[key] || PALETTE_GRADIENTS.celestial_gold;
-          const glowMap = {
-            silver: "rgba(255,255,255,0.28)",
-            celestial_gold: "rgba(255,217,128,0.38)",
-            cyber_arcane: "rgba(0,212,255,0.38)",
-            bioluminescent: "rgba(94,242,189,0.38)",
-            phoenix_ember: "rgba(255,140,60,0.40)",
-          };
-          document.documentElement.style.setProperty("--overlay-glow", glowMap[key] || glowMap.celestial_gold);
-        }
-      }
-
       function getAnimConfig() {
         return {
           speed: parseFloat(controls.speed.value),
@@ -365,19 +350,21 @@
           contrast: parseFloat(controls.contrast.value),
           brightness: parseFloat(controls.brightness.value),
           sharpness: parseFloat(controls.sharpness.value),
+          saturation: parseFloat(controls.saturation.value),
+          shadow_cutoff: parseInt(controls.shadowCutoff.value, 10),
           rim_light: parseFloat(controls.rimLight.value),
+          color_mode: controls.colorMode.value,
           charset: controls.charset.value,
           custom_charset: controls.charset.value === "custom" ? controls.customCharset.value : "",
           polarity: controls.polarity.value,
           remove_background: controls.removeBg.checked,
-          palette: controls.palette.value,
-          custom_mid: controls.customMid.value,
-          custom_high: controls.customHigh.value,
           animation_mode: controls.animMode.value,
         };
       }
 
       function updateValueReadouts() {
+        document.getElementById("saturationVal").textContent = parseFloat(controls.saturation.value).toFixed(2);
+        document.getElementById("shadowCutoffVal").textContent = controls.shadowCutoff.value;
         document.getElementById("rimLightVal").textContent = parseFloat(controls.rimLight.value).toFixed(2);
         document.getElementById("bloomVal").textContent = parseFloat(controls.bloom.value).toFixed(2);
         document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
@@ -411,6 +398,10 @@
           const data = await res.json();
           animator.setPortrait(data, preserveProgress);
           gridMeta.textContent = `${data.columns} x ${data.rows}`;
+          if (Array.isArray(data.palette_samples) && data.palette_samples.length > 0) {
+            const c = data.palette_samples[Math.floor(data.palette_samples.length / 2)];
+            document.documentElement.style.setProperty("--overlay-glow", `rgba(${c[0]},${c[1]},${c[2]},0.34)`);
+          }
         } catch (err) {
           showToast(err.message || "Error generating portrait");
         }
@@ -418,7 +409,6 @@
 
       function scheduleGenerate(preserveProgress = true) {
         updateValueReadouts();
-        updatePalettePreview();
         clearTimeout(regenTimer);
         regenTimer = setTimeout(() => generatePortrait(preserveProgress), 95);
       }
@@ -427,7 +417,7 @@
         if (!file) return;
         const fd = new FormData();
         fd.append("image", file);
-        showToast("Channeling uploaded photograph…");
+        showToast("Sampling true RGB colors from photograph…");
         try {
           const res = await fetch("/api/upload", { method: "POST", body: fd });
           const data = await res.json();
@@ -436,14 +426,14 @@
           }
           imageToken = data.image_id;
           await generatePortrait(false);
-          showToast("Portrait constructed from " + file.name);
+          showToast("True-color portrait built from " + file.name);
         } catch (err) {
           showToast(err.message || "Could not process image");
         }
       }
 
       async function triggerExport(kind) {
-        showToast(kind === "png" ? "Rendering 4K Fantasy PNG…" : `Preparing ${kind.toUpperCase()} export…`);
+        showToast(kind === "png" ? "Rendering 4K True-Color PNG…" : `Preparing ${kind.toUpperCase()} export…`);
         const payload = {
           ...getGenParams(),
           animation: getAnimConfig(),
@@ -462,7 +452,7 @@
           const a = document.createElement("a");
           a.href = url;
           const ext = kind === "png" ? "png" : kind === "html" ? "html" : "txt";
-          a.download = `ascii_portrait_${controls.palette.value}.${ext}`;
+          a.download = `ascii_portrait_${controls.colorMode.value}.${ext}`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -473,10 +463,49 @@
         }
       }
 
-      [controls.density, controls.contrast, controls.brightness, controls.sharpness, controls.rimLight, controls.customCharset, controls.customMid, controls.customHigh].forEach((el) => {
+      function syncModeUI(mode) {
+        const isMono = mode === "monochrome";
+        controls.colorMode.value = mode;
+        saturationField.classList.toggle("muted", isMono);
+        if (isMono) {
+          document.documentElement.style.setProperty("--overlay-glow", "rgba(255,255,255,0.28)");
+        }
+        modeButtons.forEach((btn) => {
+          if (!btn) return;
+          const btnMode = btn.getAttribute("data-mode");
+          const active = isMono ? btnMode === "monochrome" : btnMode === "true_color";
+          btn.classList.toggle("active", active);
+        });
+      }
+
+      async function switchColorMode(mode) {
+        syncModeUI(mode);
+        const switchedInstant = animator.setColorMode(mode);
+        if (switchedInstant) {
+          showToast(mode === "monochrome" ? "Black & White mode" : "Full Colour mode");
+          return;
+        }
+        await generatePortrait(true);
+      }
+
+      [
+        controls.saturation,
+        controls.shadowCutoff,
+        controls.density,
+        controls.contrast,
+        controls.brightness,
+        controls.sharpness,
+        controls.rimLight,
+        controls.customCharset,
+      ].forEach((el) => {
         el.addEventListener("input", () => scheduleGenerate(true));
       });
-      [controls.polarity, controls.removeBg, controls.palette].forEach((el) => {
+      controls.colorMode.addEventListener("change", () => switchColorMode(controls.colorMode.value));
+      modeButtons.forEach((btn) => {
+        if (!btn) return;
+        btn.addEventListener("click", () => switchColorMode(btn.getAttribute("data-mode")));
+      });
+      [controls.polarity, controls.removeBg].forEach((el) => {
         el.addEventListener("change", () => scheduleGenerate(true));
       });
       controls.charset.addEventListener("change", () => {
@@ -552,10 +581,14 @@
         if (e.key === "f" || e.key === "F") document.getElementById("fullscreenBtn").click();
         if (e.key === "c" || e.key === "C") document.getElementById("drawerToggleBtn").click();
         if (e.key === "r" || e.key === "R") animator.replay();
+        if (e.key === "m" || e.key === "M") {
+          const next = controls.colorMode.value === "monochrome" ? "true_color" : "monochrome";
+          switchColorMode(next);
+        }
       });
 
       updateValueReadouts();
-      updatePalettePreview();
+      syncModeUI(controls.colorMode.value);
       applyOverlay();
       generatePortrait(false);
     })();
