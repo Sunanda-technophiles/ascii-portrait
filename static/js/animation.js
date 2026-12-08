@@ -213,6 +213,12 @@
      */
     setLiveMode(enabled) {
       this.config.live_mode = Boolean(enabled);
+      if (!this.config.live_mode) {
+        // Stop LIVE depth motion and transient LIVE shimmer burst immediately when returning to STILL.
+        this.pointer.depthX = 0;
+        this.pointer.depthY = 0;
+        this.shimmerMap.clear();
+      }
     }
 
     /**
@@ -379,14 +385,14 @@
           this.cellDelay[idx] = rowDelay[x] ?? 0;
           this.cellSeed[idx] = (((x * 374761393 + y * 668265263) >>> 0) % 1000) / 1000;
 
-          // Compute subtle hair/outer-strand sway weight while strictly protecting core facial features.
+          // Compute subtle hair/crown/strand sway weight while protecting face core, shoulders, and side background.
           const nx = (x + 0.5) / Math.max(1, columns);
-          const coreDist = Math.hypot((nx - 0.5) / 0.21, (ny - 0.43) / 0.22);
+          const coreDist = Math.hypot((nx - 0.5) / 0.20, (ny - 0.43) / 0.21);
           let hw = 0;
-          if (coreDist > 1.0 && ny < 0.86 && nx > 0.12 && nx < 0.88) {
-            if (lum < 110 || ny < 0.24) {
-              const distBlend = Math.min(1.0, (coreDist - 1.0) / 0.38);
-              const toneBlend = ny < 0.24 ? 1.0 : Math.min(1.0, Math.max(0.0, (110 - lum) / 62));
+          if (coreDist > 1.0 && ny < 0.68 && nx > 0.22 && nx < 0.78) {
+            if (lum < 98 || ny < 0.26) {
+              const distBlend = Math.min(1.0, (coreDist - 1.0) / 0.34);
+              const toneBlend = ny < 0.26 ? 1.0 : Math.min(1.0, Math.max(0.15, (102 - lum) / 62));
               hw = distBlend * toneBlend;
             }
           }
@@ -708,20 +714,21 @@
         });
       }
 
-      // 14 serene drifting fireflies for Phase 4 (steady-state revealed portrait).
+      // 24 serene drifting fireflies (first 14 active in STILL, all 24 active in LIVE).
       this.driftingFireflies = [];
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 24; i++) {
         this.driftingFireflies.push({
           nx: Math.random(),
           ny: Math.random(),
-          vx: (Math.random() - 0.5) * 0.012,
-          vy: (Math.random() - 0.5) * 0.010,
-          swayAmp: 0.008 + Math.random() * 0.012,
-          swayFreq: 0.55 + Math.random() * 0.9,
-          blinkFreq: 1.1 + Math.random() * 1.4,
+          vx: (Math.random() - 0.5) * 0.015,
+          vy: (Math.random() - 0.5) * 0.013,
+          swayAmp: 0.009 + Math.random() * 0.014,
+          swayFreq: 0.6 + Math.random() * 1.0,
+          blinkFreq: 1.1 + Math.random() * 1.5,
           phase: Math.random() * Math.PI * 2,
           size: 14 + (i % 4) * 3,
           isGold: i % 3 !== 2,
+          liveOnly: i >= 14,
         });
       }
     }
@@ -843,19 +850,20 @@
         pointer.active && (config.cursor_magicka || mode === "cursor_magicka") ? 1.0 : 0.0;
       pointer.strength += (targetStrength - pointer.strength) * Math.min(1, dtSec * 10);
 
-      // Gentle 3D depth parallax in LIVE mode (smoothly resets to 0 in STILL mode).
+      // Gentle 3D depth parallax & subtle breathing zoom in LIVE mode (resets smoothly to 0 in STILL).
       const targetDepthX = isLive
-        ? (pointer.active ? (pointer.nx - 0.5) * 14.0 : Math.sin(tNow * 0.42) * 4.5)
+        ? (pointer.active ? (pointer.nx - 0.5) * 26.0 : Math.sin(tNow * 0.58 * speed) * 12.0)
         : 0.0;
       const targetDepthY = isLive
-        ? (pointer.active ? (pointer.ny - 0.5) * 10.0 : Math.cos(tNow * 0.34) * 3.2)
+        ? (pointer.active ? (pointer.ny - 0.5) * 18.0 : Math.cos(tNow * 0.44 * speed) * 8.0)
         : 0.0;
-      pointer.depthX += (targetDepthX - pointer.depthX) * Math.min(1, dtSec * 4.5);
-      pointer.depthY += (targetDepthY - pointer.depthY) * Math.min(1, dtSec * 4.5);
-      const bgShiftX = -pointer.depthX * 0.55;
-      const bgShiftY = -pointer.depthY * 0.55;
-      const fgShiftX = pointer.depthX * 0.35;
-      const fgShiftY = pointer.depthY * 0.35;
+      pointer.depthX += (targetDepthX - pointer.depthX) * Math.min(1, dtSec * 5.0);
+      pointer.depthY += (targetDepthY - pointer.depthY) * Math.min(1, dtSec * 5.0);
+      const bgShiftX = -pointer.depthX * 0.72;
+      const bgShiftY = -pointer.depthY * 0.72;
+      const fgShiftX = pointer.depthX * 0.45;
+      const fgShiftY = pointer.depthY * 0.45;
+      const liveScale = isLive ? 1.0 + 0.009 * Math.sin(tNow * 0.95 * speed) : 1.0;
 
       // Start completely pitch black when backdropAlpha == 0; fade in ambient world smoothly.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -876,13 +884,17 @@
         return;
       }
 
-      // Compute portrait frame geometry once per frame.
+      // Compute portrait frame geometry once per frame (scales gently with liveScale for 3D depth).
       const padX = Math.max(8, Math.min(16, cellW * 1.4));
       const padY = Math.max(8, Math.min(16, cellH * 1.1));
-      const frameX = originX - padX + fgShiftX;
-      const frameY = originY - padY + fgShiftY;
-      const frameW = gridW + padX * 2;
-      const frameH = gridH + padY * 2;
+      const rawFrameW = gridW + padX * 2;
+      const rawFrameH = gridH + padY * 2;
+      const rawFrameX = originX - padX;
+      const rawFrameY = originY - padY;
+      const frameW = rawFrameW * liveScale;
+      const frameH = rawFrameH * liveScale;
+      const frameX = width * 0.5 + (rawFrameX - width * 0.5) * liveScale + fgShiftX;
+      const frameY = height * 0.5 + (rawFrameY - height * 0.5) * liveScale + fgShiftY;
 
       // Render low-opacity falling ASCII characters & ambient particles scaled by backdropAlpha.
       if (backdropAlpha > 0.02) {
@@ -909,23 +921,19 @@
         ctx.restore();
       }
 
-      // 1. Update subtle shimmer map (enhanced cadence & brightness in LIVE mode).
-      const shimmerRate = (isLive ? 0.92 : 0.34) * speed;
-      const shimmerMinLum = isLive ? 32 : 45;
-      const shimmerMaxLum = isLive ? 232 : 215;
+      // 1. Update subtle shimmer map (clearly enhanced wave & sparkle density in LIVE mode).
+      const shimmerMinLum = isLive ? 24 : 45;
+      const shimmerMaxLum = isLive ? 242 : 215;
       if (config.shimmer && globalProgress >= 0.85) {
-        if (Math.random() < shimmerRate) {
-          const idx = Math.floor(Math.random() * cellCount);
-          const lum = this.cellLum[idx];
-          if (lum > shimmerMinLum && lum < shimmerMaxLum) {
-            this.shimmerMap.set(idx, now + (isLive ? 320 : 260));
-          }
-        }
-        if (isLive && Math.random() < 0.65 * speed) {
-          const idx2 = Math.floor(Math.random() * cellCount);
-          const lum2 = this.cellLum[idx2];
-          if (lum2 > shimmerMinLum && lum2 < shimmerMaxLum) {
-            this.shimmerMap.set(idx2, now + 320);
+        const picks = isLive ? 9 : 1;
+        const prob = isLive ? 0.96 : 0.34 * speed;
+        for (let p = 0; p < picks; p++) {
+          if (Math.random() < prob) {
+            const idx = Math.floor(Math.random() * cellCount);
+            const lum = this.cellLum[idx];
+            if (lum > shimmerMinLum && lum < shimmerMaxLum) {
+              this.shimmerMap.set(idx, now + (isLive ? 380 : 260));
+            }
           }
         }
         for (const [k, exp] of this.shimmerMap.entries()) {
@@ -1041,38 +1049,16 @@
         faceCtx.restore();
       }
 
-      // 3b. LIVE Mode: Animated Facial Studio Lighting (warm key-light + cool rim fill, source-atop glyphs only).
-      if (isLive && this.allSettled) {
-        const keyX = originX + gridW * (0.50 + 0.19 * Math.cos(tNow * 0.55 * speed));
-        const keyY = originY + gridH * (0.38 + 0.10 * Math.sin(tNow * 0.72 * speed));
-        const keyR = Math.max(gridW, gridH) * 0.44;
-        const fillX = originX + gridW * (0.50 - 0.22 * Math.cos(tNow * 0.55 * speed));
-        const fillY = originY + gridH * 0.48;
-
-        faceCtx.save();
-        faceCtx.globalCompositeOperation = "source-atop";
-        const keyGrad = faceCtx.createRadialGradient(keyX, keyY, 0, keyX, keyY, keyR);
-        keyGrad.addColorStop(0, "rgba(255, 246, 232, 0.16)");
-        keyGrad.addColorStop(0.55, "rgba(255, 232, 200, 0.05)");
-        keyGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        faceCtx.fillStyle = keyGrad;
-        faceCtx.fillRect(originX, originY, gridW, gridH);
-
-        const fillGrad = faceCtx.createRadialGradient(fillX, fillY, 0, fillX, fillY, keyR * 0.9);
-        fillGrad.addColorStop(0, "rgba(116, 150, 248, 0.11)");
-        fillGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        faceCtx.fillStyle = fillGrad;
-        faceCtx.fillRect(originX, originY, gridW, gridH);
-        faceCtx.restore();
-      }
-
-      // 3c. LIVE Mode: Subtle organic hair breeze on outer hair/crown cells (core facial features untouched).
-      if (isLive && this.allSettled && this.hairIndices.length > 0) {
-        const clearW = cellW * 1.18;
-        const clearH = cellH * 1.18;
+      // 3b. LIVE Mode: Subtle organic hair breeze + wind-sheen on outer hair/crown cells (starts immediately as cells settle).
+      if (isLive && (this.allSettled || globalProgress >= 0.45) && this.hairIndices.length > 0) {
+        const clearW = cellW * 0.96;
+        const clearH = cellH * 0.96;
+        const ampX = Math.max(2.4, cellW * 0.58);
+        const ampY = Math.max(1.0, cellH * 0.25);
         this._clearBatches();
         for (let k = 0; k < this.hairIndices.length; k++) {
           const i = this.hairIndices[k];
+          if (!this.allSettled && !this.cellSettled[i]) continue;
           const hw = this.cellHairWeight[i];
           const col = this.cellCol[i];
           const row = this.cellRow[i];
@@ -1081,17 +1067,61 @@
           const nx = col / Math.max(1, cols);
           const ny = row / Math.max(1, rows);
 
-          const ox = Math.sin(tNow * 1.45 * speed + ny * 5.2 + nx * 2.2) * 1.75 * hw;
-          const oy = Math.cos(tNow * 1.15 * speed + nx * 4.2) * 0.65 * hw;
+          const wave = Math.sin(tNow * 1.85 * speed + ny * 6.5 + nx * 2.4);
+          const lift = Math.cos(tNow * 1.40 * speed + nx * 4.5 + ny * 2.0);
+          const ox = wave * ampX * hw;
+          const oy = lift * ampY * hw;
+          const sheen = 1.0 + 0.34 * hw * (0.5 + 0.5 * wave);
+          const crestLift = Math.round(24 * hw * Math.max(0, wave));
 
           faceCtx.clearRect(basePx - clearW * 0.5, basePy - clearH * 0.5, clearW, clearH);
-          this._getBatch(this.cellR[i] >> 1, this.cellG[i] >> 1, this.cellB[i] >> 1).push(
+          const r = Math.min(255, ((this.cellR[i] * sheen) | 0) + crestLift);
+          const g = Math.min(255, ((this.cellG[i] * sheen) | 0) + crestLift);
+          const b = Math.min(255, ((this.cellB[i] * sheen) | 0) + Math.round(crestLift * 1.15));
+          this._getBatch(r >> 1, g >> 1, b >> 1).push(
             this.cellChars[i],
             basePx + ox,
             basePy + oy
           );
         }
         this._flushBatches(faceCtx);
+      }
+
+      // 3c. LIVE Mode: Animated Facial Studio Lighting (warm key-light + trailing shadow + cool rim fill).
+      if (isLive && (this.allSettled || globalProgress >= 0.45)) {
+        const orbit = tNow * 0.72 * speed;
+        const keyX = originX + gridW * (0.50 + 0.24 * Math.cos(orbit));
+        const keyY = originY + gridH * (0.39 + 0.13 * Math.sin(orbit * 1.25));
+        const keyR = Math.max(gridW, gridH) * 0.46;
+        const fillX = originX + gridW * (0.50 - 0.26 * Math.cos(orbit));
+        const fillY = originY + gridH * (0.48 - 0.10 * Math.sin(orbit * 1.25));
+
+        faceCtx.save();
+        faceCtx.globalCompositeOperation = "source-atop";
+
+        // Subtle moving shadow falloff on the trailing side increases 3D relighting contrast.
+        const shadowGrad = faceCtx.createRadialGradient(fillX, fillY, 0, fillX, fillY, keyR * 0.95);
+        shadowGrad.addColorStop(0, "rgba(2, 4, 18, 0.30)");
+        shadowGrad.addColorStop(0.6, "rgba(2, 4, 18, 0.12)");
+        shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        faceCtx.fillStyle = shadowGrad;
+        faceCtx.fillRect(originX, originY, gridW, gridH);
+
+        // Warm studio key-light highlight lobe sweeping smoothly across cheekbones & brow.
+        const keyGrad = faceCtx.createRadialGradient(keyX, keyY, 0, keyX, keyY, keyR);
+        keyGrad.addColorStop(0, "rgba(255, 248, 228, 0.38)");
+        keyGrad.addColorStop(0.45, "rgba(255, 234, 198, 0.16)");
+        keyGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        faceCtx.fillStyle = keyGrad;
+        faceCtx.fillRect(originX, originY, gridW, gridH);
+
+        // Cool sapphire-violet rim reflection on the opposing silhouette edge.
+        const rimGrad = faceCtx.createRadialGradient(fillX, fillY - gridH * 0.12, 0, fillX, fillY, keyR * 0.65);
+        rimGrad.addColorStop(0, "rgba(136, 168, 255, 0.20)");
+        rimGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        faceCtx.fillStyle = rimGrad;
+        faceCtx.fillRect(originX, originY, gridW, gridH);
+        faceCtx.restore();
       }
 
       // 4. Narrow-band row-only Scanline highlight (draws only ~10 rows instead of entire grid).
@@ -1137,10 +1167,11 @@
             const cIdx = Math.floor((this.cellSeed[i] * 19 + now * 0.015) % LIVING_CYCLE_GLYPHS.length);
             ch = LIVING_CYCLE_GLYPHS[cIdx];
           }
-          const shimmerMult = isLive ? 1.34 : 1.24;
-          const r = Math.min(255, (this.cellR[i] * shimmerMult) | 0);
-          const g = Math.min(255, (this.cellG[i] * shimmerMult) | 0);
-          const b = Math.min(255, (this.cellB[i] * shimmerMult) | 0);
+          const shimmerMult = isLive ? 1.48 : 1.24;
+          const shimmerLift = isLive ? 26 : 0;
+          const r = Math.min(255, ((this.cellR[i] * shimmerMult) | 0) + shimmerLift);
+          const g = Math.min(255, ((this.cellG[i] * shimmerMult) | 0) + shimmerLift);
+          const b = Math.min(255, ((this.cellB[i] * shimmerMult) | 0) + shimmerLift);
           this._getBatch(r >> 1, g >> 1, b >> 1).push(ch, px, py);
         }
         this._flushBatches(faceCtx);
@@ -1255,14 +1286,22 @@
         this.hasSpringMotion = anyMotion;
       }
 
-      // 7. Composite crisp foreground true-color ASCII characters with gentle breathing & depth offset.
+      // 7. Composite crisp foreground true-color ASCII characters with breathing & 3D depth zoom.
       ctx.save();
       ctx.globalAlpha = breath;
-      ctx.drawImage(this.faceBuffer, fgShiftX, fgShiftY, width, height);
+      if (liveScale !== 1.0) {
+        const sw = width * liveScale;
+        const sh = height * liveScale;
+        const sx = (width - sw) * 0.5 + fgShiftX;
+        const sy = (height - sh) * 0.5 + fgShiftY;
+        ctx.drawImage(this.faceBuffer, sx, sy, sw, sh);
+      } else {
+        ctx.drawImage(this.faceBuffer, fgShiftX, fgShiftY, width, height);
+      }
       ctx.restore();
 
       // 8. Hardware-accelerated 1/4-res True-Color Optical Bloom pass.
-      const bloomStrength = Number(config.bloom_intensity) || 0;
+      const bloomStrength = (Number(config.bloom_intensity) || 0) + (isLive ? 0.14 : 0);
       if (bloomStrength > 0.02) {
         const gw = this.glowBuffer.width;
         const gh = this.glowBuffer.height;
@@ -1273,7 +1312,13 @@
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = Math.min(0.88, 0.44 * bloomStrength);
         ctx.filter = "blur(8px)";
-        ctx.drawImage(this.glowBuffer, fgShiftX, fgShiftY, width, height);
+        if (liveScale !== 1.0) {
+          const sw = width * liveScale;
+          const sh = height * liveScale;
+          ctx.drawImage(this.glowBuffer, (width - sw) * 0.5 + fgShiftX, (height - sh) * 0.5 + fgShiftY, sw, sh);
+        } else {
+          ctx.drawImage(this.glowBuffer, fgShiftX, fgShiftY, width, height);
+        }
 
         if (bloomStrength > 0.45) {
           ctx.globalAlpha = Math.min(0.45, 0.22 * bloomStrength);
@@ -1283,9 +1328,9 @@
         ctx.restore();
       }
 
-      // LIVE Mode: Emit subtle dynamic sparks around moving cursor lantern.
-      if (isLive && lanternActive && Math.random() < 0.45 * speed) {
-        this._spawnTrailSpark(pointer.x + (Math.random() - 0.5) * 28, pointer.y + (Math.random() - 0.5) * 28, this.activeColorMode !== "monochrome");
+      // LIVE Mode: Also render gentle dynamic foreground motes around outer silhouette & side margins.
+      if (isLive && config.particles && backdropAlpha > 0.2) {
+        this._renderLiveForegroundMotes(ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH);
       }
 
       // 9. Cursor Magicka lantern halo.
@@ -1479,16 +1524,17 @@
         }
       }
 
-      // Phase 4: Slowly drifting serene fireflies after the portrait is revealed.
+      // Phase 4: Slowly drifting serene fireflies (expanded & cursor-reactive in LIVE mode).
       if (revealSec > 4.2) {
         const driftFade = Math.min(1.0, (revealSec - 4.2) / 1.4);
         const isLive = Boolean(this.config.live_mode);
-        const fgDepthX = this.pointer.depthX * 1.15;
-        const fgDepthY = this.pointer.depthY * 1.15;
+        const fgDepthX = this.pointer.depthX * 1.25;
+        const fgDepthY = this.pointer.depthY * 1.25;
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         for (const df of this.driftingFireflies) {
-          const liveMult = isLive ? 1.35 : 1.0;
+          if (df.liveOnly && !isLive) continue;
+          const liveMult = isLive ? 1.45 : 1.0;
           df.nx += (df.vx + Math.sin(tNow * df.swayFreq + df.phase) * df.swayAmp) * dtSec * speed * liveMult;
           df.ny += (df.vy + Math.cos(tNow * df.swayFreq * 0.8 + df.phase) * df.swayAmp) * dtSec * speed * liveMult;
 
@@ -1505,9 +1551,9 @@
             const dx = px - this.pointer.x;
             const dy = py - this.pointer.y;
             const dSq = dx * dx + dy * dy;
-            if (dSq < 19600 && dSq > 4) {
+            if (dSq < 25600 && dSq > 4) {
               const dist = Math.sqrt(dSq);
-              const push = (1.0 - dist / 140.0) * 18.0 * this.pointer.strength;
+              const push = (1.0 - dist / 160.0) * 24.0 * this.pointer.strength;
               px += (dx / dist) * push;
               py += (dy / dist) * push;
             }
@@ -1520,7 +1566,7 @@
             py < originY + gridH * 0.76;
 
           const blink = 0.30 + 0.70 * Math.pow(0.5 + 0.5 * Math.sin(tNow * df.blinkFreq + df.phase), 1.6);
-          ctx.globalAlpha = driftFade * blink * (inCoreFace ? 0.22 : isLive ? 0.84 : 0.72);
+          ctx.globalAlpha = driftFade * blink * (inCoreFace ? 0.24 : isLive ? 0.88 : 0.72);
           const sprite = !isMono && df.isGold ? this.spriteGold : this.spriteWarm;
           const sz = df.size * (0.85 + 0.25 * blink);
           ctx.drawImage(sprite, px - sz * 0.5, py - sz * 0.5, sz, sz);
@@ -1647,6 +1693,75 @@
       ctx.lineTo(x, y + cr);
       ctx.quadraticCurveTo(x, y, x + cr, y);
       ctx.closePath();
+    }
+
+    _renderLiveForegroundMotes(ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH) {
+      const tNow = now * 0.001;
+      const isMono = this.activeColorMode === "monochrome";
+      const fgDepthX = this.pointer.depthX * 1.25;
+      const fgDepthY = this.pointer.depthY * 1.25;
+
+      // Emit delicate cursor sparks when hovering in LIVE mode.
+      if (this.pointer.strength > 0.1 && Math.random() < 0.55 * speed) {
+        this._spawnTrailSpark(
+          this.pointer.x + (Math.random() - 0.5) * 30,
+          this.pointer.y + (Math.random() - 0.5) * 30,
+          !isMono
+        );
+      }
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (const p of this.particles) {
+        if (p.layer !== 2) continue;
+        let px = p.nx * width + fgDepthX;
+        let py = p.ny * height + fgDepthY;
+
+        // Dynamic swirl/repulsion near active cursor.
+        if (this.pointer.strength > 0.05) {
+          const dx = px - this.pointer.x;
+          const dy = py - this.pointer.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < 25600 && dSq > 4) {
+            const dist = Math.sqrt(dSq);
+            const push = (1.0 - dist / 160.0) * 22.0 * this.pointer.strength;
+            px += (dx / dist) * push;
+            py += (dy / dist) * push;
+          }
+        }
+
+        // Keep central facial landmarks unobstructed while allowing outer margin shimmer.
+        const inCoreFace =
+          px > originX + gridW * 0.27 &&
+          px < originX + gridW * 0.73 &&
+          py > originY + gridH * 0.20 &&
+          py < originY + gridH * 0.76;
+        if (inCoreFace) continue;
+
+        const pulse = 0.55 + 0.45 * Math.sin(tNow * 2.6 + p.phase);
+        const alpha = Math.min(0.45, p.alpha * 0.85 * pulse);
+        const rgb = isMono ? [230, 232, 240] : p.sampleIdx % 2 === 0 ? [255, 214, 118] : [138, 168, 255];
+
+        if (p.isOrb) {
+          const r = p.radius * 2.8;
+          const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+          g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`);
+          g.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.font = `${p.size}px "DejaVu Sans Mono", "Courier New", monospace`;
+          ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
+          ctx.fillText(p.glyph, px, py);
+        }
+      }
+
+      ctx.restore();
     }
 
     _renderParticleLayer(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, targetLayer, richMode) {
