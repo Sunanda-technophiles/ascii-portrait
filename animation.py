@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import html
 import json
 import math
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from PIL import Image
 
@@ -26,11 +26,52 @@ ANIMATION_MODES: Dict[str, str] = {
 }
 
 
+DEFAULT_STUDIO_EFFECTS: Dict[str, Dict[str, Any]] = {
+    "scanning_effect": {"enabled": True, "intensity": 1.0, "speed": 1.0},
+    "magical_particle_bloom": {"enabled": True, "intensity": 1.0, "speed": 1.0},
+    "aurora_flow": {"enabled": False, "intensity": 0.85, "speed": 1.0},
+    "energy_outline": {"enabled": True, "intensity": 0.90, "speed": 1.0},
+    "liquid_light": {"enabled": False, "intensity": 0.90, "speed": 1.0},
+    "stardust": {"enabled": True, "intensity": 1.0, "speed": 1.0},
+    "cinematic_light_rays": {"enabled": False, "intensity": 0.85, "speed": 1.0},
+    "orbital_magic": {"enabled": False, "intensity": 0.90, "speed": 1.0},
+    "digital_glitch": {"enabled": False, "intensity": 0.80, "speed": 1.0},
+    "floating_embers": {"enabled": True, "intensity": 1.0, "speed": 1.0},
+    "living_portrait": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+}
+
+
+def normalize_studio_effects(raw: Any = None, scanline: bool = True, particles: bool = True, live_mode: bool = False) -> Dict[str, Dict[str, Any]]:
+    """Normalize per-effect studio toggles, intensities, and speeds."""
+    src = raw if isinstance(raw, dict) else {}
+    normalized: Dict[str, Dict[str, Any]] = {}
+    for key, defaults in DEFAULT_STUDIO_EFFECTS.items():
+        entry = src.get(key) if isinstance(src.get(key), dict) else {}
+        default_enabled = defaults["enabled"]
+        if key == "scanning_effect" and "enabled" not in entry:
+            default_enabled = bool(scanline)
+        elif key in ("stardust", "floating_embers", "magical_particle_bloom") and "enabled" not in entry:
+            default_enabled = bool(particles)
+        elif key == "living_portrait" and "enabled" not in entry:
+            default_enabled = bool(live_mode)
+
+        enabled = bool(entry.get("enabled", default_enabled))
+        intensity = max(0.0, min(2.0, float(entry.get("intensity", defaults["intensity"]))))
+        fx_speed = max(0.2, min(3.0, float(entry.get("speed", defaults["speed"]))))
+        normalized[key] = {
+            "enabled": enabled,
+            "intensity": round(intensity, 3),
+            "speed": round(fx_speed, 3),
+        }
+    return normalized
+
+
 @dataclass
 class AnimationSettings:
     """Configuration for browser true-color ASCII portrait animations."""
 
     speed: float = 1.0
+    effect_intensity: float = 1.0
     animation_mode: str = "firefly_contour"
     bloom_intensity: float = 0.85
     scanline: bool = True
@@ -38,6 +79,7 @@ class AnimationSettings:
     shimmer: bool = True
     cursor_magicka: bool = True
     live_mode: bool = False
+    studio_effects: Dict[str, Dict[str, Any]] = field(default_factory=lambda: normalize_studio_effects())
 
     def normalized(self) -> "AnimationSettings":
         mode = self.animation_mode
@@ -50,15 +92,29 @@ class AnimationSettings:
         if mode not in ANIMATION_MODES:
             mode = "firefly_contour"
 
+        live_flag = bool(self.live_mode)
+        scan_flag = bool(self.scanline)
+        part_flag = bool(self.particles)
+        effects = normalize_studio_effects(
+            self.studio_effects,
+            scanline=scan_flag,
+            particles=part_flag,
+            live_mode=live_flag,
+        )
+        # Keep top-level living_portrait and live_mode consistent when exported.
+        effects["living_portrait"]["enabled"] = bool(effects["living_portrait"]["enabled"] or live_flag)
+
         return AnimationSettings(
             speed=max(0.2, min(3.0, float(self.speed))),
+            effect_intensity=max(0.0, min(2.0, float(self.effect_intensity))),
             animation_mode=mode,
             bloom_intensity=max(0.0, min(1.5, float(self.bloom_intensity))),
-            scanline=bool(self.scanline),
-            particles=bool(self.particles),
+            scanline=bool(effects["scanning_effect"]["enabled"]),
+            particles=bool(effects["stardust"]["enabled"] or effects["floating_embers"]["enabled"]),
             shimmer=bool(self.shimmer),
             cursor_magicka=bool(self.cursor_magicka),
-            live_mode=bool(self.live_mode),
+            live_mode=bool(effects["living_portrait"]["enabled"]),
+            studio_effects=effects,
         )
 
     def to_dict(self) -> dict:

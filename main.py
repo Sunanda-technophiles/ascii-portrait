@@ -85,6 +85,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
 
     anim_cfg = AnimationSettings(
         speed=float(anim_raw.get("speed", 1.0)),
+        effect_intensity=float(anim_raw.get("effect_intensity", 1.0)),
         animation_mode=str(mode_val),
         bloom_intensity=float(bloom_val),
         scanline=bool(anim_raw.get("scanline", True)),
@@ -92,6 +93,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
         shimmer=bool(anim_raw.get("shimmer", True)),
         cursor_magicka=bool(anim_raw.get("cursor_magicka", True)),
         live_mode=bool(anim_raw.get("live_mode", params.get("live_mode", False))),
+        studio_effects=anim_raw.get("studio_effects"),
     ).normalized()
 
     ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}

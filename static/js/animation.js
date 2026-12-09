@@ -12,6 +12,47 @@
   const LIVING_CYCLE_GLYPHS = ["7", "?", "+", "=", "*", "-"];
   const FALLING_GLYPHS = ["0", "8", "7", "?", "+", "=", ":", ".", "-"];
   const PARTICLE_GLYPHS = ["✦", "✧", "·", "*"];
+  const GLITCH_GLYPHS = ["#", "%", "/", "\\", "|", "=", "+", "0", "1", "?", ":"];
+
+  const STUDIO_EFFECT_DEFAULTS = {
+    scanning_effect: { enabled: true, intensity: 1.0, speed: 1.0 },
+    magical_particle_bloom: { enabled: true, intensity: 1.0, speed: 1.0 },
+    aurora_flow: { enabled: false, intensity: 0.85, speed: 1.0 },
+    energy_outline: { enabled: true, intensity: 0.90, speed: 1.0 },
+    liquid_light: { enabled: false, intensity: 0.90, speed: 1.0 },
+    stardust: { enabled: true, intensity: 1.0, speed: 1.0 },
+    cinematic_light_rays: { enabled: false, intensity: 0.85, speed: 1.0 },
+    orbital_magic: { enabled: false, intensity: 0.90, speed: 1.0 },
+    digital_glitch: { enabled: false, intensity: 0.80, speed: 1.0 },
+    floating_embers: { enabled: true, intensity: 1.0, speed: 1.0 },
+    living_portrait: { enabled: false, intensity: 1.0, speed: 1.0 },
+  };
+
+  function cloneStudioEffects(raw, legacyCfg = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const out = {};
+    for (const [key, def] of Object.entries(STUDIO_EFFECT_DEFAULTS)) {
+      const entry = src[key] && typeof src[key] === "object" ? src[key] : {};
+      let enabled = def.enabled;
+      if (typeof entry.enabled === "boolean") {
+        enabled = entry.enabled;
+      } else if (key === "scanning_effect" && typeof legacyCfg.scanline === "boolean") {
+        enabled = legacyCfg.scanline;
+      } else if ((key === "stardust" || key === "floating_embers" || key === "magical_particle_bloom") && typeof legacyCfg.particles === "boolean") {
+        enabled = legacyCfg.particles;
+      } else if (key === "living_portrait" && typeof legacyCfg.live_mode === "boolean") {
+        enabled = legacyCfg.live_mode;
+      }
+      const rawInt = Number(entry.intensity);
+      const rawSpd = Number(entry.speed);
+      out[key] = {
+        enabled,
+        intensity: Number.isFinite(rawInt) ? Math.max(0, Math.min(2.0, rawInt)) : def.intensity,
+        speed: Number.isFinite(rawSpd) ? Math.max(0.2, Math.min(3.0, rawSpd)) : def.speed,
+      };
+    }
+    return out;
+  }
 
   class AsciiPortraitAnimator {
     constructor(canvas, config = {}) {
@@ -42,6 +83,7 @@
       this.config = Object.assign(
         {
           speed: 1.0,
+          effect_intensity: 1.0,
           animation_mode: "firefly_contour",
           bloom_intensity: 0.85,
           scanline: true,
@@ -53,6 +95,10 @@
         },
         config
       );
+      this.config.studio_effects = cloneStudioEffects(config.studio_effects, this.config);
+      if (this.config.live_mode) {
+        this.config.studio_effects.living_portrait.enabled = true;
+      }
 
       this.portrait = null;
       this.paletteSamples = [[235, 235, 235]];
@@ -111,6 +157,9 @@
       this.waveParticles = [];
       this.sparkPool = [];
       this._sparkCursor = 0;
+      this.orbitalWisps = [];
+      this.studioEmbers = [];
+      this.glitchState = { timer: 0, burstEnd: 0, rows: [0, 0, 0], shifts: [0, 0, 0] };
 
       this._initFireflySprites();
 
@@ -158,6 +207,7 @@
       this._initParticles();
       this._initFallingStreams();
       this._initFireflySystems();
+      this._initStudioEffectPools();
       this._startLoop();
     }
 
@@ -176,12 +226,72 @@
 
     updateConfig(partial) {
       const prevMode = this.config.animation_mode;
-      Object.assign(this.config, partial || {});
-      if (partial && partial.animation_mode && partial.animation_mode !== prevMode) {
-        if (partial.animation_mode !== "cursor_magicka") {
+      const incoming = partial || {};
+      Object.assign(this.config, incoming);
+      if (incoming.studio_effects) {
+        this.config.studio_effects = cloneStudioEffects(incoming.studio_effects, this.config);
+      } else {
+        if (typeof incoming.scanline === "boolean") {
+          this.config.studio_effects.scanning_effect.enabled = incoming.scanline;
+        }
+        if (typeof incoming.live_mode === "boolean") {
+          this.config.studio_effects.living_portrait.enabled = incoming.live_mode;
+        }
+      }
+      if (incoming.animation_mode && incoming.animation_mode !== prevMode) {
+        if (incoming.animation_mode !== "cursor_magicka") {
           this.replay();
         }
       }
+    }
+
+    setGlobalEffectIntensity(value) {
+      const n = Number(value);
+      this.config.effect_intensity = Number.isFinite(n) ? Math.max(0, Math.min(2.0, n)) : 1.0;
+    }
+
+    setStudioEffect(key, partial) {
+      if (!this.config.studio_effects) {
+        this.config.studio_effects = cloneStudioEffects(null, this.config);
+      }
+      const target = this.config.studio_effects[key];
+      if (!target || !partial) return;
+      if (typeof partial.enabled === "boolean") {
+        target.enabled = partial.enabled;
+        if (key === "scanning_effect") this.config.scanline = partial.enabled;
+        if (key === "living_portrait") this.setLiveMode(partial.enabled);
+      }
+      if (partial.intensity !== undefined) {
+        const val = Number(partial.intensity);
+        if (Number.isFinite(val)) target.intensity = Math.max(0, Math.min(2.0, val));
+      }
+      if (partial.speed !== undefined) {
+        const val = Number(partial.speed);
+        if (Number.isFinite(val)) target.speed = Math.max(0.2, Math.min(3.0, val));
+      }
+    }
+
+    setStudioEffects(effectsMap) {
+      this.config.studio_effects = cloneStudioEffects(effectsMap, this.config);
+      this.config.scanline = Boolean(this.config.studio_effects.scanning_effect.enabled);
+      const wantLive = Boolean(this.config.studio_effects.living_portrait.enabled);
+      if (wantLive !== Boolean(this.config.live_mode)) {
+        this.setLiveMode(wantLive);
+      }
+    }
+
+    _fx(key) {
+      const fxMap = this.config.studio_effects;
+      const e = fxMap && fxMap[key];
+      const globalInt = Math.max(0, Math.min(2.0, Number(this.config.effect_intensity ?? 1.0)));
+      if (!e || !e.enabled || globalInt <= 0.005) {
+        return { enabled: false, intensity: 0, speed: 1.0 };
+      }
+      return {
+        enabled: true,
+        intensity: Math.max(0, Math.min(2.5, e.intensity * globalInt)),
+        speed: Math.max(0.2, Math.min(3.0, e.speed)),
+      };
     }
 
     setPortrait(portraitData, preserveProgress = false) {
@@ -229,6 +339,9 @@
       const next = Boolean(enabled);
       const wasLive = Boolean(this.config.live_mode);
       this.config.live_mode = next;
+      if (this.config.studio_effects && this.config.studio_effects.living_portrait) {
+        this.config.studio_effects.living_portrait.enabled = next;
+      }
       if (next && !wasLive) {
         this.blink.phase = "idle";
         this.blink.amount = 0;
@@ -844,7 +957,23 @@
 
       const mode = config.animation_mode || "firefly_contour";
       const isFireflyMode = mode === "firefly_contour";
-      const isLive = Boolean(config.live_mode);
+
+      // Resolve all 11 Animation Studio modules independently.
+      const fxScan = this._fx("scanning_effect");
+      const fxBloom = this._fx("magical_particle_bloom");
+      const fxAurora = this._fx("aurora_flow");
+      const fxOutline = this._fx("energy_outline");
+      const fxLiquid = this._fx("liquid_light");
+      const fxStardust = this._fx("stardust");
+      const fxRays = this._fx("cinematic_light_rays");
+      const fxOrbital = this._fx("orbital_magic");
+      const fxGlitch = this._fx("digital_glitch");
+      const fxEmbers = this._fx("floating_embers");
+      const fxLiving = this._fx("living_portrait");
+
+      const isLive = fxLiving.enabled;
+      const livingSpeed = speed * fxLiving.speed;
+      const livingInt = fxLiving.intensity;
       const revealSec = this.revealElapsed / 1000;
       const tNow = now * 0.001;
 
@@ -877,12 +1006,12 @@
         pointer.active && (config.cursor_magicka || mode === "cursor_magicka") ? 1.0 : 0.0;
       pointer.strength += (targetStrength - pointer.strength) * Math.min(1, dtSec * 10);
 
-      // Gentle 3D depth parallax & subtle breathing zoom in LIVE mode (resets smoothly to 0 in STILL).
+      // Gentle 3D depth parallax & subtle movement in LIVE mode (no zoom; resets cleanly to 0 in STILL).
       const targetDepthX = isLive
-        ? (pointer.active ? (pointer.nx - 0.5) * 26.0 : Math.sin(tNow * 0.58 * speed) * 12.0)
+        ? (pointer.active ? (pointer.nx - 0.5) * 26.0 : Math.sin(tNow * 0.58 * livingSpeed) * 12.0) * Math.min(1.5, livingInt)
         : 0.0;
       const targetDepthY = isLive
-        ? (pointer.active ? (pointer.ny - 0.5) * 18.0 : Math.cos(tNow * 0.44 * speed) * 8.0)
+        ? (pointer.active ? (pointer.ny - 0.5) * 18.0 : Math.cos(tNow * 0.44 * livingSpeed) * 8.0) * Math.min(1.5, livingInt)
         : 0.0;
       pointer.depthX += (targetDepthX - pointer.depthX) * Math.min(1, dtSec * 5.0);
       pointer.depthY += (targetDepthY - pointer.depthY) * Math.min(1, dtSec * 5.0);
@@ -890,11 +1019,11 @@
       const bgShiftY = -pointer.depthY * 0.72;
       const fgShiftX = pointer.depthX * 0.45;
       const fgShiftY = pointer.depthY * 0.45;
-      const breathY = isLive ? -Math.sin(tNow * 1.15 * speed) * 2.0 : 0.0;
-      const headTilt = isLive ? Math.sin(tNow * 0.42 * speed) * 0.0038 : 0.0;
+      const breathY = isLive ? -Math.sin(tNow * 1.15 * livingSpeed) * 2.0 * livingInt : 0.0;
+      const headTilt = isLive ? Math.sin(tNow * 0.42 * livingSpeed) * 0.0038 * livingInt : 0.0;
 
-      // Advance natural human eye-blink cycle in LIVE mode (starts after reveal stabilizes).
-      this._updateBlinkState(dtSec, isLive && (this.allSettled || globalProgress >= 0.45), speed);
+      // Advance natural human eye-blink cycle when Living Portrait is active.
+      this._updateBlinkState(dtSec, isLive && (this.allSettled || globalProgress >= 0.45), livingSpeed);
 
       // Start completely pitch black when backdropAlpha == 0; fade in ambient world smoothly.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -923,28 +1052,42 @@
       const frameX = originX - padX + fgShiftX;
       const frameY = originY - padY + fgShiftY;
 
-      // Render low-opacity falling ASCII characters & ambient particles scaled by backdropAlpha.
+      // Render atmospheric studio layers behind the framed portrait.
       if (backdropAlpha > 0.02) {
+        if (fxAurora.enabled) {
+          ctx.save();
+          ctx.globalAlpha = backdropAlpha;
+          this._renderAuroraFlow(ctx, tNow, fxAurora, speed, width, height, frameX, frameY, frameW, frameH);
+          ctx.restore();
+        }
+        if (fxRays.enabled) {
+          ctx.save();
+          ctx.globalAlpha = backdropAlpha;
+          this._renderCinematicLightRays(ctx, tNow, fxRays, speed, width, height, frameX, frameY, frameW, frameH);
+          ctx.restore();
+        }
+
         ctx.save();
         ctx.globalAlpha = backdropAlpha;
-        this._renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH);
-        if (config.particles) {
-          this._renderParticleLayer(
-            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 0, mode === "stardust_embers" || isLive
+        if (fxStardust.enabled) {
+          this._renderFallingSideCode(
+            ctx, now, dtSec, speed * fxStardust.speed, fxStardust.intensity, width, height, frameX, frameY, frameW, frameH
           );
-          this._renderParticleLayer(
-            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 1, mode === "stardust_embers" || isLive
-          );
-          this._renderParticleLayer(
-            ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, 2, mode === "stardust_embers" || isLive
-          );
+        }
+        if (fxStardust.enabled || fxBloom.enabled) {
+          const richPart = mode === "stardust_embers" || isLive;
+          for (let lyr = 0; lyr < 3; lyr++) {
+            this._renderParticleLayer(
+              ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, lyr, richPart, fxStardust, fxBloom
+            );
+          }
         }
         ctx.restore();
 
         // Delicate glowing frame, soft depth shadow, and pure obsidian portrait backing.
         ctx.save();
         ctx.globalAlpha = backdropAlpha;
-        this._renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH);
+        this._renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH, fxOutline);
         ctx.restore();
       }
 
@@ -952,7 +1095,7 @@
       const shimmerMinLum = isLive ? 24 : 45;
       const shimmerMaxLum = isLive ? 242 : 215;
       if (config.shimmer && globalProgress >= 0.85) {
-        const picks = isLive ? 11 : 1;
+        const picks = isLive ? Math.max(2, Math.round(11 * Math.min(1.8, livingInt))) : 1;
         const prob = isLive ? 0.96 : 0.34 * speed;
         const blinkLock = isLive && this.blink.amount > 0.04;
         for (let p = 0; p < picks; p++) {
@@ -964,7 +1107,7 @@
               if (isLive) {
                 const cNorm = this.cellCol[idx] / Math.max(1, cols);
                 const rNorm = this.cellRow[idx] / Math.max(1, rows);
-                const waveBias = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(cNorm * 5.2 + rNorm * 3.4 - tNow * 2.6 * speed));
+                const waveBias = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(cNorm * 5.2 + rNorm * 3.4 - tNow * 2.6 * livingSpeed));
                 if (Math.random() > waveBias) continue;
               }
               this.shimmerMap.set(idx, now + (isLive ? 400 : 260));
@@ -1084,12 +1227,12 @@
         faceCtx.restore();
       }
 
-      // 3b. LIVE Mode: Coherent dual-harmonic hair flow + directional sheen on outer hair/crown cells.
+      // 3b. LIVE Mode (Living Portrait): Coherent dual-harmonic hair flow + directional sheen.
       if (isLive && (this.allSettled || globalProgress >= 0.45) && this.hairIndices.length > 0) {
         const clearW = cellW * 0.96;
         const clearH = cellH * 0.96;
-        const ampX = Math.max(2.6, cellW * 0.62);
-        const ampY = Math.max(1.0, cellH * 0.26);
+        const ampX = Math.max(2.6, cellW * 0.62) * livingInt;
+        const ampY = Math.max(1.0, cellH * 0.26) * livingInt;
         this._clearBatches();
         for (let k = 0; k < this.hairIndices.length; k++) {
           const i = this.hairIndices[k];
@@ -1102,14 +1245,14 @@
           const nx = col / Math.max(1, cols);
           const ny = row / Math.max(1, rows);
 
-          const primaryGust = Math.sin(tNow * 1.75 * speed + ny * 6.2 + nx * 2.5);
-          const strandCurl = Math.sin(tNow * 2.95 * speed + ny * 11.5 - nx * 4.2) * 0.32;
+          const primaryGust = Math.sin(tNow * 1.75 * livingSpeed + ny * 6.2 + nx * 2.5);
+          const strandCurl = Math.sin(tNow * 2.95 * livingSpeed + ny * 11.5 - nx * 4.2) * 0.32;
           const wave = primaryGust * 0.78 + strandCurl;
-          const lift = Math.cos(tNow * 1.40 * speed + nx * 4.5 + ny * 2.0);
+          const lift = Math.cos(tNow * 1.40 * livingSpeed + nx * 4.5 + ny * 2.0);
           const ox = wave * ampX * hw;
           const oy = lift * ampY * hw;
-          const sheen = 1.0 + 0.36 * hw * (0.5 + 0.5 * primaryGust);
-          const crestLift = Math.round(26 * hw * Math.max(0, primaryGust));
+          const sheen = 1.0 + 0.36 * Math.min(1.5, livingInt) * hw * (0.5 + 0.5 * primaryGust);
+          const crestLift = Math.round(26 * Math.min(1.5, livingInt) * hw * Math.max(0, primaryGust));
 
           faceCtx.clearRect(basePx - clearW * 0.5, basePy - clearH * 0.5, clearW, clearH);
           const r = Math.min(255, ((this.cellR[i] * sheen) | 0) + crestLift);
@@ -1124,14 +1267,15 @@
         this._flushBatches(faceCtx);
       }
 
-      // 3b2. LIVE Mode: Natural anatomically curved portrait eye blinking (rendered before facial lighting).
+      // 3b2. LIVE Mode (Living Portrait): Natural anatomically curved portrait eye blinking.
       if (isLive && this.blink.amount > 0.01 && (this.allSettled || globalProgress >= 0.45)) {
         this._renderLiveEyeBlink(faceCtx, cellW, cellH, fontSpec);
       }
 
-      // 3c. LIVE Mode: Animated Facial Studio Lighting (warm key-light + trailing shadow + cool rim fill).
+      // 3c. LIVE Mode (Living Portrait): Animated Facial Studio Lighting.
       if (isLive && (this.allSettled || globalProgress >= 0.45)) {
-        const orbit = tNow * 0.72 * speed;
+        const orbit = tNow * 0.72 * livingSpeed;
+        const lBoost = Math.min(1.5, livingInt);
         const keyX = originX + gridW * (0.50 + 0.24 * Math.cos(orbit));
         const keyY = originY + gridH * (0.39 + 0.13 * Math.sin(orbit * 1.25));
         const keyR = Math.max(gridW, gridH) * 0.46;
@@ -1141,25 +1285,22 @@
         faceCtx.save();
         faceCtx.globalCompositeOperation = "source-atop";
 
-        // Subtle moving shadow falloff on the trailing side increases 3D relighting contrast.
         const shadowGrad = faceCtx.createRadialGradient(fillX, fillY, 0, fillX, fillY, keyR * 0.95);
-        shadowGrad.addColorStop(0, "rgba(2, 4, 18, 0.30)");
-        shadowGrad.addColorStop(0.6, "rgba(2, 4, 18, 0.12)");
+        shadowGrad.addColorStop(0, `rgba(2, 4, 18, ${Math.min(0.42, 0.30 * lBoost).toFixed(3)})`);
+        shadowGrad.addColorStop(0.6, `rgba(2, 4, 18, ${Math.min(0.18, 0.12 * lBoost).toFixed(3)})`);
         shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
         faceCtx.fillStyle = shadowGrad;
         faceCtx.fillRect(originX, originY, gridW, gridH);
 
-        // Warm studio key-light highlight lobe sweeping smoothly across cheekbones & brow.
         const keyGrad = faceCtx.createRadialGradient(keyX, keyY, 0, keyX, keyY, keyR);
-        keyGrad.addColorStop(0, "rgba(255, 248, 228, 0.38)");
-        keyGrad.addColorStop(0.45, "rgba(255, 234, 198, 0.16)");
+        keyGrad.addColorStop(0, `rgba(255, 248, 228, ${Math.min(0.48, 0.38 * lBoost).toFixed(3)})`);
+        keyGrad.addColorStop(0.45, `rgba(255, 234, 198, ${Math.min(0.24, 0.16 * lBoost).toFixed(3)})`);
         keyGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
         faceCtx.fillStyle = keyGrad;
         faceCtx.fillRect(originX, originY, gridW, gridH);
 
-        // Cool sapphire-violet rim reflection on the opposing silhouette edge.
         const rimGrad = faceCtx.createRadialGradient(fillX, fillY - gridH * 0.12, 0, fillX, fillY, keyR * 0.65);
-        rimGrad.addColorStop(0, "rgba(136, 168, 255, 0.20)");
+        rimGrad.addColorStop(0, `rgba(136, 168, 255, ${Math.min(0.28, 0.20 * lBoost).toFixed(3)})`);
         rimGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
         faceCtx.fillStyle = rimGrad;
         faceCtx.fillRect(originX, originY, gridW, gridH);
@@ -1167,7 +1308,7 @@
 
         // Subtle live specular iris catchlight glint when eyes are open.
         if (this.eyePatches.length > 0 && this.blink.amount < 0.22) {
-          const glintAlpha = 0.17 * (1.0 - this.blink.amount / 0.22) * (0.78 + 0.22 * Math.sin(tNow * 2.4 * speed));
+          const glintAlpha = Math.min(0.26, 0.17 * lBoost) * (1.0 - this.blink.amount / 0.22) * (0.78 + 0.22 * Math.sin(tNow * 2.4 * livingSpeed));
           const keyDirX = Math.cos(orbit) * 0.22;
           const keyDirY = Math.sin(orbit * 1.25) * 0.12 - 0.18;
           faceCtx.save();
@@ -1188,13 +1329,20 @@
         }
       }
 
-      // 4. Narrow-band row-only Scanline highlight (draws only ~10 rows instead of entire grid).
-      const scanCycle = ((now * 0.00013 * speed) % 1.35) - 0.15;
+      // 3d. Studio Effect: Liquid Light iridescent caustics locked onto ASCII glyphs via source-atop.
+      if (fxLiquid.enabled && (this.allSettled || globalProgress >= 0.45)) {
+        this._renderLiquidLight(faceCtx, tNow, fxLiquid, speed, originX, originY, gridW, gridH);
+      }
+
+      // 4. Studio Effect: Scanning Effect row-only highlight sweep (draws ~10 rows only).
+      const scanSpeed = speed * fxScan.speed;
+      const scanCycle = ((now * 0.00013 * scanSpeed) % 1.35) - 0.15;
       const scanY = originY + scanCycle * gridH;
       const scanBandPx = Math.max(22, gridH * 0.065);
-      if (config.scanline && scanCycle >= -0.08 && scanCycle <= 1.08 && this.allSettled) {
+      if (fxScan.enabled && scanCycle >= -0.08 && scanCycle <= 1.08 && this.allSettled) {
         const startRow = Math.max(0, Math.floor((scanY - scanBandPx - originY) / cellH));
         const endRow = Math.min(rows - 1, Math.ceil((scanY + scanBandPx - originY) / cellH));
+        const boostScale = 0.24 * Math.min(1.8, fxScan.intensity);
         this._clearBatches();
         for (let row = startRow; row <= endRow; row++) {
           const range = this.rowRanges[row];
@@ -1202,7 +1350,7 @@
           const py = originY + (row + 0.5) * cellH;
           const dy = Math.abs(py - scanY);
           if (dy >= scanBandPx) continue;
-          const boost = 1.0 + (1 - dy / scanBandPx) * 0.24;
+          const boost = 1.0 + (1 - dy / scanBandPx) * boostScale;
           for (let i = range[0]; i < range[1]; i++) {
             const px = originX + (this.cellCol[i] + 0.5) * cellW;
             const r = Math.min(255, (this.cellR[i] * boost) | 0);
@@ -1352,6 +1500,11 @@
         this.hasSpringMotion = anyMotion;
       }
 
+      // 6b. Studio Effect: Digital Glitch slice-shifts & momentary cyber glyph fragmentation on faceCtx.
+      if (fxGlitch.enabled && this.allSettled) {
+        this._renderDigitalGlitch(faceCtx, now, dtSec, fxGlitch, speed, originX, originY, gridW, gridH, cellW, cellH, fontSpec);
+      }
+
       // 7. Composite crisp foreground true-color ASCII characters with gentle breathing & micro-tilt (no zoom).
       const pivotX = width * 0.5 + fgShiftX;
       const pivotY = originY + gridH * 0.86 + fgShiftY;
@@ -1366,8 +1519,9 @@
       }
       ctx.restore();
 
-      // 8. Hardware-accelerated 1/4-res True-Color Optical Bloom pass.
-      const bloomStrength = (Number(config.bloom_intensity) || 0) + (isLive ? 0.14 : 0);
+      // 8. Hardware-accelerated 1/4-res Optical & Magical Particle Bloom pass.
+      const bloomBonus = fxBloom.enabled ? 0.16 * fxBloom.intensity : 0;
+      const bloomStrength = (Number(config.bloom_intensity) || 0) + (isLive ? 0.10 : 0) + bloomBonus;
       if (bloomStrength > 0.02) {
         const gw = this.glowBuffer.width;
         const gh = this.glowBuffer.height;
@@ -1398,9 +1552,24 @@
         ctx.restore();
       }
 
-      // LIVE Mode: Also render gentle dynamic foreground motes around outer silhouette & side margins.
-      if (isLive && config.particles && backdropAlpha > 0.2) {
-        this._renderLiveForegroundMotes(ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH);
+      // Studio Effect: Energy Outline pulsing along actual extracted Sobel contours.
+      if (fxOutline.enabled && this.contours.length > 0 && backdropAlpha > 0.15) {
+        this._renderEnergyOutline(ctx, tNow, fxOutline, speed, originX + fgShiftX, originY + fgShiftY, gridW, gridH, backdropAlpha);
+      }
+
+      // Studio Effect: Orbital Magic illuminated arcs & wisps orbiting silhouette perimeter.
+      if (fxOrbital.enabled && backdropAlpha > 0.15) {
+        this._renderOrbitalMagic(ctx, tNow, fxOrbital, speed, originX + fgShiftX, originY + fgShiftY, gridW, gridH, backdropAlpha);
+      }
+
+      // Studio Effect: Floating Embers (warm rising ember motes).
+      if (fxEmbers.enabled && backdropAlpha > 0.15) {
+        this._renderStudioEmbers(ctx, dtSec, tNow, fxEmbers, speed, width, height, originX, originY, gridW, gridH, backdropAlpha);
+      }
+
+      // LIVE Mode (Living Portrait): Additional outer foreground motes & cursor sparks.
+      if (isLive && (fxStardust.enabled || fxBloom.enabled || fxEmbers.enabled) && backdropAlpha > 0.2) {
+        this._renderLiveForegroundMotes(ctx, now, dtSec, livingSpeed, width, height, originX, originY, gridW, gridH);
       }
 
       // 9. Cursor Magicka lantern halo.
@@ -1419,23 +1588,25 @@
         ctx.restore();
       }
 
-      // 10. Hairline cinematic scanline beam (clipped cleanly inside frame).
-      if (config.scanline && scanCycle >= 0 && scanCycle <= 1.02) {
+      // 10. Hairline cinematic scanline beam (Scanning Effect, clipped cleanly inside frame).
+      if (fxScan.enabled && scanCycle >= 0 && scanCycle <= 1.02) {
         const hi = this.paletteSamples[0] || [255, 255, 255];
+        const scanAlpha = Math.min(0.28, 0.08 * fxScan.intensity);
+        const lineAlpha = Math.min(0.36, 0.13 * fxScan.intensity);
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         const grad = ctx.createLinearGradient(0, scanY - 18, 0, scanY + 18);
         grad.addColorStop(0, "rgba(0, 0, 0, 0)");
-        grad.addColorStop(0.5, `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, 0.08)`);
+        grad.addColorStop(0.5, `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, ${scanAlpha.toFixed(3)})`);
         grad.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = grad;
-        ctx.fillRect(originX, scanY - 18, gridW, 36);
+        ctx.fillRect(originX + fgShiftX, scanY - 18, gridW, 36);
 
-        ctx.strokeStyle = `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, 0.13)`;
+        ctx.strokeStyle = `rgba(${hi[0]}, ${hi[1]}, ${hi[2]}, ${lineAlpha.toFixed(3)})`;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(originX, scanY);
-        ctx.lineTo(originX + gridW, scanY);
+        ctx.moveTo(originX + fgShiftX, scanY);
+        ctx.lineTo(originX + fgShiftX + gridW, scanY);
         ctx.stroke();
         ctx.restore();
       }
@@ -1443,13 +1614,13 @@
       // 11. Firefly contour tracers, luminous wave particles, and Phase 4 drifting fireflies.
       if (isFireflyMode) {
         this._renderFireflyExperience(
-          ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH
+          ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH, fxEmbers, fxBloom
         );
       }
     }
 
     _renderFireflyExperience(
-      ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH
+      ctx, now, dtSec, speed, revealSec, globalProgress, width, height, originX, originY, gridW, gridH, fxEmbers, fxBloom
     ) {
       const { trailCtx, trailBuffer, layout } = this;
       const { dpr } = layout;
@@ -1594,17 +1765,20 @@
         }
       }
 
-      // Phase 4: Slowly drifting serene fireflies (expanded & cursor-reactive in LIVE mode).
-      if (revealSec > 4.2) {
+      // Phase 4: Slowly drifting serene fireflies (controlled by Floating Embers / Magical Particle Bloom).
+      const showPhase4 = (fxEmbers ? fxEmbers.enabled : true) || (fxBloom ? fxBloom.enabled : false);
+      if (revealSec > 4.2 && showPhase4) {
         const driftFade = Math.min(1.0, (revealSec - 4.2) / 1.4);
-        const isLive = Boolean(this.config.live_mode);
+        const emberMult = fxEmbers && fxEmbers.enabled ? fxEmbers.intensity : (fxBloom ? fxBloom.intensity * 0.7 : 1.0);
+        const emberSpd = fxEmbers && fxEmbers.enabled ? fxEmbers.speed : (fxBloom ? fxBloom.speed : 1.0);
+        const isLive = Boolean(this._fx("living_portrait").enabled);
         const fgDepthX = this.pointer.depthX * 1.25;
         const fgDepthY = this.pointer.depthY * 1.25;
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         for (const df of this.driftingFireflies) {
           if (df.liveOnly && !isLive) continue;
-          const liveMult = isLive ? 1.45 : 1.0;
+          const liveMult = (isLive ? 1.45 : 1.0) * emberSpd;
           df.nx += (df.vx + Math.sin(tNow * df.swayFreq + df.phase) * df.swayAmp) * dtSec * speed * liveMult;
           df.ny += (df.vy + Math.cos(tNow * df.swayFreq * 0.8 + df.phase) * df.swayAmp) * dtSec * speed * liveMult;
 
@@ -1636,7 +1810,7 @@
             py < originY + gridH * 0.76;
 
           const blink = 0.30 + 0.70 * Math.pow(0.5 + 0.5 * Math.sin(tNow * df.blinkFreq + df.phase), 1.6);
-          ctx.globalAlpha = driftFade * blink * (inCoreFace ? 0.24 : isLive ? 0.88 : 0.72);
+          ctx.globalAlpha = Math.min(1.0, driftFade * blink * emberMult * (inCoreFace ? 0.24 : isLive ? 0.88 : 0.72));
           const sprite = !isMono && df.isGold ? this.spriteGold : this.spriteWarm;
           const sz = df.size * (0.85 + 0.25 * blink);
           ctx.drawImage(sprite, px - sz * 0.5, py - sz * 0.5, sz, sz);
@@ -1645,7 +1819,7 @@
       }
     }
 
-    _renderFallingSideCode(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH) {
+    _renderFallingSideCode(ctx, now, dtSec, speed, intensity, width, height, frameX, frameY, frameW, frameH) {
       if (this.fallingStreams.length === 0) return;
       const sidePad = frameX;
       // Only render side falling code when noticeable margin exists outside the portrait frame.
@@ -1669,7 +1843,7 @@
         ctx.font = `500 ${s.fontSize}px "DejaVu Sans Mono", "Courier New", monospace`;
         const stepY = s.fontSize * 1.45;
         const headY = s.ny * height;
-        const swayAlpha = 0.78 + 0.22 * Math.sin(t * 1.1 + s.phase);
+        const swayAlpha = (0.78 + 0.22 * Math.sin(t * 1.1 + s.phase)) * Math.min(1.8, intensity);
 
         for (let k = 0; k < s.glyphs.length; k++) {
           const gy = headY - k * stepY;
@@ -1691,9 +1865,11 @@
       ctx.restore();
     }
 
-    _renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH) {
+    _renderPortraitFrame(ctx, now, speed, frameX, frameY, frameW, frameH, fxOutline) {
       const radius = 10;
-      const pulse = 0.85 + 0.15 * Math.sin(now * 0.0014 * speed);
+      const pulseSpeed = fxOutline && fxOutline.enabled ? speed * fxOutline.speed : speed;
+      const outlineStrength = fxOutline && fxOutline.enabled ? fxOutline.intensity : 0.35;
+      const pulse = 0.85 + 0.15 * Math.sin(now * 0.0014 * pulseSpeed);
 
       ctx.save();
       // Soft multi-depth drop shadow lifting the portrait off the ambient side backdrop.
@@ -1713,8 +1889,8 @@
       borderGrad.addColorStop(0.5, `rgba(104, 158, 244, ${(0.20 * pulse).toFixed(3)})`);
       borderGrad.addColorStop(1, `rgba(166, 144, 248, ${(0.26 * pulse).toFixed(3)})`);
 
-      ctx.shadowColor = `rgba(128, 114, 232, ${(0.26 * pulse).toFixed(3)})`;
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = `rgba(128, 114, 232, ${(0.26 * pulse * Math.min(1.6, outlineStrength)).toFixed(3)})`;
+      ctx.shadowBlur = 14 * Math.min(1.8, 0.65 + 0.35 * outlineStrength);
       ctx.strokeStyle = borderGrad;
       ctx.lineWidth = 1;
       this._roundRectPath(ctx, frameX, frameY, frameW, frameH, radius);
@@ -2027,10 +2203,18 @@
       ctx.restore();
     }
 
-    _renderParticleLayer(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, targetLayer, richMode) {
+    _renderParticleLayer(ctx, now, dtSec, speed, width, height, frameX, frameY, frameW, frameH, targetLayer, richMode, fxStardust, fxBloom) {
       const isMono = this.activeColorMode === "monochrome";
       const pointerOffsetX = (this.pointer.nx - 0.5) * 14;
       const pointerOffsetY = (this.pointer.ny - 0.5) * 10;
+      const allowOrbs = !fxBloom || fxBloom.enabled;
+      const allowStars = !fxStardust || fxStardust.enabled;
+      if (!allowOrbs && !allowStars) return;
+
+      const starSpd = fxStardust && fxStardust.enabled ? fxStardust.speed : 1.0;
+      const orbSpd = fxBloom && fxBloom.enabled ? fxBloom.speed : 1.0;
+      const starInt = fxStardust && fxStardust.enabled ? fxStardust.intensity : 1.0;
+      const orbInt = fxBloom && fxBloom.enabled ? fxBloom.intensity : 1.0;
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
@@ -2039,8 +2223,10 @@
 
       for (const p of this.particles) {
         if (p.layer !== targetLayer) continue;
+        if (p.isOrb && !allowOrbs) continue;
+        if (!p.isOrb && !allowStars) continue;
 
-        const mult = richMode ? 1.3 : 1.0;
+        const mult = (richMode ? 1.3 : 1.0) * (p.isOrb ? orbSpd : starSpd);
         p.nx += (p.vx + Math.sin(now * 0.001 * p.swayFreq + p.phase) * p.swayAmp) * dtSec * speed * mult;
         p.ny += p.vy * dtSec * speed * mult;
 
@@ -2060,7 +2246,8 @@
         }
 
         const pulse = 0.58 + 0.42 * Math.sin(now * 0.002 + p.phase);
-        const alpha = Math.min(0.55, p.alpha * pulse * (richMode ? 1.2 : 1.0));
+        const modInt = p.isOrb ? orbInt : starInt;
+        const alpha = Math.min(0.68, p.alpha * pulse * (richMode ? 1.2 : 1.0) * modInt);
         const rgb = isMono
           ? [210, 214, 224]
           : p.sampleIdx % 2 === 0
@@ -2068,7 +2255,7 @@
             : [112, 162, 244];
 
         if (p.isOrb) {
-          const r = p.radius * (0.9 + 0.25 * pulse);
+          const r = p.radius * (0.9 + 0.25 * pulse) * (0.75 + 0.25 * Math.min(1.6, orbInt));
           const g = ctx.createRadialGradient(px, py, 0, px, py, r * 3.2);
           g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`);
           g.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -2083,6 +2270,348 @@
         }
       }
 
+      ctx.restore();
+    }
+
+    _initStudioEffectPools() {
+      this.orbitalWisps = [];
+      for (let i = 0; i < 14; i++) {
+        this.orbitalWisps.push({
+          angle: (i / 14) * Math.PI * 2,
+          speed: (0.28 + (i % 5) * 0.09) * (i % 2 === 0 ? 1 : -0.82),
+          radiusMul: 0.49 + (i % 4) * 0.045,
+          arcSpan: 0.26 + (i % 3) * 0.14,
+          phase: i * 0.8,
+          hueIdx: i % 3,
+          dotSize: 2.2 + (i % 3) * 1.1,
+        });
+      }
+
+      this.studioEmbers = [];
+      for (let i = 0; i < 28; i++) {
+        this.studioEmbers.push({
+          nx: Math.random(),
+          ny: Math.random(),
+          vy: -(0.022 + Math.random() * 0.042),
+          vx: (Math.random() - 0.5) * 0.012,
+          swayFreq: 1.1 + Math.random() * 1.8,
+          swayAmp: 0.008 + Math.random() * 0.015,
+          phase: Math.random() * Math.PI * 2,
+          size: 5.5 + Math.random() * 7.5,
+          alpha: 0.35 + Math.random() * 0.45,
+        });
+      }
+    }
+
+    _renderAuroraFlow(ctx, tNow, fx, globalSpeed, width, height, frameX, frameY, frameW, frameH) {
+      const t = tNow * globalSpeed * fx.speed;
+      const mult = Math.min(1.8, fx.intensity);
+      const isMono = this.activeColorMode === "monochrome";
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      const bands = isMono
+        ? [
+            { yFrac: 0.28, amp: 52, freq: 2.2, spd: 0.34, c0: "rgba(210,218,236,", c1: "rgba(155,165,190," },
+            { yFrac: 0.56, amp: 68, freq: 1.7, spd: -0.26, c0: "rgba(185,195,220,", c1: "rgba(130,140,168," },
+            { yFrac: 0.78, amp: 44, freq: 2.6, spd: 0.22, c0: "rgba(220,224,238,", c1: "rgba(160,170,195," },
+          ]
+        : [
+            { yFrac: 0.26, amp: 56, freq: 2.1, spd: 0.36, c0: "rgba(86,214,196,", c1: "rgba(96,120,248," },
+            { yFrac: 0.54, amp: 70, freq: 1.7, spd: -0.28, c0: "rgba(148,96,245,", c1: "rgba(68,176,240," },
+            { yFrac: 0.78, amp: 46, freq: 2.5, spd: 0.24, c0: "rgba(204,104,228,", c1: "rgba(84,124,236," },
+          ];
+
+      for (let i = 0; i < bands.length; i++) {
+        const b = bands[i];
+        const baseY = height * b.yFrac + Math.sin(t * b.spd + i) * 26;
+        const grad = ctx.createLinearGradient(0, baseY - 120, width, baseY + 120);
+        const a0 = (0.085 * mult).toFixed(3);
+        const a1 = (0.055 * mult).toFixed(3);
+        grad.addColorStop(0, `${b.c0}0)`);
+        grad.addColorStop(0.28, `${b.c0}${a0})`);
+        grad.addColorStop(0.72, `${b.c1}${a1})`);
+        grad.addColorStop(1, `${b.c1}0)`);
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        const steps = 10;
+        for (let s = 0; s <= steps; s++) {
+          const sx = (s / steps) * width;
+          const sy = baseY + Math.sin(t * b.spd * 1.6 + (s / steps) * Math.PI * b.freq + i * 1.4) * b.amp;
+          ctx.lineTo(sx, sy);
+        }
+        for (let s = steps; s >= 0; s--) {
+          const sx = (s / steps) * width;
+          const sy = baseY + 115 + Math.cos(t * b.spd * 1.3 + (s / steps) * Math.PI * b.freq + i) * (b.amp * 0.7);
+          ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Soften interior behind framed portrait so portrait contrast stays deep obsidian.
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      this._roundRectPath(ctx, frameX, frameY, frameW, frameH, 10);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _renderCinematicLightRays(ctx, tNow, fx, globalSpeed, width, height, frameX, frameY, frameW, frameH) {
+      const t = tNow * globalSpeed * fx.speed;
+      const mult = Math.min(1.8, fx.intensity);
+      const isMono = this.activeColorMode === "monochrome";
+      const srcX = frameX + frameW * (0.28 + 0.14 * Math.sin(t * 0.28));
+      const srcY = -height * 0.08;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const rayCount = 5;
+      for (let i = 0; i < rayCount; i++) {
+        const sway = Math.sin(t * (0.32 + i * 0.07) + i * 1.3) * 0.09;
+        const angle = 1.18 + (i - 2) * 0.17 + sway;
+        const len = Math.max(width, height) * 1.25;
+        const spread = 0.055 + (i % 2) * 0.025;
+        const endX1 = srcX + Math.cos(angle - spread) * len;
+        const endY1 = srcY + Math.sin(angle - spread) * len;
+        const endX2 = srcX + Math.cos(angle + spread) * len;
+        const endY2 = srcY + Math.sin(angle + spread) * len;
+
+        const grad = ctx.createLinearGradient(srcX, srcY, (endX1 + endX2) * 0.5, (endY1 + endY2) * 0.5);
+        const peakAlpha = (0.055 + (i % 2) * 0.02) * mult;
+        const col = isMono ? "232, 236, 246" : i % 2 === 0 ? "255, 224, 168" : "152, 178, 255";
+        grad.addColorStop(0, `rgba(${col}, ${(peakAlpha * 1.2).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(${col}, ${(peakAlpha * 0.42).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(srcX, srcY);
+        ctx.lineTo(endX1, endY1);
+        ctx.lineTo(endX2, endY2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _renderEnergyOutline(ctx, tNow, fx, globalSpeed, originX, originY, gridW, gridH, alphaGate) {
+      if (!this.contours || this.contours.length === 0) return;
+      const t = tNow * globalSpeed * fx.speed;
+      const mult = Math.min(1.8, fx.intensity) * alphaGate;
+      const isMono = this.activeColorMode === "monochrome";
+      const count = Math.min(16, this.contours.length);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      for (let i = 0; i < count; i++) {
+        const path = this.contours[i];
+        if (!path || path.length < 4) continue;
+        const headU = (t * (0.24 + (i % 4) * 0.05) + i * 0.17) % 1.25;
+        const span = 0.28;
+        const u0 = Math.max(0, headU - span);
+        const u1 = Math.min(1, headU);
+        if (u1 <= u0 + 0.02) continue;
+
+        const steps = 10;
+        const alpha = Math.min(0.45, 0.22 * mult);
+        ctx.strokeStyle = isMono
+          ? `rgba(228, 234, 246, ${alpha.toFixed(3)})`
+          : i % 2 === 0
+            ? `rgba(128, 176, 255, ${alpha.toFixed(3)})`
+            : `rgba(255, 206, 128, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.45;
+        ctx.shadowColor = isMono ? "rgba(220,230,255,0.5)" : "rgba(138,168,255,0.55)";
+        ctx.shadowBlur = 7;
+        ctx.beginPath();
+        for (let s = 0; s <= steps; s++) {
+          const u = u0 + ((u1 - u0) * s) / steps;
+          const pt = this._sampleContourPoint(path, u, i % 2 === 1);
+          const px = originX + pt[0] * gridW;
+          const py = originY + pt[1] * gridH;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _renderLiquidLight(faceCtx, tNow, fx, globalSpeed, originX, originY, gridW, gridH) {
+      const t = tNow * globalSpeed * fx.speed;
+      const mult = Math.min(1.6, fx.intensity);
+      const isMono = this.activeColorMode === "monochrome";
+      const rMain = Math.max(gridW, gridH) * 0.44;
+
+      faceCtx.save();
+      faceCtx.globalCompositeOperation = "source-atop";
+
+      const lobes = isMono
+        ? [
+            { x: 0.5 + 0.30 * Math.sin(t * 0.85), y: 0.46 + 0.24 * Math.cos(t * 0.65), col: "245, 248, 255", a: 0.24 },
+            { x: 0.5 - 0.28 * Math.cos(t * 0.72), y: 0.52 + 0.22 * Math.sin(t * 0.92), col: "180, 194, 224", a: 0.18 },
+          ]
+        : [
+            { x: 0.5 + 0.32 * Math.sin(t * 0.85), y: 0.44 + 0.24 * Math.cos(t * 0.62), col: "120, 212, 255", a: 0.24 },
+            { x: 0.5 - 0.30 * Math.cos(t * 0.72), y: 0.50 + 0.26 * Math.sin(t * 0.88), col: "228, 128, 255", a: 0.22 },
+            { x: 0.5 + 0.24 * Math.sin(t * 1.12 + 2.1), y: 0.38 + 0.22 * Math.cos(t * 0.95), col: "255, 206, 128", a: 0.20 },
+          ];
+
+      for (const l of lobes) {
+        const lx = originX + gridW * l.x;
+        const ly = originY + gridH * l.y;
+        const g = faceCtx.createRadialGradient(lx, ly, 0, lx, ly, rMain);
+        g.addColorStop(0, `rgba(${l.col}, ${Math.min(0.42, l.a * mult).toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(${l.col}, ${Math.min(0.18, l.a * 0.35 * mult).toFixed(3)})`);
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        faceCtx.fillStyle = g;
+        faceCtx.fillRect(originX, originY, gridW, gridH);
+      }
+      faceCtx.restore();
+    }
+
+    _renderOrbitalMagic(ctx, tNow, fx, globalSpeed, originX, originY, gridW, gridH, alphaGate) {
+      if (this.orbitalWisps.length === 0) return;
+      const t = tNow * globalSpeed * fx.speed;
+      const mult = Math.min(1.8, fx.intensity) * alphaGate;
+      const isMono = this.activeColorMode === "monochrome";
+      const cx = originX + gridW * 0.5;
+      const cy = originY + gridH * 0.48;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+
+      for (const w of this.orbitalWisps) {
+        const aHead = w.angle + t * w.speed;
+        const rx = gridW * w.radiusMul * (0.96 + 0.04 * Math.sin(t * 1.3 + w.phase));
+        const ry = gridH * w.radiusMul * (0.98 + 0.04 * Math.cos(t * 1.1 + w.phase));
+        const hx = cx + Math.cos(aHead) * rx;
+        const hy = cy + Math.sin(aHead) * ry;
+        const tx = cx + Math.cos(aHead - w.arcSpan * Math.sign(w.speed)) * rx;
+        const ty = cy + Math.sin(aHead - w.arcSpan * Math.sign(w.speed)) * ry;
+        const mx = cx + Math.cos(aHead - w.arcSpan * 0.5 * Math.sign(w.speed)) * rx * 1.04;
+        const my = cy + Math.sin(aHead - w.arcSpan * 0.5 * Math.sign(w.speed)) * ry * 1.04;
+
+        const col = isMono
+          ? "228, 232, 245"
+          : w.hueIdx === 0
+            ? "255, 214, 126"
+            : w.hueIdx === 1
+              ? "142, 178, 255"
+              : "194, 138, 255";
+
+        const alpha = Math.min(0.62, (0.28 + 0.14 * Math.sin(t * 2.5 + w.phase)) * mult);
+        const grad = ctx.createLinearGradient(tx, ty, hx, hy);
+        grad.addColorStop(0, `rgba(${col}, 0)`);
+        grad.addColorStop(1, `rgba(${col}, ${alpha.toFixed(3)})`);
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(mx, my, hx, hy);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${col}, ${Math.min(0.85, alpha * 1.5).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(hx, hy, w.dotSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _renderDigitalGlitch(faceCtx, now, dtSec, fx, globalSpeed, originX, originY, gridW, gridH, cellW, cellH, fontSpec) {
+      const st = this.glitchState;
+      const gSpeed = globalSpeed * fx.speed;
+      const mult = Math.min(2.0, fx.intensity);
+      st.timer -= dtSec * gSpeed;
+      if (st.timer <= 0) {
+        st.burstEnd = now + 90 + Math.random() * 110;
+        st.timer = Math.max(0.35, (1.6 - 0.55 * Math.min(1.6, mult)) + Math.random() * 1.4);
+        for (let k = 0; k < 3; k++) {
+          st.rows[k] = originY + (0.12 + Math.random() * 0.76) * gridH;
+          st.shifts[k] = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 14) * mult;
+        }
+      }
+      if (now > st.burstEnd) return;
+
+      const isMono = this.activeColorMode === "monochrome";
+      const dpr = this.layout.dpr || 1;
+      const sliceCount = mult > 1.25 ? 3 : 2;
+
+      faceCtx.save();
+      for (let k = 0; k < sliceCount; k++) {
+        const sy = st.rows[k];
+        const sh = Math.max(3, cellH * (1.1 + (k % 2) * 0.7));
+        const dx = st.shifts[k];
+        faceCtx.drawImage(
+          this.staticBuffer,
+          originX * dpr,
+          sy * dpr,
+          gridW * dpr,
+          sh * dpr,
+          originX + dx,
+          sy,
+          gridW,
+          sh
+        );
+
+        // Sprinkle 4 crisp chromatic glitch glyphs inside the shifted scan band.
+        faceCtx.font = fontSpec;
+        faceCtx.textAlign = "center";
+        faceCtx.textBaseline = "middle";
+        for (let g = 0; g < 4; g++) {
+          const gx = originX + (0.15 + Math.random() * 0.70) * gridW;
+          const ch = GLITCH_GLYPHS[(Math.floor(now * 0.1 + k * 7 + g * 3)) % GLITCH_GLYPHS.length];
+          faceCtx.fillStyle = isMono
+            ? "rgba(245, 248, 255, 0.75)"
+            : g % 2 === 0
+              ? "rgba(88, 240, 255, 0.72)"
+              : "rgba(255, 92, 196, 0.68)";
+          faceCtx.fillText(ch, gx, sy + sh * 0.5);
+        }
+      }
+      faceCtx.restore();
+    }
+
+    _renderStudioEmbers(ctx, dtSec, tNow, fx, globalSpeed, width, height, originX, originY, gridW, gridH, alphaGate) {
+      if (this.studioEmbers.length === 0) return;
+      const isMono = this.activeColorMode === "monochrome";
+      const mult = Math.min(1.8, fx.intensity) * alphaGate;
+      const spd = globalSpeed * fx.speed;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (const e of this.studioEmbers) {
+        e.ny += e.vy * dtSec * spd;
+        e.nx += (e.vx + Math.sin(tNow * e.swayFreq + e.phase) * e.swayAmp) * dtSec * spd;
+        if (e.ny < -0.04) {
+          e.ny = 1.04;
+          e.nx = Math.random();
+        }
+        if (e.nx < -0.03) e.nx = 1.03;
+        if (e.nx > 1.03) e.nx = -0.03;
+
+        const px = e.nx * width + this.pointer.depthX * 0.9;
+        const py = e.ny * height + this.pointer.depthY * 0.9;
+        const inFaceCore =
+          px > originX + gridW * 0.25 &&
+          px < originX + gridW * 0.75 &&
+          py > originY + gridH * 0.18 &&
+          py < originY + gridH * 0.78;
+        const flicker = 0.55 + 0.45 * Math.sin(tNow * 4.5 + e.phase);
+        ctx.globalAlpha = Math.min(0.95, e.alpha * flicker * mult * (inFaceCore ? 0.25 : 0.85));
+        const sprite = !isMono ? this.spriteGold : this.spriteWarm;
+        const sz = e.size * (0.85 + 0.25 * flicker);
+        ctx.drawImage(sprite, px - sz * 0.5, py - sz * 0.5, sz, sz);
+      }
       ctx.restore();
     }
   }

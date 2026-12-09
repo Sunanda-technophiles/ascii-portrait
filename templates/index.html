@@ -88,7 +88,10 @@
     </section>
 
     <section class="section">
-      <div class="section-title">Animation &amp; Magicka</div>
+      <div class="studio-header">
+        <div class="section-title" style="margin-bottom: 0;">Animation Studio</div>
+        <span class="studio-badge" id="activeFxCount">5 ACTIVE</span>
+      </div>
 
       <div class="mode-switch mode-switch-drawer" role="group" aria-label="Still or Live Portrait">
         <button class="mode-btn active" id="drawerStillBtn" type="button" data-live="false">Still</button>
@@ -97,7 +100,7 @@
 
       <div class="field">
         <div class="field-head">
-          <label for="animModeSelect">Animation Style</label>
+          <label for="animModeSelect">Reveal Style</label>
         </div>
         <select id="animModeSelect">
           <option value="firefly_contour" selected>Firefly Contour Reveal</option>
@@ -113,10 +116,18 @@
 
       <div class="field">
         <div class="field-head">
-          <label for="speedInput">Animation Speed</label>
+          <label for="speedInput">Global Speed</label>
           <span class="field-val" id="speedVal">1.0x</span>
         </div>
         <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="globalIntensityInput">Global FX Intensity</label>
+          <span class="field-val" id="globalIntensityVal">1.00x</span>
+        </div>
+        <input id="globalIntensityInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
       <div class="toggle-grid">
@@ -125,18 +136,19 @@
           <input id="magickaToggle" type="checkbox" checked />
         </label>
         <label class="toggle-chip">
-          <span>Stardust Motes</span>
-          <input id="particlesToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-chip">
-          <span>Scan Beam</span>
-          <input id="scanlineToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-chip">
-          <span>Breathing Shimmer</span>
+          <span>Ascii Shimmer</span>
           <input id="shimmerToggle" type="checkbox" checked />
         </label>
       </div>
+
+      <div class="studio-presets" role="group" aria-label="Animation Studio Presets">
+        <button class="preset-pill" type="button" data-preset="classic">Classic</button>
+        <button class="preset-pill" type="button" data-preset="cinema">Cinema</button>
+        <button class="preset-pill" type="button" data-preset="astral">Astral</button>
+        <button class="preset-pill" type="button" data-preset="cyber">Cyber</button>
+      </div>
+
+      <div class="fx-list" id="studioFxList" aria-label="Toggleable Animation Effects"></div>
     </section>
 
     <section class="section">
@@ -297,9 +309,8 @@
         bloom: document.getElementById("bloomInput"),
         animMode: document.getElementById("animModeSelect"),
         speed: document.getElementById("speedInput"),
+        globalIntensity: document.getElementById("globalIntensityInput"),
         magicka: document.getElementById("magickaToggle"),
-        particles: document.getElementById("particlesToggle"),
-        scanline: document.getElementById("scanlineToggle"),
         shimmer: document.getElementById("shimmerToggle"),
         density: document.getElementById("densityInput"),
         contrast: document.getElementById("contrastInput"),
@@ -327,16 +338,140 @@
         toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
       }
 
+      const STUDIO_FX_SCHEMA = [
+        { key: "scanning_effect", label: "Scanning Effect", enabled: true, intensity: 1.0, speed: 1.0 },
+        { key: "magical_particle_bloom", label: "Magical Particle Bloom", enabled: true, intensity: 1.0, speed: 1.0 },
+        { key: "aurora_flow", label: "Aurora Flow", enabled: false, intensity: 0.85, speed: 1.0 },
+        { key: "energy_outline", label: "Energy Outline", enabled: true, intensity: 0.90, speed: 1.0 },
+        { key: "liquid_light", label: "Liquid Light", enabled: false, intensity: 0.90, speed: 1.0 },
+        { key: "stardust", label: "Stardust", enabled: true, intensity: 1.0, speed: 1.0 },
+        { key: "cinematic_light_rays", label: "Cinematic Light Rays", enabled: false, intensity: 0.85, speed: 1.0 },
+        { key: "orbital_magic", label: "Orbital Magic", enabled: false, intensity: 0.90, speed: 1.0 },
+        { key: "digital_glitch", label: "Digital Glitch", enabled: false, intensity: 0.80, speed: 1.0 },
+        { key: "floating_embers", label: "Floating Embers", enabled: true, intensity: 1.0, speed: 1.0 },
+        { key: "living_portrait", label: "Living Portrait", enabled: false, intensity: 1.0, speed: 1.0 },
+      ];
+
+      const studioEffectsState = {};
+      const fxDom = {};
+      const studioFxList = document.getElementById("studioFxList");
+      const activeFxCountEl = document.getElementById("activeFxCount");
+
+      function updateActiveFxBadge() {
+        let cnt = 0;
+        for (const item of STUDIO_FX_SCHEMA) {
+          if (studioEffectsState[item.key] && studioEffectsState[item.key].enabled) cnt++;
+        }
+        activeFxCountEl.textContent = `${cnt} ACTIVE`;
+      }
+
+      function syncStudioFxUI() {
+        for (const item of STUDIO_FX_SCHEMA) {
+          const st = studioEffectsState[item.key];
+          const dom = fxDom[item.key];
+          if (!st || !dom) continue;
+          dom.toggle.checked = Boolean(st.enabled);
+          dom.card.classList.toggle("active", Boolean(st.enabled));
+          dom.intInput.value = st.intensity.toFixed(2);
+          dom.intVal.textContent = st.intensity.toFixed(2);
+          dom.spdInput.value = st.speed.toFixed(1);
+          dom.spdVal.textContent = st.speed.toFixed(1) + "x";
+        }
+        updateActiveFxBadge();
+      }
+
+      for (const item of STUDIO_FX_SCHEMA) {
+        studioEffectsState[item.key] = {
+          enabled: item.enabled,
+          intensity: item.intensity,
+          speed: item.speed,
+        };
+
+        const card = document.createElement("div");
+        card.className = "fx-card" + (item.enabled ? " active" : "");
+        card.dataset.fx = item.key;
+        card.innerHTML = `
+          <div class="fx-head">
+            <button type="button" class="fx-title-btn" title="Adjust ${item.label} settings">
+              <span class="fx-dot"></span>
+              <span class="fx-name">${item.label}</span>
+            </button>
+            <div class="fx-controls-right">
+              <button type="button" class="fx-tune-btn" aria-label="Tune ${item.label}" title="Intensity & Speed">▾</button>
+              <label class="fx-switch" title="Toggle ${item.label}">
+                <input type="checkbox" ${item.enabled ? "checked" : ""} />
+                <span class="fx-slider-pill"></span>
+              </label>
+            </div>
+          </div>
+          <div class="fx-sliders">
+            <div class="fx-mini-field">
+              <label><span>Intensity</span><span data-role="int-val">${item.intensity.toFixed(2)}</span></label>
+              <input data-role="int" type="range" min="0.1" max="2.0" step="0.05" value="${item.intensity.toFixed(2)}" />
+            </div>
+            <div class="fx-mini-field">
+              <label><span>Speed</span><span data-role="spd-val">${item.speed.toFixed(1)}x</span></label>
+              <input data-role="spd" type="range" min="0.2" max="3.0" step="0.1" value="${item.speed.toFixed(1)}" />
+            </div>
+          </div>
+        `;
+
+        const toggle = card.querySelector('.fx-switch input[type="checkbox"]');
+        const titleBtn = card.querySelector(".fx-title-btn");
+        const tuneBtn = card.querySelector(".fx-tune-btn");
+        const intInput = card.querySelector('input[data-role="int"]');
+        const spdInput = card.querySelector('input[data-role="spd"]');
+        const intVal = card.querySelector('[data-role="int-val"]');
+        const spdVal = card.querySelector('[data-role="spd-val"]');
+
+        const toggleExpand = () => card.classList.toggle("expanded");
+        titleBtn.addEventListener("click", toggleExpand);
+        tuneBtn.addEventListener("click", toggleExpand);
+
+        toggle.addEventListener("change", () => {
+          const enabled = toggle.checked;
+          studioEffectsState[item.key].enabled = enabled;
+          card.classList.toggle("active", enabled);
+          if (item.key === "living_portrait") {
+            syncLiveUI(enabled);
+          }
+          if (animator) {
+            animator.setStudioEffect(item.key, { enabled });
+          }
+          updateActiveFxBadge();
+        });
+
+        intInput.addEventListener("input", () => {
+          const val = parseFloat(intInput.value);
+          studioEffectsState[item.key].intensity = val;
+          intVal.textContent = val.toFixed(2);
+          if (animator) animator.setStudioEffect(item.key, { intensity: val });
+        });
+
+        spdInput.addEventListener("input", () => {
+          const val = parseFloat(spdInput.value);
+          studioEffectsState[item.key].speed = val;
+          spdVal.textContent = val.toFixed(1) + "x";
+          if (animator) animator.setStudioEffect(item.key, { speed: val });
+        });
+
+        fxDom[item.key] = { card, toggle, intInput, spdInput, intVal, spdVal };
+        studioFxList.appendChild(card);
+      }
+      updateActiveFxBadge();
+
       function getAnimConfig() {
         return {
           speed: parseFloat(controls.speed.value),
+          effect_intensity: parseFloat(controls.globalIntensity.value),
           animation_mode: controls.animMode.value,
           bloom_intensity: parseFloat(controls.bloom.value),
-          scanline: controls.scanline.checked,
-          particles: controls.particles.checked,
+          scanline: Boolean(studioEffectsState.scanning_effect.enabled),
+          particles: Boolean(studioEffectsState.stardust.enabled || studioEffectsState.floating_embers.enabled),
           shimmer: controls.shimmer.checked,
           cursor_magicka: controls.magicka.checked,
           live_mode: liveMode,
+          studio_effects: JSON.parse(JSON.stringify(studioEffectsState)),
         };
       }
 
@@ -374,6 +509,7 @@
         document.getElementById("rimLightVal").textContent = parseFloat(controls.rimLight.value).toFixed(2);
         document.getElementById("bloomVal").textContent = parseFloat(controls.bloom.value).toFixed(2);
         document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
+        document.getElementById("globalIntensityVal").textContent = parseFloat(controls.globalIntensity.value).toFixed(2) + "x";
         document.getElementById("densityVal").textContent = controls.density.value + " cols";
         document.getElementById("contrastVal").textContent = parseFloat(controls.contrast.value).toFixed(2);
         document.getElementById("brightnessVal").textContent = parseFloat(controls.brightness.value).toFixed(2);
@@ -530,10 +666,36 @@
 
       function switchLiveMode(isLive) {
         syncLiveUI(isLive);
+        if (studioEffectsState.living_portrait) {
+          studioEffectsState.living_portrait.enabled = liveMode;
+          syncStudioFxUI();
+        }
         // Preserves generated portrait & existing reveal state with zero regeneration.
         animator.setLiveMode(liveMode);
         showToast(liveMode ? "LIVE mode active (blinking, hair, lighting & depth)" : "STILL mode active");
       }
+
+      const STUDIO_PRESETS = {
+        classic: ["scanning_effect", "magical_particle_bloom", "energy_outline", "stardust", "floating_embers"],
+        cinema: ["scanning_effect", "magical_particle_bloom", "aurora_flow", "energy_outline", "cinematic_light_rays", "floating_embers", "living_portrait"],
+        astral: ["magical_particle_bloom", "aurora_flow", "energy_outline", "liquid_light", "stardust", "orbital_magic", "floating_embers"],
+        cyber: ["scanning_effect", "energy_outline", "liquid_light", "digital_glitch", "stardust"],
+      };
+
+      document.querySelectorAll(".preset-pill[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-preset");
+          const activeSet = new Set(STUDIO_PRESETS[name] || []);
+          for (const item of STUDIO_FX_SCHEMA) {
+            studioEffectsState[item.key].enabled = activeSet.has(item.key);
+          }
+          const wantLive = activeSet.has("living_portrait");
+          syncLiveUI(wantLive);
+          syncStudioFxUI();
+          animator.setStudioEffects(studioEffectsState);
+          showToast(`Preset: ${btn.textContent.trim()}`);
+        });
+      });
 
       controls.colorMode.addEventListener("change", () => switchColorMode(controls.colorMode.value));
       modeButtons.forEach((btn) => {
@@ -565,13 +727,13 @@
         animator.updateConfig(getAnimConfig());
         generatePortrait(controls.animMode.value === "cursor_magicka");
       });
-      [controls.speed, controls.bloom].forEach((el) => {
+      [controls.speed, controls.bloom, controls.globalIntensity].forEach((el) => {
         el.addEventListener("input", () => {
           updateValueReadouts();
           animator.updateConfig(getAnimConfig());
         });
       });
-      [controls.magicka, controls.particles, controls.scanline, controls.shimmer].forEach((el) => {
+      [controls.magicka, controls.shimmer].forEach((el) => {
         el.addEventListener("change", () => animator.updateConfig(getAnimConfig()));
       });
 
