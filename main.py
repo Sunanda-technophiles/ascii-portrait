@@ -24,6 +24,7 @@ from animation import (
     build_standalone_html,
     compute_reveal_delays,
     extract_portrait_contours,
+    extract_portrait_eyes,
 )
 from ascii_generator import (
     COLOR_MODES,
@@ -238,6 +239,7 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
                 payload = portrait.to_payload()
                 payload["delays"] = compute_reveal_delays(portrait, anim_cfg.animation_mode)
                 payload["contours"] = extract_portrait_contours(portrait)
+                payload["eyes"] = extract_portrait_eyes(portrait)
                 self._send_json(payload)
                 return
 

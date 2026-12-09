@@ -78,7 +78,19 @@
       this.cellSettled = new Uint8Array(0);
       this.cellHairWeight = new Float32Array(0);
       this.hairIndices = [];
+      this.cellEyeMask = new Uint8Array(0);
+      this.eyes = [];
+      this.eyePatches = [];
       this.rowRanges = [];
+
+      this.blink = {
+        amount: 0,
+        phase: "idle",
+        timer: 0.95,
+        elapsed: 0,
+        duration: 0.085,
+        doubleRemaining: 0,
+      };
 
       this.springPos = new Float32Array(0);
       this.springVel = new Float32Array(0);
@@ -176,6 +188,8 @@
       this.portrait = portraitData;
       this.contours =
         portraitData && Array.isArray(portraitData.contours) ? portraitData.contours : [];
+      this.eyes =
+        portraitData && Array.isArray(portraitData.eyes) ? portraitData.eyes : [];
       const cMode = (portraitData && portraitData.color_mode) || "true_color";
       this.activeColorMode = cMode;
       this.baseColorMode = cMode;
@@ -212,12 +226,23 @@
      * or resetting the active reveal/animation state.
      */
     setLiveMode(enabled) {
-      this.config.live_mode = Boolean(enabled);
-      if (!this.config.live_mode) {
-        // Stop LIVE depth motion and transient LIVE shimmer burst immediately when returning to STILL.
+      const next = Boolean(enabled);
+      const wasLive = Boolean(this.config.live_mode);
+      this.config.live_mode = next;
+      if (next && !wasLive) {
+        this.blink.phase = "idle";
+        this.blink.amount = 0;
+        this.blink.timer = 0.75;
+        this.blink.doubleRemaining = 0;
+      } else if (!next) {
+        // Stop LIVE depth motion, blink, and transient shimmer immediately when returning to STILL.
         this.pointer.depthX = 0;
         this.pointer.depthY = 0;
         this.shimmerMap.clear();
+        this.blink.amount = 0;
+        this.blink.phase = "idle";
+        this.blink.timer = 0.95;
+        this.blink.doubleRemaining = 0;
       }
     }
 
@@ -350,6 +375,7 @@
       this.cellSeed = new Float32Array(count);
       this.cellSettled = new Uint8Array(count);
       this.cellHairWeight = new Float32Array(count);
+      this.cellEyeMask = new Uint8Array(count);
       this.hairIndices = [];
       this.rowRanges = new Array(rows);
 
@@ -501,6 +527,7 @@
 
         this._bakeAmbientBackdrop();
         this._bakeStaticPortrait();
+        this._buildEyePatches();
         if (this.allSettled) {
           this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
           this.settledCtx.clearRect(0, 0, width, height);
@@ -863,7 +890,11 @@
       const bgShiftY = -pointer.depthY * 0.72;
       const fgShiftX = pointer.depthX * 0.45;
       const fgShiftY = pointer.depthY * 0.45;
-      const liveScale = isLive ? 1.0 + 0.009 * Math.sin(tNow * 0.95 * speed) : 1.0;
+      const breathY = isLive ? -Math.sin(tNow * 1.15 * speed) * 2.0 : 0.0;
+      const headTilt = isLive ? Math.sin(tNow * 0.42 * speed) * 0.0038 : 0.0;
+
+      // Advance natural human eye-blink cycle in LIVE mode (starts after reveal stabilizes).
+      this._updateBlinkState(dtSec, isLive && (this.allSettled || globalProgress >= 0.45), speed);
 
       // Start completely pitch black when backdropAlpha == 0; fade in ambient world smoothly.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -884,17 +915,13 @@
         return;
       }
 
-      // Compute portrait frame geometry once per frame (scales gently with liveScale for 3D depth).
+      // Compute portrait frame geometry once per frame (fixed scale, gentle parallax shift in LIVE).
       const padX = Math.max(8, Math.min(16, cellW * 1.4));
       const padY = Math.max(8, Math.min(16, cellH * 1.1));
-      const rawFrameW = gridW + padX * 2;
-      const rawFrameH = gridH + padY * 2;
-      const rawFrameX = originX - padX;
-      const rawFrameY = originY - padY;
-      const frameW = rawFrameW * liveScale;
-      const frameH = rawFrameH * liveScale;
-      const frameX = width * 0.5 + (rawFrameX - width * 0.5) * liveScale + fgShiftX;
-      const frameY = height * 0.5 + (rawFrameY - height * 0.5) * liveScale + fgShiftY;
+      const frameW = gridW + padX * 2;
+      const frameH = gridH + padY * 2;
+      const frameX = originX - padX + fgShiftX;
+      const frameY = originY - padY + fgShiftY;
 
       // Render low-opacity falling ASCII characters & ambient particles scaled by backdropAlpha.
       if (backdropAlpha > 0.02) {
@@ -925,14 +952,22 @@
       const shimmerMinLum = isLive ? 24 : 45;
       const shimmerMaxLum = isLive ? 242 : 215;
       if (config.shimmer && globalProgress >= 0.85) {
-        const picks = isLive ? 9 : 1;
+        const picks = isLive ? 11 : 1;
         const prob = isLive ? 0.96 : 0.34 * speed;
+        const blinkLock = isLive && this.blink.amount > 0.04;
         for (let p = 0; p < picks; p++) {
           if (Math.random() < prob) {
             const idx = Math.floor(Math.random() * cellCount);
+            if (blinkLock && this.cellEyeMask[idx]) continue;
             const lum = this.cellLum[idx];
             if (lum > shimmerMinLum && lum < shimmerMaxLum) {
-              this.shimmerMap.set(idx, now + (isLive ? 380 : 260));
+              if (isLive) {
+                const cNorm = this.cellCol[idx] / Math.max(1, cols);
+                const rNorm = this.cellRow[idx] / Math.max(1, rows);
+                const waveBias = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(cNorm * 5.2 + rNorm * 3.4 - tNow * 2.6 * speed));
+                if (Math.random() > waveBias) continue;
+              }
+              this.shimmerMap.set(idx, now + (isLive ? 400 : 260));
             }
           }
         }
@@ -1049,12 +1084,12 @@
         faceCtx.restore();
       }
 
-      // 3b. LIVE Mode: Subtle organic hair breeze + wind-sheen on outer hair/crown cells (starts immediately as cells settle).
+      // 3b. LIVE Mode: Coherent dual-harmonic hair flow + directional sheen on outer hair/crown cells.
       if (isLive && (this.allSettled || globalProgress >= 0.45) && this.hairIndices.length > 0) {
         const clearW = cellW * 0.96;
         const clearH = cellH * 0.96;
-        const ampX = Math.max(2.4, cellW * 0.58);
-        const ampY = Math.max(1.0, cellH * 0.25);
+        const ampX = Math.max(2.6, cellW * 0.62);
+        const ampY = Math.max(1.0, cellH * 0.26);
         this._clearBatches();
         for (let k = 0; k < this.hairIndices.length; k++) {
           const i = this.hairIndices[k];
@@ -1067,12 +1102,14 @@
           const nx = col / Math.max(1, cols);
           const ny = row / Math.max(1, rows);
 
-          const wave = Math.sin(tNow * 1.85 * speed + ny * 6.5 + nx * 2.4);
+          const primaryGust = Math.sin(tNow * 1.75 * speed + ny * 6.2 + nx * 2.5);
+          const strandCurl = Math.sin(tNow * 2.95 * speed + ny * 11.5 - nx * 4.2) * 0.32;
+          const wave = primaryGust * 0.78 + strandCurl;
           const lift = Math.cos(tNow * 1.40 * speed + nx * 4.5 + ny * 2.0);
           const ox = wave * ampX * hw;
           const oy = lift * ampY * hw;
-          const sheen = 1.0 + 0.34 * hw * (0.5 + 0.5 * wave);
-          const crestLift = Math.round(24 * hw * Math.max(0, wave));
+          const sheen = 1.0 + 0.36 * hw * (0.5 + 0.5 * primaryGust);
+          const crestLift = Math.round(26 * hw * Math.max(0, primaryGust));
 
           faceCtx.clearRect(basePx - clearW * 0.5, basePy - clearH * 0.5, clearW, clearH);
           const r = Math.min(255, ((this.cellR[i] * sheen) | 0) + crestLift);
@@ -1085,6 +1122,11 @@
           );
         }
         this._flushBatches(faceCtx);
+      }
+
+      // 3b2. LIVE Mode: Natural anatomically curved portrait eye blinking (rendered before facial lighting).
+      if (isLive && this.blink.amount > 0.01 && (this.allSettled || globalProgress >= 0.45)) {
+        this._renderLiveEyeBlink(faceCtx, cellW, cellH, fontSpec);
       }
 
       // 3c. LIVE Mode: Animated Facial Studio Lighting (warm key-light + trailing shadow + cool rim fill).
@@ -1122,6 +1164,28 @@
         faceCtx.fillStyle = rimGrad;
         faceCtx.fillRect(originX, originY, gridW, gridH);
         faceCtx.restore();
+
+        // Subtle live specular iris catchlight glint when eyes are open.
+        if (this.eyePatches.length > 0 && this.blink.amount < 0.22) {
+          const glintAlpha = 0.17 * (1.0 - this.blink.amount / 0.22) * (0.78 + 0.22 * Math.sin(tNow * 2.4 * speed));
+          const keyDirX = Math.cos(orbit) * 0.22;
+          const keyDirY = Math.sin(orbit * 1.25) * 0.12 - 0.18;
+          faceCtx.save();
+          faceCtx.globalCompositeOperation = "lighter";
+          for (const patch of this.eyePatches) {
+            const gx = patch.cxPx + keyDirX * patch.rxPx;
+            const gy = patch.cyPx + keyDirY * patch.ryPx;
+            const gr = Math.max(4, patch.rxPx * 0.34);
+            const glint = faceCtx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+            glint.addColorStop(0, `rgba(255, 252, 244, ${glintAlpha.toFixed(3)})`);
+            glint.addColorStop(1, "rgba(0, 0, 0, 0)");
+            faceCtx.fillStyle = glint;
+            faceCtx.beginPath();
+            faceCtx.arc(gx, gy, gr, 0, Math.PI * 2);
+            faceCtx.fill();
+          }
+          faceCtx.restore();
+        }
       }
 
       // 4. Narrow-band row-only Scanline highlight (draws only ~10 rows instead of entire grid).
@@ -1150,12 +1214,14 @@
         this._flushBatches(faceCtx);
       }
 
-      // 5. Differential living-code shimmer cells (only ~15-35 active cells).
+      // 5. Differential living-code shimmer cells (skip active eye slots while blinking).
       if (this.shimmerMap.size > 0 && this.allSettled) {
         const padW = cellW * 1.15;
         const padH = cellH * 1.15;
+        const skipEyes = isLive && this.blink.amount > 0.04;
         this._clearBatches();
         for (const i of this.shimmerMap.keys()) {
+          if (skipEyes && this.cellEyeMask[i]) continue;
           const px = originX + (this.cellCol[i] + 0.5) * cellW;
           const py = originY + (this.cellRow[i] + 0.5) * cellH;
           faceCtx.clearRect(px - padW * 0.5, py - padH * 0.5, padW, padH);
@@ -1286,15 +1352,15 @@
         this.hasSpringMotion = anyMotion;
       }
 
-      // 7. Composite crisp foreground true-color ASCII characters with breathing & 3D depth zoom.
+      // 7. Composite crisp foreground true-color ASCII characters with gentle breathing & micro-tilt (no zoom).
+      const pivotX = width * 0.5 + fgShiftX;
+      const pivotY = originY + gridH * 0.86 + fgShiftY;
       ctx.save();
       ctx.globalAlpha = breath;
-      if (liveScale !== 1.0) {
-        const sw = width * liveScale;
-        const sh = height * liveScale;
-        const sx = (width - sw) * 0.5 + fgShiftX;
-        const sy = (height - sh) * 0.5 + fgShiftY;
-        ctx.drawImage(this.faceBuffer, sx, sy, sw, sh);
+      if (isLive) {
+        ctx.translate(pivotX, pivotY + breathY);
+        ctx.rotate(headTilt);
+        ctx.drawImage(this.faceBuffer, -width * 0.5, -(originY + gridH * 0.86), width, height);
       } else {
         ctx.drawImage(this.faceBuffer, fgShiftX, fgShiftY, width, height);
       }
@@ -1312,10 +1378,10 @@
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = Math.min(0.88, 0.44 * bloomStrength);
         ctx.filter = "blur(8px)";
-        if (liveScale !== 1.0) {
-          const sw = width * liveScale;
-          const sh = height * liveScale;
-          ctx.drawImage(this.glowBuffer, (width - sw) * 0.5 + fgShiftX, (height - sh) * 0.5 + fgShiftY, sw, sh);
+        if (isLive) {
+          ctx.translate(pivotX, pivotY + breathY);
+          ctx.rotate(headTilt);
+          ctx.drawImage(this.glowBuffer, -width * 0.5, -(originY + gridH * 0.86), width, height);
         } else {
           ctx.drawImage(this.glowBuffer, fgShiftX, fgShiftY, width, height);
         }
@@ -1323,7 +1389,11 @@
         if (bloomStrength > 0.45) {
           ctx.globalAlpha = Math.min(0.45, 0.22 * bloomStrength);
           ctx.filter = "blur(20px)";
-          ctx.drawImage(this.glowBuffer, fgShiftX, fgShiftY, width, height);
+          if (isLive) {
+            ctx.drawImage(this.glowBuffer, -width * 0.5, -(originY + gridH * 0.86), width, height);
+          } else {
+            ctx.drawImage(this.glowBuffer, fgShiftX, fgShiftY, width, height);
+          }
         }
         ctx.restore();
       }
@@ -1693,6 +1763,199 @@
       ctx.lineTo(x, y + cr);
       ctx.quadraticCurveTo(x, y, x + cr, y);
       ctx.closePath();
+    }
+
+    _buildEyePatches() {
+      this.eyePatches = [];
+      if (this.cellEyeMask && this.cellEyeMask.length > 0) {
+        this.cellEyeMask.fill(0);
+      }
+      if (!this.portrait || !Array.isArray(this.eyes) || this.eyes.length === 0) {
+        return;
+      }
+
+      const { cellW, cellH, originX, originY, gridW, gridH, cols, rows } = this.layout;
+      if (gridW <= 0 || gridH <= 0 || cols <= 0 || rows <= 0) return;
+
+      // Map (row, col) -> cell index for fast shimmer exclusion during blinks.
+      const lookup = new Map();
+      for (let i = 0; i < this.cellCount; i++) {
+        lookup.set(this.cellRow[i] * cols + this.cellCol[i], i);
+      }
+
+      for (const eye of this.eyes.slice(0, 2)) {
+        const cxPx = originX + (eye.cx ?? 0.5) * gridW;
+        const cyPx = originY + (eye.cy ?? 0.4) * gridH;
+        const rxPx = Math.max(cellW * 3.4, (eye.rx ?? 0.048) * gridW);
+        const ryPx = Math.max(cellH * 1.6, (eye.ry ?? 0.026) * gridH);
+        const angle = Number(eye.angle) || 0;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+
+        const padX = rxPx * 1.25;
+        const padY = ryPx * 1.35 + Math.abs(sinA) * rxPx;
+        const col0 = Math.max(0, Math.floor((cxPx - padX - originX) / cellW));
+        const col1 = Math.min(cols - 1, Math.ceil((cxPx + padX - originX) / cellW));
+        const row0 = Math.max(0, Math.floor((cyPx - padY - originY) / cellH));
+        const row1 = Math.min(rows - 1, Math.ceil((cyPx + padY - originY) / cellH));
+
+        const slots = [];
+        for (let r = row0; r <= row1; r++) {
+          const py = originY + (r + 0.5) * cellH;
+          for (let c = col0; c <= col1; c++) {
+            const px = originX + (c + 0.5) * cellW;
+            const dx = px - cxPx;
+            const dy = py - cyPx;
+            const lx = dx * cosA + dy * sinA;
+            const ly = -dx * sinA + dy * cosA;
+            const u = lx / rxPx;
+            const v = ly / ryPx;
+            if (Math.abs(u) <= 1.06 && u * u + v * v <= 1.38) {
+              const cellIdx = lookup.get(r * cols + c);
+              if (cellIdx !== undefined && this.cellEyeMask && cellIdx < this.cellEyeMask.length) {
+                this.cellEyeMask[cellIdx] = 1;
+              }
+              slots.push({ px, py, u, v });
+            }
+          }
+        }
+
+        this.eyePatches.push({
+          cxPx,
+          cyPx,
+          rxPx,
+          ryPx,
+          lidColor: Array.isArray(eye.lidColor) ? eye.lidColor : [164, 134, 120],
+          lashColor: Array.isArray(eye.lashColor) ? eye.lashColor : [26, 20, 18],
+          slots,
+        });
+      }
+    }
+
+    _updateBlinkState(dtSec, active, speed) {
+      const b = this.blink;
+      if (!active || this.eyePatches.length === 0) {
+        b.amount = 0;
+        b.phase = "idle";
+        return;
+      }
+
+      const pace = 0.78 + 0.22 * speed;
+      if (b.phase === "idle") {
+        b.amount = 0;
+        b.timer -= dtSec * pace;
+        if (b.timer <= 0) {
+          b.phase = "closing";
+          b.elapsed = 0;
+          b.duration = 0.082;
+        }
+        return;
+      }
+
+      b.elapsed += dtSec * pace;
+      const t = Math.min(1.0, b.elapsed / Math.max(0.01, b.duration));
+      if (b.phase === "closing") {
+        b.amount = t * t * (1.25 - 0.25 * t);
+        if (t >= 1.0) {
+          b.amount = 1.0;
+          b.phase = "hold";
+          b.elapsed = 0;
+          b.duration = 0.036;
+        }
+      } else if (b.phase === "hold") {
+        b.amount = 1.0;
+        if (t >= 1.0) {
+          b.phase = "opening";
+          b.elapsed = 0;
+          b.duration = 0.145;
+        }
+      } else if (b.phase === "opening") {
+        const inv = 1.0 - t;
+        b.amount = Math.pow(inv, 2.2);
+        if (t >= 1.0) {
+          b.amount = 0;
+          b.phase = "idle";
+          if (b.doubleRemaining > 0) {
+            b.doubleRemaining--;
+            b.timer = 0.18 + Math.random() * 0.08;
+          } else {
+            b.doubleRemaining = Math.random() < 0.22 ? 1 : 0;
+            b.timer = 2.6 + Math.random() * 2.5;
+          }
+        }
+      }
+    }
+
+    _renderLiveEyeBlink(faceCtx, cellW, cellH, fontSpec) {
+      if (this.eyePatches.length === 0 || this.blink.amount <= 0.01) return;
+      const b = this.blink.amount;
+      const isMono = this.activeColorMode === "monochrome";
+      const clearW = cellW * 1.06;
+      const clearH = cellH * 1.06;
+      const skinRamp = [".", ":", "-", "=", "+", "*", "o", "a", "#", "%", "@"];
+
+      faceCtx.save();
+      faceCtx.font = fontSpec;
+      faceCtx.textAlign = "center";
+      faceCtx.textBaseline = "middle";
+      this._clearBatches();
+
+      for (const patch of this.eyePatches) {
+        const baseLid = patch.lidColor;
+        const baseLash = patch.lashColor;
+        const lidMono = Math.round(0.2126 * baseLid[0] + 0.7152 * baseLid[1] + 0.0722 * baseLid[2]);
+        const lashMono = Math.round(0.2126 * baseLash[0] + 0.7152 * baseLash[1] + 0.0722 * baseLash[2]);
+
+        for (let s = 0; s < patch.slots.length; s++) {
+          const slot = patch.slots[s];
+          const u = slot.u;
+          const v = slot.v;
+          const bound = Math.sqrt(Math.max(0, 1.0 - Math.min(1.0, u * u)));
+          if (bound < 0.06) continue;
+
+          const yTop = -bound;
+          const yBot = bound;
+          const yMeet = 0.26 * bound;
+          const yUpperFront = yTop + (yMeet - yTop) * b;
+          const yLowerFront = yBot - (yBot - yMeet) * b;
+
+          const inUpperLid = v >= yTop - 0.14 && v <= yUpperFront;
+          const inLowerLid = b > 0.35 && v <= yBot + 0.10 && v >= yLowerFront;
+          if (!inUpperLid && !inLowerLid) continue;
+
+          faceCtx.clearRect(slot.px - clearW * 0.5, slot.py - clearH * 0.5, clearW, clearH);
+
+          const distToUpperLash = Math.abs(v - yUpperFront);
+          const isUpperLash = b > 0.07 && distToUpperLash < 0.28 && v <= yUpperFront + 0.10;
+          const isClosedSeam = b > 0.82 && Math.abs(v - yMeet) < 0.24;
+
+          if (isUpperLash || isClosedSeam) {
+            const lashCh = u < -0.45 ? "," : u > 0.45 ? "." : b > 0.75 ? "_" : "-";
+            const lr = isMono ? lashMono : baseLash[0];
+            const lg = isMono ? lashMono : baseLash[1];
+            const lb = isMono ? lashMono : baseLash[2];
+            this._getBatch(lr >> 1, lg >> 1, lb >> 1).push(lashCh, slot.px, slot.py);
+          } else {
+            // Smooth cylindrical shading across the closed eyelid dome matching photographic skin density.
+            const dome = 0.86 + 0.20 * (1.0 - u * u) - 0.10 * Math.max(0, -v);
+            const shade = inLowerLid ? dome * 0.92 : dome;
+            const sr = Math.min(255, Math.max(0, ((isMono ? lidMono : baseLid[0]) * shade) | 0));
+            const sg = Math.min(255, Math.max(0, ((isMono ? lidMono : baseLid[1]) * shade) | 0));
+            const sb = Math.min(255, Math.max(0, ((isMono ? lidMono : baseLid[2]) * shade) | 0));
+            const lumNorm = (0.2126 * sr + 0.7152 * sg + 0.0722 * sb) / 255;
+            const gIdx = Math.min(
+              skinRamp.length - 1,
+              Math.max(0, Math.floor(lumNorm * skinRamp.length))
+            );
+            faceCtx.fillStyle = `rgba(${sr}, ${sg}, ${sb}, 0.20)`;
+            faceCtx.fillRect(slot.px - clearW * 0.5, slot.py - clearH * 0.5, clearW, clearH);
+            this._getBatch(sr >> 1, sg >> 1, sb >> 1).push(skinRamp[gIdx], slot.px, slot.py);
+          }
+        }
+      }
+
+      this._flushBatches(faceCtx);
+      faceCtx.restore();
     }
 
     _renderLiveForegroundMotes(ctx, now, dtSec, speed, width, height, originX, originY, gridW, gridH) {

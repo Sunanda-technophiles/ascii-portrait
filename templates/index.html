@@ -532,7 +532,7 @@
         syncLiveUI(isLive);
         // Preserves generated portrait & existing reveal state with zero regeneration.
         animator.setLiveMode(liveMode);
-        showToast(liveMode ? "LIVE mode active (hair, lighting & depth)" : "STILL mode active");
+        showToast(liveMode ? "LIVE mode active (blinking, hair, lighting & depth)" : "STILL mode active");
       }
 
       controls.colorMode.addEventListener("change", () => switchColorMode(controls.colorMode.value));

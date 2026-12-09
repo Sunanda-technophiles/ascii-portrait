@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import asdict, dataclass
 import html
 import json
 import math
 from typing import Dict, List, Tuple
+
+from PIL import Image
 
 from ascii_generator import AsciiPortrait
 
@@ -273,6 +276,271 @@ def extract_portrait_contours(
     return smooth_paths
 
 
+def extract_portrait_eyes(portrait: AsciiPortrait) -> List[dict]:
+    """Locate the subject's eye pair and sample local eyelid/lash colors.
+
+    Returns up to two normalized eye descriptors ([{cx, cy, rx, ry, angle,
+    lidColor, lashColor}, ...]) in [0..1] grid coordinates. Returns [] when
+    no high-confidence human eye pair is found.
+    """
+    src_rows = portrait.rows
+    src_cols = portrait.columns
+    if src_rows < 24 or src_cols < 36:
+        return []
+
+    # Upsample low-resolution ASCII grids to canonical ~160 cols for consistent eye scale.
+    if src_cols < 145:
+        scale = 160.0 / src_cols
+        C = 160
+        R = max(32, int(round(src_rows * scale)))
+        lum_img = Image.new("L", (src_cols, src_rows))
+        edge_img = Image.new("L", (src_cols, src_rows))
+        lp = lum_img.load()
+        ep = edge_img.load()
+        for yy in range(src_rows):
+            for xx in range(src_cols):
+                lp[xx, yy] = max(0, min(255, int(portrait.intensities[yy][xx])))
+                ep[xx, yy] = max(0, min(255, int(round(portrait.edges[yy][xx]))))
+        lum_rs = lum_img.resize((C, R), Image.Resampling.BILINEAR)
+        edge_rs = edge_img.resize((C, R), Image.Resampling.BILINEAR)
+        lp2 = lum_rs.load()
+        ep2 = edge_rs.load()
+        lum = [[int(lp2[xx, yy]) for xx in range(C)] for yy in range(R)]
+        edges = [[float(ep2[xx, yy]) for xx in range(C)] for yy in range(R)]
+    else:
+        R, C = src_rows, src_cols
+        lum = portrait.intensities
+        edges = portrait.edges
+
+    # Lightweight flood mask ONLY for bright uniform studio borders (avoids leaking through dark hair).
+    bg = [[False] * C for _ in range(R)]
+    border_vals = (
+        [lum[0][x] for x in range(C)]
+        + [lum[y][0] for y in range(R)]
+        + [lum[y][C - 1] for y in range(R)]
+    )
+    if border_vals and sum(1 for v in border_vals if v > 205) > len(border_vals) * 0.35:
+        q = deque()
+        for x in range(C):
+            for y in (0, R - 1):
+                if lum[y][x] > 195 and edges[y][x] < 24 and not bg[y][x]:
+                    bg[y][x] = True
+                    q.append((x, y))
+        for y in range(R):
+            for x in (0, C - 1):
+                if lum[y][x] > 195 and edges[y][x] < 24 and not bg[y][x]:
+                    bg[y][x] = True
+                    q.append((x, y))
+        while q:
+            cx, cy = q.popleft()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = cx + dx, cy + dy
+                if 0 <= nx < C and 0 <= ny < R and not bg[ny][nx]:
+                    if lum[ny][nx] > 195 and edges[ny][nx] < 24:
+                        bg[ny][nx] = True
+                        q.append((nx, ny))
+
+    ps_l = [[0] * (C + 1) for _ in range(R + 1)]
+    ps_e = [[0.0] * (C + 1) for _ in range(R + 1)]
+    ps_bg = [[0] * (C + 1) for _ in range(R + 1)]
+    for y in range(R):
+        al = 0
+        ae = 0.0
+        ab = 0
+        rl = ps_l[y + 1]
+        re_ = ps_e[y + 1]
+        rb = ps_bg[y + 1]
+        pl = ps_l[y]
+        pe = ps_e[y]
+        pb = ps_bg[y]
+        lum_row = lum[y]
+        edge_row = edges[y]
+        bg_row = bg[y]
+        for x in range(C):
+            al += lum_row[x]
+            ae += edge_row[x]
+            ab += 1 if bg_row[x] else 0
+            rl[x + 1] = pl[x + 1] + al
+            re_[x + 1] = pe[x + 1] + ae
+            rb[x + 1] = pb[x + 1] + ab
+
+    def box_mean(ps, x0: int, y0: int, x1: int, y1: int) -> float:
+        x0 = max(0, min(C, x0))
+        x1 = max(0, min(C, x1))
+        y0 = max(0, min(R, y0))
+        y1 = max(0, min(R, y1))
+        if x1 <= x0 or y1 <= y0:
+            return 0.0
+        return (ps[y1][x1] - ps[y0][x1] - ps[y1][x0] + ps[y0][x0]) / ((x1 - x0) * (y1 - y0))
+
+    iris_rx = max(1, round(C * 0.014))
+    iris_ry = max(1, round(R * 0.012))
+    scl_in = max(2, round(C * 0.014))
+    scl_out = max(4, round(C * 0.048))
+    eye_ry = max(2, round(R * 0.022))
+    imin_limit = 68 if src_cols < 145 else 52
+
+    cands: List[Tuple[float, int, int]] = []
+    for y in range(max(4, int(R * 0.25)), min(R - 5, int(R * 0.52))):
+        for x in range(max(8, int(C * 0.28)), min(C - 8, int(C * 0.80))):
+            if box_mean(ps_bg, x - scl_out * 2, y - eye_ry * 2, x + scl_out * 2 + 1, y + eye_ry * 2 + 1) > 0.20:
+                continue
+
+            iris_mean = box_mean(ps_l, x - iris_rx, y - iris_ry, x + iris_rx + 1, y + iris_ry + 1)
+            if iris_mean > 118:
+                continue
+
+            imin = 255
+            dark_cnt = 0
+            total_iris = 0
+            for yy in range(y - iris_ry, y + iris_ry + 1):
+                lrow = lum[yy]
+                for xx in range(x - iris_rx, x + iris_rx + 1):
+                    v = lrow[xx]
+                    total_iris += 1
+                    if v < imin:
+                        imin = v
+                    if v < imin_limit + 12:
+                        dark_cnt += 1
+            if imin > imin_limit or dark_cnt < max(1, round(total_iris * 0.20)):
+                continue
+
+            peak_l = 0.0
+            peak_r = 0.0
+            for yy in range(y - 1, y + 2):
+                lrow = lum[yy]
+                for xx in range(max(1, x - scl_out), x - scl_in + 1):
+                    v = (lrow[xx] + lrow[xx - 1]) * 0.5
+                    if v > peak_l:
+                        peak_l = v
+                for xx in range(x + scl_in, min(C - 1, x + scl_out + 1)):
+                    v = (lrow[xx] + lrow[xx + 1]) * 0.5
+                    if v > peak_r:
+                        peak_r = v
+            bi_peak = min(peak_l, peak_r)
+            if bi_peak < 95:
+                continue
+
+            cheek_tight = box_mean(
+                ps_l,
+                x - round(scl_out * 0.7),
+                y + eye_ry + 1,
+                x + round(scl_out * 0.7) + 1,
+                y + eye_ry * 3 + 1,
+            )
+            if cheek_tight < 85:
+                continue
+
+            upper_lid = box_mean(ps_l, x - iris_rx - 1, y - eye_ry - 1, x + iris_rx + 2, y - 1)
+            if upper_lid > 190:
+                continue
+
+            e_box = box_mean(ps_e, x - scl_out, y - eye_ry, x + scl_out + 1, y + eye_ry + 1)
+            sclera_prom = (
+                max(0.0, bi_peak - iris_mean) * 1.35
+                + max(0.0, 0.5 * (peak_l + peak_r) - iris_mean) * 0.55
+            )
+            iris_depth = max(0.0, 110.0 - iris_mean) * 1.15
+            cheek_sup = max(0.0, cheek_tight - iris_mean) * 0.65 + max(0.0, cheek_tight - upper_lid) * 0.45
+            score = sclera_prom + iris_depth + cheek_sup + min(45.0, e_box) * 0.75
+            cands.append((score, x, y))
+
+    nms: List[Tuple[float, int, int]] = []
+    srx, sry = max(4, round(C * 0.052)), max(3, round(R * 0.045))
+    for s, x, y in sorted(cands, reverse=True):
+        if any(abs(x - ox) < srx and abs(y - oy) < sry for _, ox, oy in nms):
+            continue
+        nms.append((s, x, y))
+        if len(nms) >= 16:
+            break
+
+    best_pair = None
+    best_ps = -1.0
+    for i in range(len(nms)):
+        for j in range(i + 1, len(nms)):
+            s1, x1, y1 = nms[i]
+            s2, x2, y2 = nms[j]
+            lx, ly, ls = (x1, y1, s1) if x1 < x2 else (x2, y2, s2)
+            rx_, ry_, rs = (x2, y2, s2) if x1 < x2 else (x1, y1, s1)
+            dx = (rx_ - lx) / C
+            dy = (ry_ - ly) / R
+            if dx < 0.11 or dx > 0.28 or abs(dy) / dx > 0.30:
+                continue
+            mid_x_i = (lx + rx_) // 2
+            mid_y_i = (ly + ry_) // 2
+            bridge = box_mean(
+                ps_l,
+                mid_x_i - max(2, round(C * 0.015)),
+                mid_y_i - max(1, round(R * 0.02)),
+                mid_x_i + max(3, round(C * 0.02)),
+                mid_y_i + max(2, round(R * 0.03)),
+            )
+            if bridge < 90:
+                continue
+            bal = min(ls, rs) / max(1e-6, max(ls, rs))
+            ps = (
+                (ls + rs)
+                * (0.65 + 0.35 * bal)
+                * (1.0 - abs(dy) / dx * 0.5)
+                * (1.0 - 0.4 * abs(mid_y_i / R - 0.39))
+            )
+            if ps > best_ps:
+                best_ps = ps
+                best_pair = ((lx, ly), (rx_, ry_))
+
+    if best_pair is None:
+        return []
+
+    (lx, ly), (rx_, ry_) = best_pair
+    dx_n = (rx_ - lx) / C
+    dy_n = (ry_ - ly) / R
+    # Aspect-corrected radius around each iris
+    eye_rx_n = max(0.036, min(0.068, dx_n * 0.27))
+    eye_ry_n = max(0.022, min(0.044, eye_rx_n * 0.58))
+    angle = math.atan2(dy_n, max(1e-4, dx_n))
+
+    def sample_lid_tone(nx_val: float, ny_val: float) -> Tuple[List[int], List[int]]:
+        sx = max(0, min(src_cols - 1, int(round(nx_val * src_cols))))
+        sy = max(0, min(src_rows - 1, int(round(ny_val * src_rows))))
+        skin_rgb = [0, 0, 0]
+        skin_cnt = 0
+        for yy in range(max(0, sy + 2), min(src_rows, sy + max(4, round(src_rows * 0.055)))):
+            for xx in range(max(0, sx - 3), min(src_cols, sx + 4)):
+                rgb = portrait.colors[yy][xx]
+                ll = int(0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
+                if 95 <= ll <= 235:
+                    skin_rgb[0] += rgb[0]
+                    skin_rgb[1] += rgb[1]
+                    skin_rgb[2] += rgb[2]
+                    skin_cnt += 1
+        if skin_cnt > 0:
+            lid_rgb = [max(85, min(225, int(round(c / skin_cnt * 0.90)))) for c in skin_rgb]
+        else:
+            lid_rgb = [165, 138, 124]
+        lash_rgb = [
+            max(14, min(58, int(lid_rgb[0] * 0.20))),
+            max(12, min(48, int(lid_rgb[1] * 0.17))),
+            max(12, min(46, int(lid_rgb[2] * 0.16))),
+        ]
+        return lid_rgb, lash_rgb
+
+    out_eyes: List[dict] = []
+    for ex, ey in ((lx, ly), (rx_, ry_)):
+        cx_n = (ex + 0.5) / C
+        cy_n = (ey + 0.5) / R
+        lid_rgb, lash_rgb = sample_lid_tone(cx_n, cy_n)
+        out_eyes.append({
+            "cx": round(cx_n, 4),
+            "cy": round(cy_n, 4),
+            "rx": round(eye_rx_n, 4),
+            "ry": round(eye_ry_n, 4),
+            "angle": round(angle, 4),
+            "lidColor": lid_rgb,
+            "lashColor": lash_rgb,
+        })
+    return out_eyes
+
+
 def compute_reveal_delays(portrait: AsciiPortrait, animation_mode: str = "firefly_contour") -> List[List[float]]:
     """Compute normalized [0.0 .. 1.0] per-cell reveal timings.
 
@@ -334,6 +602,7 @@ def build_standalone_html(
     payload = portrait.to_payload()
     payload["delays"] = compute_reveal_delays(portrait, anim.animation_mode)
     payload["contours"] = extract_portrait_contours(portrait)
+    payload["eyes"] = extract_portrait_eyes(portrait)
 
     data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     anim_json = json.dumps(anim.to_dict(), separators=(",", ":"))
