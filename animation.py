@@ -40,6 +40,43 @@ DEFAULT_STUDIO_EFFECTS: Dict[str, Dict[str, Any]] = {
     "living_portrait": {"enabled": False, "intensity": 1.0, "speed": 1.0},
 }
 
+DEFAULT_SEASONAL_EFFECTS: Dict[str, Dict[str, Any]] = {
+    "autumn_fall": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "winter_snowfall": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "spring_blossom": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "summer_golden_hour": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "monsoon_rain": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "firefly_night": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "blossom_storm": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "winter_blizzard": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "autumn_breeze": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+    "enchanted_nature": {"enabled": False, "intensity": 1.0, "speed": 1.0},
+}
+
+
+def normalize_seasonal_settings(raw: Any = None) -> Dict[str, float]:
+    """Normalize shared seasonal wind strength, particle density, and speed."""
+    src = raw if isinstance(raw, dict) else {}
+    return {
+        "wind": round(max(0.0, min(2.5, float(src.get("wind", 1.0)))), 3),
+        "density": round(max(0.25, min(2.0, float(src.get("density", 1.0)))), 3),
+        "speed": round(max(0.2, min(3.0, float(src.get("speed", 1.0)))), 3),
+    }
+
+
+def normalize_seasonal_effects(raw: Any = None) -> Dict[str, Dict[str, Any]]:
+    """Normalize per-effect seasonal toggles, intensities, and speeds."""
+    src = raw if isinstance(raw, dict) else {}
+    normalized: Dict[str, Dict[str, Any]] = {}
+    for key, defaults in DEFAULT_SEASONAL_EFFECTS.items():
+        entry = src.get(key) if isinstance(src.get(key), dict) else {}
+        normalized[key] = {
+            "enabled": bool(entry.get("enabled", defaults["enabled"])),
+            "intensity": round(max(0.0, min(2.0, float(entry.get("intensity", defaults["intensity"])))), 3),
+            "speed": round(max(0.2, min(3.0, float(entry.get("speed", defaults["speed"])))), 3),
+        }
+    return normalized
+
 
 def normalize_studio_effects(raw: Any = None, scanline: bool = True, particles: bool = True, live_mode: bool = False) -> Dict[str, Dict[str, Any]]:
     """Normalize per-effect studio toggles, intensities, and speeds."""
@@ -80,6 +117,9 @@ class AnimationSettings:
     cursor_magicka: bool = True
     live_mode: bool = False
     studio_effects: Dict[str, Dict[str, Any]] = field(default_factory=lambda: normalize_studio_effects())
+    seasonal_settings: Dict[str, float] = field(default_factory=lambda: normalize_seasonal_settings())
+    seasonal_effects: Dict[str, Dict[str, Any]] = field(default_factory=lambda: normalize_seasonal_effects())
+    intro_config: Dict[str, Any] = field(default_factory=dict)
 
     def normalized(self) -> "AnimationSettings":
         mode = self.animation_mode
@@ -115,6 +155,9 @@ class AnimationSettings:
             cursor_magicka=bool(self.cursor_magicka),
             live_mode=bool(effects["living_portrait"]["enabled"]),
             studio_effects=effects,
+            seasonal_settings=normalize_seasonal_settings(self.seasonal_settings),
+            seasonal_effects=normalize_seasonal_effects(self.seasonal_effects),
+            intro_config=dict(self.intro_config) if isinstance(self.intro_config, dict) else {},
         )
 
     def to_dict(self) -> dict:

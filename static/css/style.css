@@ -684,6 +684,348 @@ select:focus {
   color: #dcdce6;
 }
 
+.studio-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 10px;
+}
+
+.studio-subhead-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.studio-subhead-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-badge.seasonal {
+  color: rgba(168, 232, 198, 0.94);
+  background: rgba(74, 184, 134, 0.14);
+  border-color: rgba(112, 214, 166, 0.28);
+}
+
+.clear-seasons-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.clear-seasons-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.seasonal-controls-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 10px 10px 8px;
+  margin-bottom: 8px;
+}
+
+.seasonal-controls-card .field {
+  margin-bottom: 8px;
+}
+
+.seasonal-controls-card .field:last-child {
+  margin-bottom: 0;
+}
+
+.fx-card.seasonal.active {
+  background: rgba(84, 174, 146, 0.095);
+  border-color: rgba(128, 220, 182, 0.30);
+}
+
+.fx-card.seasonal.active .fx-dot {
+  background: #88e8be;
+  box-shadow: 0 0 8px rgba(136, 232, 190, 0.8);
+}
+
+/* ── THE AWAKENING Intro Control Studio & Visual Timeline ───────────────── */
+.pill-btn.skip-pill {
+  border-color: rgba(255, 214, 114, 0.42);
+  color: #ffe8ad;
+}
+
+.pill-btn.skip-pill.hidden-skip {
+  display: none;
+}
+
+.intro-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.intro-dirty-badge {
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #ffd57a;
+  background: rgba(255, 194, 72, 0.14);
+  border: 1px solid rgba(255, 206, 98, 0.32);
+  border-radius: 999px;
+  padding: 2px 7px;
+  display: none;
+}
+
+.intro-dirty-badge.visible {
+  display: inline-block;
+}
+
+.intro-action-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin-bottom: 11px;
+}
+
+.intro-act-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.055);
+  color: #e4e4ec;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 6px 3px;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  text-align: center;
+}
+
+.intro-act-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.intro-act-btn.save {
+  background: rgba(255, 214, 114, 0.16);
+  border-color: rgba(255, 214, 114, 0.42);
+  color: #ffe9b3;
+  font-weight: 600;
+}
+
+.intro-act-btn.save:hover {
+  background: rgba(255, 214, 114, 0.28);
+  color: #ffffff;
+}
+
+.timeline-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 9px;
+  margin-bottom: 10px;
+}
+
+.timeline-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 7px;
+}
+
+.timeline-total {
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  color: #ffe29a;
+}
+
+.timeline-track {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  padding: 2px;
+  overflow: hidden;
+  margin-bottom: 9px;
+}
+
+.timeline-seg {
+  height: 100%;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 9px;
+  font-weight: 600;
+  color: rgba(10, 10, 14, 0.92);
+  overflow: hidden;
+  white-space: nowrap;
+  transition: width 0.15s ease, opacity 0.2s ease;
+}
+
+.timeline-seg.s-particle_awakening { background: linear-gradient(90deg, #f6c453, #ffe08a); }
+.timeline-seg.s-cosmic_vortex { background: linear-gradient(90deg, #c685ff, #f0b8ff); }
+.timeline-seg.s-energy_portal { background: linear-gradient(90deg, #8b74ff, #b8a4ff); }
+.timeline-seg.s-portrait_formation { background: linear-gradient(90deg, #64e2b2, #9bf6d4); }
+.timeline-seg.s-facial_outline { background: linear-gradient(90deg, #62c4ff, #9ae2ff); }
+.timeline-seg.s-final_burst { background: linear-gradient(90deg, #ff7b9c, #ffb3c6); }
+.timeline-seg.s-living_transition { background: linear-gradient(90deg, #ffa96b, #ffd59e); }
+
+.timeline-playhead {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 0%;
+  width: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 8px #ffffff;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.timeline-playhead.playing {
+  opacity: 1;
+}
+
+.scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scene-row {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 6px 8px;
+  transition: border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.scene-row.disabled {
+  opacity: 0.48;
+}
+
+.scene-row.drag-over {
+  border-color: rgba(255, 214, 114, 0.65);
+}
+
+.scene-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.scene-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.scene-drag {
+  cursor: grab;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 11px;
+  user-select: none;
+}
+
+.scene-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.scene-badge-dot.s-particle_awakening { background: #f6c453; }
+.scene-badge-dot.s-cosmic_vortex { background: #d196ff; }
+.scene-badge-dot.s-energy_portal { background: #9b86ff; }
+.scene-badge-dot.s-portrait_formation { background: #64e2b2; }
+.scene-badge-dot.s-facial_outline { background: #6fd1ff; }
+.scene-badge-dot.s-final_burst { background: #ff85a3; }
+.scene-badge-dot.s-living_transition { background: #ffb278; }
+
+.scene-name {
+  font-size: 11px;
+  color: #e6e6ee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scene-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.scene-move-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cfcfdb;
+  border-radius: 5px;
+  width: 19px;
+  height: 18px;
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scene-move-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.scene-dur-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scene-dur-row input[type="range"] {
+  flex: 1;
+}
+
+.scene-dur-val {
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 10px;
+  color: #cfcfdb;
+  width: 34px;
+  text-align: right;
+}
+
+.intro-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 @media (max-width: 640px) {
   .control-drawer {
     left: 12px;

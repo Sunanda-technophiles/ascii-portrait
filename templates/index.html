@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>True-Color ASCII Portrait Studio</title>
   <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/music_studio.css" />
 </head>
 <body>
   <main class="stage" id="stage">
@@ -13,6 +14,7 @@
   </main>
 
   <div class="floating-bar" id="floatingBar">
+    <button class="pill-btn skip-pill hidden-skip" id="floatingSkipIntroBtn" title="Skip intro to finished portrait">Skip Intro</button>
     <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
     <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
@@ -87,6 +89,130 @@
       </div>
     </section>
 
+    <section class="section" id="introStudioSection">
+      <div class="studio-header">
+        <div class="section-title" style="margin-bottom: 0;">The Awakening · Intro</div>
+        <div class="intro-header-right">
+          <span class="intro-dirty-badge" id="introDirtyBadge">UNSAVED</span>
+          <label class="fx-switch" title="Enable / Disable The Awakening Intro">
+            <input id="introEnabledToggle" type="checkbox" checked />
+            <span class="fx-slider-pill"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="intro-action-row">
+        <button class="intro-act-btn" id="introPreviewBtn" type="button" title="Preview draft intro before saving">Preview</button>
+        <button class="intro-act-btn save" id="introSaveBtn" type="button" title="Save intro settings persistently">Save</button>
+        <button class="intro-act-btn" id="introSkipBtn" type="button" title="Skip active intro immediately">Skip</button>
+        <button class="intro-act-btn" id="introReplayBtn" type="button" title="Replay intro sequence">Replay</button>
+        <button class="intro-act-btn" id="introResetBtn" type="button" title="Reset intro controls to factory defaults">Reset</button>
+      </div>
+
+      <div class="timeline-box">
+        <div class="timeline-head">
+          <span>Timeline Sequencer</span>
+          <span class="timeline-total" id="introTotalDurVal">9.3s</span>
+        </div>
+        <div class="timeline-track" id="introTimelineTrack" aria-label="Intro Scene Visual Timeline">
+          <div class="timeline-playhead" id="introPlayhead"></div>
+        </div>
+        <div class="scene-list" id="introSceneList" aria-label="Intro Scenes Order and Duration"></div>
+      </div>
+
+      <div class="intro-grid-2">
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head"><label for="introFreqSelect">Launch Frequency</label></div>
+          <select id="introFreqSelect">
+            <option value="every_launch" selected>Every Launch</option>
+            <option value="first_launch">First Launch Only</option>
+            <option value="manual">Manual Only</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head"><label for="introAtmSelect">Atmosphere</label></div>
+          <select id="introAtmSelect">
+            <option value="obsidian_dark" selected>Obsidian Dark</option>
+            <option value="starlight_veil">Starlight Veil</option>
+            <option value="purple_nebula">Purple Nebula</option>
+            <option value="golden_haze">Golden Haze</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="intro-grid-2">
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head"><label for="introColorSelect">Particle Colour</label></div>
+          <select id="introColorSelect">
+            <option value="gold_warm" selected>Gold &amp; Warm</option>
+            <option value="astral_violet">Astral Violet</option>
+            <option value="emerald_gold">Emerald &amp; Gold</option>
+            <option value="aurora_cyan">Aurora Cyan</option>
+            <option value="crimson_amber">Crimson &amp; Amber</option>
+            <option value="monochrome_ice">Monochrome Ice</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head"><label for="introDirSelect">Direction</label></div>
+          <select id="introDirSelect">
+            <option value="converge" selected>Converge Inward</option>
+            <option value="expand">Expand Outward</option>
+            <option value="vortex">Spiral Vortex</option>
+            <option value="ascend">Rise Upward</option>
+            <option value="contour">Follow Contours</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="introDurScaleInput">Intro Duration Scale</label>
+          <span class="field-val" id="introDurScaleVal">1.00x</span>
+        </div>
+        <input id="introDurScaleInput" type="range" min="0.4" max="2.5" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="introSpeedInput">Intro Speed</label>
+          <span class="field-val" id="introSpeedVal">1.00x</span>
+        </div>
+        <input id="introSpeedInput" type="range" min="0.25" max="3.0" step="0.05" value="1.00" />
+      </div>
+
+      <div class="intro-grid-2" style="margin-bottom: 8px;">
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head">
+            <label for="introQtyInput">Particle Qty</label>
+            <span class="field-val" id="introQtyVal">1.00x</span>
+          </div>
+          <input id="introQtyInput" type="range" min="0.2" max="2.5" step="0.05" value="1.00" />
+        </div>
+        <div class="field" style="margin-bottom: 0;">
+          <div class="field-head">
+            <label for="introSizeInput">Particle Size</label>
+            <span class="field-val" id="introSizeVal">1.00x</span>
+          </div>
+          <input id="introSizeInput" type="range" min="0.5" max="2.2" step="0.05" value="1.00" />
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="introGlowInput">Intro Glow Intensity</label>
+          <span class="field-val" id="introGlowVal">1.00x</span>
+        </div>
+        <input id="introGlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+      </div>
+
+      <div class="toggle-grid">
+        <label class="toggle-chip" style="grid-column: span 2;">
+          <span>Intro Sound Effects (Web Audio)</span>
+          <input id="introSoundToggle" type="checkbox" />
+        </label>
+      </div>
+    </section>
+
     <section class="section">
       <div class="studio-header">
         <div class="section-title" style="margin-bottom: 0;">Animation Studio</div>
@@ -149,6 +275,40 @@
       </div>
 
       <div class="fx-list" id="studioFxList" aria-label="Toggleable Animation Effects"></div>
+
+      <div class="studio-subhead">
+        <span class="studio-subhead-title">Seasonal Atmosphere</span>
+        <div class="studio-subhead-actions">
+          <button class="clear-seasons-btn" id="clearSeasonsBtn" type="button" title="Turn off all active seasonal effects">Clear</button>
+          <span class="studio-badge seasonal" id="activeSeasonalCount">0 ACTIVE</span>
+        </div>
+      </div>
+
+      <div class="seasonal-controls-card">
+        <div class="field">
+          <div class="field-head">
+            <label for="seasonalWindInput">Wind Strength</label>
+            <span class="field-val" id="seasonalWindVal">1.00x</span>
+          </div>
+          <input id="seasonalWindInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="seasonalDensityInput">Particle Density</label>
+            <span class="field-val" id="seasonalDensityVal">1.00x</span>
+          </div>
+          <input id="seasonalDensityInput" type="range" min="0.25" max="2.0" step="0.05" value="1.00" />
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label for="seasonalSpeedInput">Seasonal Speed</label>
+            <span class="field-val" id="seasonalSpeedVal">1.0x</span>
+          </div>
+          <input id="seasonalSpeedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+        </div>
+      </div>
+
+      <div class="fx-list" id="seasonalFxList" aria-label="Toggleable Seasonal Effects"></div>
     </section>
 
     <section class="section">
@@ -281,6 +441,7 @@
   <div class="status-toast" id="statusToast"></div>
 
   <script src="/static/js/animation.js"></script>
+  <script src="/static/js/music_studio.js"></script>
   <script>
     (function () {
       const stage = document.getElementById("stage");
@@ -310,6 +471,9 @@
         animMode: document.getElementById("animModeSelect"),
         speed: document.getElementById("speedInput"),
         globalIntensity: document.getElementById("globalIntensityInput"),
+        seasonalWind: document.getElementById("seasonalWindInput"),
+        seasonalDensity: document.getElementById("seasonalDensityInput"),
+        seasonalSpeed: document.getElementById("seasonalSpeedInput"),
         magicka: document.getElementById("magickaToggle"),
         shimmer: document.getElementById("shimmerToggle"),
         density: document.getElementById("densityInput"),
@@ -460,6 +624,453 @@
       }
       updateActiveFxBadge();
 
+      const SEASONAL_FX_SCHEMA = [
+        { key: "autumn_fall", label: "Autumn Fall", subtitle: "Orange, red & golden leaves" },
+        { key: "winter_snowfall", label: "Winter Snowfall", subtitle: "Layered snowflakes & wind" },
+        { key: "spring_blossom", label: "Spring Blossom", subtitle: "Pink & white petals" },
+        { key: "summer_golden_hour", label: "Summer Golden Hour", subtitle: "Sunlight, pollen & golden glow" },
+        { key: "monsoon_rain", label: "Monsoon Rain", subtitle: "Rain, splashes & water ripples" },
+        { key: "firefly_night", label: "Firefly Night", subtitle: "Drifting luminous fireflies" },
+        { key: "blossom_storm", label: "Blossom Storm", subtitle: "Sweeping petal waves" },
+        { key: "winter_blizzard", label: "Winter Blizzard", subtitle: "Dense swirling diagonal snow" },
+        { key: "autumn_breeze", label: "Autumn Breeze", subtitle: "Rotating wind-carried leaves" },
+        { key: "enchanted_nature", label: "Enchanted Nature", subtitle: "Green leaves & glowing pollen" },
+      ];
+
+      const seasonalEffectsState = {};
+      const seasonalDom = {};
+      const seasonalFxList = document.getElementById("seasonalFxList");
+      const activeSeasonalCountEl = document.getElementById("activeSeasonalCount");
+
+      function updateActiveSeasonalBadge() {
+        let cnt = 0;
+        for (const item of SEASONAL_FX_SCHEMA) {
+          if (seasonalEffectsState[item.key] && seasonalEffectsState[item.key].enabled) cnt++;
+        }
+        activeSeasonalCountEl.textContent = `${cnt} ACTIVE`;
+      }
+
+      for (const item of SEASONAL_FX_SCHEMA) {
+        seasonalEffectsState[item.key] = { enabled: false, intensity: 1.0, speed: 1.0 };
+
+        const card = document.createElement("div");
+        card.className = "fx-card seasonal";
+        card.dataset.seasonal = item.key;
+        card.innerHTML = `
+          <div class="fx-head">
+            <button type="button" class="fx-title-btn" title="${item.subtitle}">
+              <span class="fx-dot"></span>
+              <span class="fx-name">${item.label}</span>
+            </button>
+            <div class="fx-controls-right">
+              <button type="button" class="fx-tune-btn" aria-label="Tune ${item.label}" title="Intensity & Speed">▾</button>
+              <label class="fx-switch" title="Toggle ${item.label}">
+                <input type="checkbox" />
+                <span class="fx-slider-pill"></span>
+              </label>
+            </div>
+          </div>
+          <div class="fx-sliders">
+            <div class="fx-mini-field">
+              <label><span>Intensity</span><span data-role="int-val">1.00</span></label>
+              <input data-role="int" type="range" min="0.1" max="2.0" step="0.05" value="1.00" />
+            </div>
+            <div class="fx-mini-field">
+              <label><span>Speed</span><span data-role="spd-val">1.0x</span></label>
+              <input data-role="spd" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+            </div>
+          </div>
+        `;
+
+        const toggle = card.querySelector('.fx-switch input[type="checkbox"]');
+        const titleBtn = card.querySelector(".fx-title-btn");
+        const tuneBtn = card.querySelector(".fx-tune-btn");
+        const intInput = card.querySelector('input[data-role="int"]');
+        const spdInput = card.querySelector('input[data-role="spd"]');
+        const intVal = card.querySelector('[data-role="int-val"]');
+        const spdVal = card.querySelector('[data-role="spd-val"]');
+
+        const toggleExpand = () => card.classList.toggle("expanded");
+        titleBtn.addEventListener("click", toggleExpand);
+        tuneBtn.addEventListener("click", toggleExpand);
+
+        toggle.addEventListener("change", () => {
+          const enabled = toggle.checked;
+          seasonalEffectsState[item.key].enabled = enabled;
+          card.classList.toggle("active", enabled);
+          if (animator) animator.setSeasonalEffect(item.key, { enabled });
+          updateActiveSeasonalBadge();
+        });
+
+        intInput.addEventListener("input", () => {
+          const val = parseFloat(intInput.value);
+          seasonalEffectsState[item.key].intensity = val;
+          intVal.textContent = val.toFixed(2);
+          if (animator) animator.setSeasonalEffect(item.key, { intensity: val });
+        });
+
+        spdInput.addEventListener("input", () => {
+          const val = parseFloat(spdInput.value);
+          seasonalEffectsState[item.key].speed = val;
+          spdVal.textContent = val.toFixed(1) + "x";
+          if (animator) animator.setSeasonalEffect(item.key, { speed: val });
+        });
+
+        seasonalDom[item.key] = { card, toggle };
+        seasonalFxList.appendChild(card);
+      }
+      updateActiveSeasonalBadge();
+
+      document.getElementById("clearSeasonsBtn").addEventListener("click", () => {
+        for (const item of SEASONAL_FX_SCHEMA) {
+          seasonalEffectsState[item.key].enabled = false;
+          const d = seasonalDom[item.key];
+          if (d) {
+            d.toggle.checked = false;
+            d.card.classList.remove("active");
+          }
+        }
+        if (animator) animator.setSeasonalEffects(seasonalEffectsState);
+        updateActiveSeasonalBadge();
+        showToast("Cleared seasonal atmosphere");
+      });
+
+      const introControls = {
+        enabled: document.getElementById("introEnabledToggle"),
+        dirtyBadge: document.getElementById("introDirtyBadge"),
+        freq: document.getElementById("introFreqSelect"),
+        atm: document.getElementById("introAtmSelect"),
+        color: document.getElementById("introColorSelect"),
+        dir: document.getElementById("introDirSelect"),
+        durScale: document.getElementById("introDurScaleInput"),
+        durScaleVal: document.getElementById("introDurScaleVal"),
+        speed: document.getElementById("introSpeedInput"),
+        speedVal: document.getElementById("introSpeedVal"),
+        qty: document.getElementById("introQtyInput"),
+        qtyVal: document.getElementById("introQtyVal"),
+        size: document.getElementById("introSizeInput"),
+        sizeVal: document.getElementById("introSizeVal"),
+        glow: document.getElementById("introGlowInput"),
+        glowVal: document.getElementById("introGlowVal"),
+        sound: document.getElementById("introSoundToggle"),
+        timelineTrack: document.getElementById("introTimelineTrack"),
+        playhead: document.getElementById("introPlayhead"),
+        sceneList: document.getElementById("introSceneList"),
+        totalDurVal: document.getElementById("introTotalDurVal"),
+        floatingSkipBtn: document.getElementById("floatingSkipIntroBtn"),
+      };
+
+      const INTRO_STORAGE_KEY = "ascii_awakening_intro_v1";
+      const INTRO_SEEN_KEY = "ascii_awakening_seen_v1";
+      const DEFAULT_INTRO_CONFIG = {
+        enabled: true,
+        frequency: "every_launch",
+        speed: 1.0,
+        duration_scale: 1.0,
+        particle_quantity: 1.0,
+        particle_size: 1.0,
+        glow_intensity: 1.0,
+        particle_color: "gold_warm",
+        particle_direction: "converge",
+        background_atmosphere: "obsidian_dark",
+        sound_enabled: false,
+        scenes: [
+          { id: "particle_awakening", label: "Infinite Void / Awakening", enabled: true, duration: 1.2 },
+          { id: "cosmic_vortex", label: "Cosmic Vortex", enabled: true, duration: 1.4 },
+          { id: "energy_portal", label: "Energy Portal", enabled: true, duration: 1.1 },
+          { id: "portrait_formation", label: "Portrait Formation", enabled: true, duration: 2.5 },
+          { id: "facial_outline", label: "Divine Tracing", enabled: true, duration: 1.3 },
+          { id: "final_burst", label: "Grand Reveal", enabled: true, duration: 1.0 },
+          { id: "living_transition", label: "Living Portrait Transition", enabled: true, duration: 0.8 },
+        ],
+      };
+
+      function cloneIntroObj(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function loadSavedIntroConfig() {
+        try {
+          const raw = localStorage.getItem(INTRO_STORAGE_KEY);
+          if (!raw) return cloneIntroObj(DEFAULT_INTRO_CONFIG);
+          const parsed = JSON.parse(raw);
+          const merged = Object.assign(cloneIntroObj(DEFAULT_INTRO_CONFIG), parsed || {});
+          if (Array.isArray(parsed && parsed.scenes)) {
+            const seen = new Set();
+            const outScenes = [];
+            for (const s of parsed.scenes) {
+              const def = DEFAULT_INTRO_CONFIG.scenes.find((d) => d.id === (s && s.id));
+              if (!def || seen.has(def.id)) continue;
+              seen.add(def.id);
+              outScenes.push({
+                id: def.id,
+                label: def.label,
+                enabled: s.enabled !== undefined ? Boolean(s.enabled) : def.enabled,
+                duration: Number.isFinite(Number(s.duration)) ? Math.max(0.3, Math.min(5.0, Number(s.duration))) : def.duration,
+              });
+            }
+            for (let dIdx = 0; dIdx < DEFAULT_INTRO_CONFIG.scenes.length; dIdx++) {
+              const def = DEFAULT_INTRO_CONFIG.scenes[dIdx];
+              if (!seen.has(def.id)) {
+                const entry = cloneIntroObj(def);
+                let insertAt = outScenes.length;
+                for (let prev = dIdx - 1; prev >= 0; prev--) {
+                  const predPos = outScenes.findIndex((x) => x.id === DEFAULT_INTRO_CONFIG.scenes[prev].id);
+                  if (predPos >= 0) {
+                    insertAt = predPos + 1;
+                    break;
+                  }
+                }
+                if (dIdx === 0 && insertAt === outScenes.length && outScenes.length > 0) insertAt = 0;
+                outScenes.splice(insertAt, 0, entry);
+              }
+            }
+            merged.scenes = outScenes;
+          }
+          return merged;
+        } catch (_) {
+          return cloneIntroObj(DEFAULT_INTRO_CONFIG);
+        }
+      }
+
+      let savedIntroConfig = loadSavedIntroConfig();
+      let draftIntroConfig = cloneIntroObj(savedIntroConfig);
+      let dragSceneIdx = -1;
+
+      function markIntroDirty() {
+        const isDirty = JSON.stringify(draftIntroConfig) !== JSON.stringify(savedIntroConfig);
+        introControls.dirtyBadge.classList.toggle("visible", isDirty);
+      }
+
+      function renderIntroTimelineAndScenes() {
+        const totalRaw = draftIntroConfig.scenes.reduce(
+          (acc, s) => acc + (s.enabled ? s.duration * draftIntroConfig.duration_scale : 0),
+          0
+        );
+        introControls.totalDurVal.textContent = totalRaw.toFixed(1) + "s";
+
+        // Rebuild timeline track segments cleanly while preserving playhead element.
+        const track = introControls.timelineTrack;
+        const playhead = introControls.playhead;
+        track.innerHTML = "";
+        if (totalRaw > 0.01 && draftIntroConfig.enabled) {
+          for (const s of draftIntroConfig.scenes) {
+            if (!s.enabled) continue;
+            const segDur = s.duration * draftIntroConfig.duration_scale;
+            const pct = (segDur / totalRaw) * 100;
+            const seg = document.createElement("div");
+            seg.className = `timeline-seg s-${s.id}`;
+            seg.style.width = pct.toFixed(2) + "%";
+            seg.title = `${s.label} (${segDur.toFixed(1)}s)`;
+            if (pct >= 10) {
+              seg.textContent = segDur.toFixed(1) + "s";
+            }
+            track.appendChild(seg);
+          }
+        }
+        track.appendChild(playhead);
+
+        // Rebuild scene sequencer list
+        const list = introControls.sceneList;
+        list.innerHTML = "";
+        draftIntroConfig.scenes.forEach((scene, idx) => {
+          const row = document.createElement("div");
+          row.className = "scene-row" + (scene.enabled ? "" : " disabled");
+          row.draggable = true;
+          row.dataset.idx = String(idx);
+          row.innerHTML = `
+            <div class="scene-top">
+              <div class="scene-label-wrap">
+                <span class="scene-drag" title="Drag to reorder">⋮⋮</span>
+                <span class="scene-badge-dot s-${scene.id}"></span>
+                <span class="scene-name">${idx + 1}. ${scene.label}</span>
+              </div>
+              <div class="scene-right">
+                <button type="button" class="scene-move-btn" data-dir="-1" title="Move Up">↑</button>
+                <button type="button" class="scene-move-btn" data-dir="1" title="Move Down">↓</button>
+                <label class="fx-switch" title="Enable / Disable ${scene.label}">
+                  <input type="checkbox" ${scene.enabled ? "checked" : ""} />
+                  <span class="fx-slider-pill"></span>
+                </label>
+              </div>
+            </div>
+            <div class="scene-dur-row">
+              <input type="range" min="0.3" max="5.0" step="0.1" value="${scene.duration.toFixed(1)}" />
+              <span class="scene-dur-val">${scene.duration.toFixed(1)}s</span>
+            </div>
+          `;
+
+          row.querySelector('.fx-switch input[type="checkbox"]').addEventListener("change", (e) => {
+            draftIntroConfig.scenes[idx].enabled = e.target.checked;
+            renderIntroTimelineAndScenes();
+            markIntroDirty();
+          });
+
+          const durSlider = row.querySelector('.scene-dur-row input[type="range"]');
+          const durVal = row.querySelector(".scene-dur-val");
+          durSlider.addEventListener("input", () => {
+            const v = parseFloat(durSlider.value);
+            draftIntroConfig.scenes[idx].duration = v;
+            durVal.textContent = v.toFixed(1) + "s";
+            const newTotal = draftIntroConfig.scenes.reduce(
+              (acc, s) => acc + (s.enabled ? s.duration * draftIntroConfig.duration_scale : 0),
+              0
+            );
+            introControls.totalDurVal.textContent = newTotal.toFixed(1) + "s";
+            // Live update timeline widths cleanly
+            const segs = introControls.timelineTrack.querySelectorAll(".timeline-seg");
+            let si = 0;
+            for (const s of draftIntroConfig.scenes) {
+              if (!s.enabled) continue;
+              const segEl = segs[si++];
+              if (segEl && newTotal > 0.01) {
+                const segDur = s.duration * draftIntroConfig.duration_scale;
+                const pct = (segDur / newTotal) * 100;
+                segEl.style.width = pct.toFixed(2) + "%";
+                segEl.textContent = pct >= 10 ? segDur.toFixed(1) + "s" : "";
+              }
+            }
+            markIntroDirty();
+          });
+
+          row.querySelectorAll(".scene-move-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const delta = parseInt(btn.getAttribute("data-dir"), 10);
+              const targetIdx = idx + delta;
+              if (targetIdx < 0 || targetIdx >= draftIntroConfig.scenes.length) return;
+              const moved = draftIntroConfig.scenes.splice(idx, 1)[0];
+              draftIntroConfig.scenes.splice(targetIdx, 0, moved);
+              renderIntroTimelineAndScenes();
+              markIntroDirty();
+            });
+          });
+
+          row.addEventListener("dragstart", () => {
+            dragSceneIdx = idx;
+          });
+          row.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            row.classList.add("drag-over");
+          });
+          row.addEventListener("dragleave", () => {
+            row.classList.remove("drag-over");
+          });
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            row.classList.remove("drag-over");
+            if (dragSceneIdx < 0 || dragSceneIdx === idx) return;
+            const moved = draftIntroConfig.scenes.splice(dragSceneIdx, 1)[0];
+            draftIntroConfig.scenes.splice(idx, 0, moved);
+            dragSceneIdx = -1;
+            renderIntroTimelineAndScenes();
+            markIntroDirty();
+          });
+
+          list.appendChild(row);
+        });
+      }
+
+      function syncIntroStudioUIFromDraft() {
+        introControls.enabled.checked = Boolean(draftIntroConfig.enabled);
+        introControls.freq.value = draftIntroConfig.frequency;
+        introControls.atm.value = draftIntroConfig.background_atmosphere;
+        introControls.color.value = draftIntroConfig.particle_color;
+        introControls.dir.value = draftIntroConfig.particle_direction;
+        introControls.durScale.value = draftIntroConfig.duration_scale.toFixed(2);
+        introControls.durScaleVal.textContent = draftIntroConfig.duration_scale.toFixed(2) + "x";
+        introControls.speed.value = draftIntroConfig.speed.toFixed(2);
+        introControls.speedVal.textContent = draftIntroConfig.speed.toFixed(2) + "x";
+        introControls.qty.value = draftIntroConfig.particle_quantity.toFixed(2);
+        introControls.qtyVal.textContent = draftIntroConfig.particle_quantity.toFixed(2) + "x";
+        introControls.size.value = draftIntroConfig.particle_size.toFixed(2);
+        introControls.sizeVal.textContent = draftIntroConfig.particle_size.toFixed(2) + "x";
+        introControls.glow.value = draftIntroConfig.glow_intensity.toFixed(2);
+        introControls.glowVal.textContent = draftIntroConfig.glow_intensity.toFixed(2) + "x";
+        introControls.sound.checked = Boolean(draftIntroConfig.sound_enabled);
+        renderIntroTimelineAndScenes();
+        markIntroDirty();
+      }
+
+      function readIntroControlsIntoDraft() {
+        draftIntroConfig.enabled = introControls.enabled.checked;
+        draftIntroConfig.frequency = introControls.freq.value;
+        draftIntroConfig.background_atmosphere = introControls.atm.value;
+        draftIntroConfig.particle_color = introControls.color.value;
+        draftIntroConfig.particle_direction = introControls.dir.value;
+        draftIntroConfig.duration_scale = parseFloat(introControls.durScale.value);
+        draftIntroConfig.speed = parseFloat(introControls.speed.value);
+        draftIntroConfig.particle_quantity = parseFloat(introControls.qty.value);
+        draftIntroConfig.particle_size = parseFloat(introControls.size.value);
+        draftIntroConfig.glow_intensity = parseFloat(introControls.glow.value);
+        draftIntroConfig.sound_enabled = introControls.sound.checked;
+        syncIntroStudioUIFromDraft();
+      }
+
+      [
+        introControls.enabled,
+        introControls.freq,
+        introControls.atm,
+        introControls.color,
+        introControls.dir,
+        introControls.durScale,
+        introControls.speed,
+        introControls.qty,
+        introControls.size,
+        introControls.glow,
+        introControls.sound,
+      ].forEach((el) => {
+        el.addEventListener("input", readIntroControlsIntoDraft);
+        el.addEventListener("change", readIntroControlsIntoDraft);
+      });
+
+      document.getElementById("introPreviewBtn").addEventListener("click", () => {
+        animator.previewIntro(draftIntroConfig);
+        showToast("Previewing draft intro (unsaved)");
+      });
+
+      document.getElementById("introSaveBtn").addEventListener("click", () => {
+        savedIntroConfig = cloneIntroObj(draftIntroConfig);
+        try {
+          localStorage.setItem(INTRO_STORAGE_KEY, JSON.stringify(savedIntroConfig));
+        } catch (_) {}
+        animator.setIntroConfig(savedIntroConfig);
+        markIntroDirty();
+        showToast("Intro settings saved");
+      });
+
+      document.getElementById("introSkipBtn").addEventListener("click", () => {
+        animator.skipIntro();
+        showToast("Skipped intro");
+      });
+      introControls.floatingSkipBtn.addEventListener("click", () => {
+        animator.skipIntro();
+      });
+
+      document.getElementById("introReplayBtn").addEventListener("click", () => {
+        animator.previewIntro(draftIntroConfig);
+      });
+
+      document.getElementById("introResetBtn").addEventListener("click", () => {
+        draftIntroConfig = cloneIntroObj(DEFAULT_INTRO_CONFIG);
+        savedIntroConfig = cloneIntroObj(DEFAULT_INTRO_CONFIG);
+        try {
+          localStorage.setItem(INTRO_STORAGE_KEY, JSON.stringify(savedIntroConfig));
+        } catch (_) {}
+        syncIntroStudioUIFromDraft();
+        animator.previewIntro(savedIntroConfig);
+        showToast("Intro reset to defaults");
+      });
+
+      syncIntroStudioUIFromDraft();
+
+      function getSeasonalSettings() {
+        return {
+          wind: parseFloat(controls.seasonalWind.value),
+          density: parseFloat(controls.seasonalDensity.value),
+          speed: parseFloat(controls.seasonalSpeed.value),
+        };
+      }
+
       function getAnimConfig() {
         return {
           speed: parseFloat(controls.speed.value),
@@ -472,6 +1083,9 @@
           cursor_magicka: controls.magicka.checked,
           live_mode: liveMode,
           studio_effects: JSON.parse(JSON.stringify(studioEffectsState)),
+          seasonal_settings: getSeasonalSettings(),
+          seasonal_effects: JSON.parse(JSON.stringify(seasonalEffectsState)),
+          intro_config: cloneIntroObj(draftIntroConfig),
         };
       }
 
@@ -510,6 +1124,9 @@
         document.getElementById("bloomVal").textContent = parseFloat(controls.bloom.value).toFixed(2);
         document.getElementById("speedVal").textContent = parseFloat(controls.speed.value).toFixed(1) + "x";
         document.getElementById("globalIntensityVal").textContent = parseFloat(controls.globalIntensity.value).toFixed(2) + "x";
+        document.getElementById("seasonalWindVal").textContent = parseFloat(controls.seasonalWind.value).toFixed(2) + "x";
+        document.getElementById("seasonalDensityVal").textContent = parseFloat(controls.seasonalDensity.value).toFixed(2) + "x";
+        document.getElementById("seasonalSpeedVal").textContent = parseFloat(controls.seasonalSpeed.value).toFixed(1) + "x";
         document.getElementById("densityVal").textContent = controls.density.value + " cols";
         document.getElementById("contrastVal").textContent = parseFloat(controls.contrast.value).toFixed(2);
         document.getElementById("brightnessVal").textContent = parseFloat(controls.brightness.value).toFixed(2);
@@ -531,8 +1148,29 @@
         overlayTitle.style.fontSize = Math.max(20, Math.round(basePx * cfg.size)) + "px";
       }
 
+      let firstPortraitBoot = true;
       animator = new AsciiPortraitAnimator(canvas, {
         ...getAnimConfig(),
+        onShouldAutoPlayIntro: (cfg) => {
+          if (!cfg || !cfg.enabled) return false;
+          if (cfg.frequency === "manual") return false;
+          if (!firstPortraitBoot) return true;
+          firstPortraitBoot = false;
+          if (cfg.frequency === "first_launch") {
+            try {
+              if (localStorage.getItem(INTRO_SEEN_KEY) === "1") return false;
+              localStorage.setItem(INTRO_SEEN_KEY, "1");
+            } catch (_) {}
+          }
+          return true;
+        },
+        onIntroState: (st) => {
+          introControls.floatingSkipBtn.classList.toggle("hidden-skip", !st.playing);
+          introControls.playhead.classList.toggle("playing", Boolean(st.playing));
+          if (st.playing) {
+            introControls.playhead.style.left = Math.max(0, Math.min(99, st.progress * 100)).toFixed(1) + "%";
+          }
+        },
         onRevealProgress: (alpha) => {
           if (Math.abs(overlayGate - alpha) > 0.015) {
             overlayGate = alpha;
@@ -736,6 +1374,12 @@
       [controls.magicka, controls.shimmer].forEach((el) => {
         el.addEventListener("change", () => animator.updateConfig(getAnimConfig()));
       });
+      [controls.seasonalWind, controls.seasonalDensity, controls.seasonalSpeed].forEach((el) => {
+        el.addEventListener("input", () => {
+          updateValueReadouts();
+          animator.setSeasonalSettings(getSeasonalSettings());
+        });
+      });
 
       document.getElementById("photoInput").addEventListener("change", (e) => {
         if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
@@ -796,6 +1440,10 @@
       syncLiveUI(liveMode);
       applyOverlay();
       generatePortrait(false);
+
+      if (window.MusicStudio) {
+        window.musicStudio = new window.MusicStudio({ onStatus: showToast });
+      }
     })();
   </script>
 </body>

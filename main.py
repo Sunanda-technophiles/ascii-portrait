@@ -94,6 +94,9 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
         cursor_magicka=bool(anim_raw.get("cursor_magicka", True)),
         live_mode=bool(anim_raw.get("live_mode", params.get("live_mode", False))),
         studio_effects=anim_raw.get("studio_effects"),
+        seasonal_settings=anim_raw.get("seasonal_settings"),
+        seasonal_effects=anim_raw.get("seasonal_effects"),
+        intro_config=anim_raw.get("intro_config") if isinstance(anim_raw.get("intro_config"), dict) else {},
     ).normalized()
 
     ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}
@@ -189,6 +192,29 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "index.html missing"}, HTTPStatus.NOT_FOUND)
                 return
             self._send_bytes(index_file.read_bytes(), content_type="text/html; charset=utf-8")
+            return
+
+        if path == "/api/music/library":
+            music_dir = STATIC_DIR / "music"
+            tracks = []
+            if music_dir.is_dir():
+                exts = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".webm"}
+                for idx, entry in enumerate(sorted(music_dir.iterdir())):
+                    if entry.is_file() and entry.suffix.lower() in exts:
+                        stem = entry.stem.replace("_", " ")
+                        if " - " in stem:
+                            artist, title = [p.strip() for p in stem.split(" - ", 1)]
+                        else:
+                            artist, title = "Studio Vault", stem
+                        tracks.append({
+                            "id": f"vault_{idx}_{entry.name}",
+                            "title": title,
+                            "artist": artist,
+                            "album": "Studio Vault",
+                            "filename": entry.name,
+                            "url": f"/static/music/{entry.name}",
+                        })
+            self._send_json({"tracks": tracks})
             return
 
         if path.startswith("/static/"):
