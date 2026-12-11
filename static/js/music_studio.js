@@ -29,12 +29,16 @@
     "data:image/svg+xml;utf8," +
     encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">' +
-        '<defs><radialGradient id="g" cx="42%" cy="38%" r="72%">' +
-        '<stop offset="0%" stop-color="#c4b5fd"/><stop offset="40%" stop-color="#4c3599"/>' +
-        '<stop offset="100%" stop-color="#050814"/></radialGradient></defs>' +
+        '<defs><radialGradient id="g" cx="35%" cy="32%" r="72%">' +
+        '<stop offset="0%" stop-color="#f2f4fa"/><stop offset="45%" stop-color="#9ca6ba"/>' +
+        '<stop offset="82%" stop-color="#485064"/><stop offset="100%" stop-color="#111524"/></radialGradient></defs>' +
         '<rect width="128" height="128" fill="url(#g)"/>' +
-        '<circle cx="64" cy="64" r="32" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>' +
-        '<circle cx="64" cy="64" r="8" fill="rgba(255,255,255,0.75)"/>' +
+        '<circle cx="42" cy="40" r="14" fill="rgba(55,62,82,0.34)"/>' +
+        '<circle cx="78" cy="52" r="10" fill="rgba(48,54,74,0.38)"/>' +
+        '<circle cx="52" cy="78" r="16" fill="rgba(38,44,62,0.36)"/>' +
+        '<circle cx="88" cy="84" r="7" fill="rgba(40,46,66,0.4)"/>' +
+        '<circle cx="64" cy="26" r="5" fill="rgba(255,255,255,0.28)"/>' +
+        '<circle cx="64" cy="64" r="46" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>' +
       "</svg>"
     );
 
@@ -762,6 +766,7 @@
         : null;
       this._diskWaves = [];
       this._diskSparks = this._initDiskSparks();
+      this._moonDiskAngle = 0.28;
       this._lastDiskBeatAt = 0;
       this._suppressDiskClick = false;
       this._lastAudioSampleSec = -1;
@@ -1323,55 +1328,60 @@
         </div>
 
         <div class="ms-disk-dock-row">
-          <!-- 1. Circular Rotating Vinyl Music Disk + Audio-Reactive Canvas Ring -->
-          <div class="ms-disk-orb-wrap" id="msDiskOrbWrap" title="Click disk to expand/minimize · Drag to move">
-            <canvas class="ms-disk-ring-canvas" id="msDiskRingCanvas" width="204" height="204" aria-hidden="true"></canvas>
+          <!-- 1. Large Luminous Cratered Moon Rising on Left + Concentric Orbital Ring + Rim Play Orb -->
+          <div class="ms-disk-orb-wrap" id="msDiskOrbWrap" title="Click Moon to expand/minimize · Drag setup">
+            <canvas class="ms-disk-ring-canvas" id="msDiskRingCanvas" width="440" height="440" aria-hidden="true"></canvas>
             <button type="button" class="ms-disk-orb" id="msDiskOrbBtn" aria-label="Expand or minimize music controls">
-              <span class="ms-disk-spinner" id="msDiskSpinner">
+              <span class="ms-disk-spinner" id="msDiskSpinner" style="display:none;">
                 <img id="msMiniArtwork" src="${FALLBACK_ART_SVG}" alt="Album artwork" />
-                <span class="ms-disk-grooves" aria-hidden="true"></span>
-                <span class="ms-disk-spindle" aria-hidden="true"></span>
               </span>
-              <span class="ms-disk-hover-glyph" aria-hidden="true">
-                <span class="ms-mini-eq"><i></i><i></i><i></i></span>
-              </span>
+            </button>
+            <button type="button" class="ms-mini-play ms-orbital-play-btn" id="msMiniPlayBtn" title="Play / Pause (Space)" aria-label="Play or Pause">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
             </button>
           </div>
 
-          <!-- 2 & 3. Translucent Song Info + Compact Controls Beside the Disk -->
-          <div class="ms-disk-card glass-card">
-            <div class="ms-disk-top-pills">
-              <div class="ms-disk-status-wrap" id="msDiskDragHandle" title="Drag player anywhere">
-                <span class="ms-disk-status-badge" id="msDiskStatusBadge">STANDBY</span>
-                <span class="ms-disk-source-badge" id="msDiskSourceBadge">EXTERNAL</span>
+          <!-- 2 & 3. Borderless Floating Track Stack overlapping the Moon's luminous surface & orbital arc -->
+          <div class="ms-disk-card ms-disk-floating-stack">
+            <div class="ms-disk-pill-bar" id="msDiskDragHandle" title="Drag setup anywhere">
+              <button type="button" class="ms-mini-btn" id="msMiniLibBtn" title="Playlists, Search &amp; Add Track">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>
+              </button>
+              <div class="ms-disk-vol-dock" id="msDiskVolDock">
+                <button type="button" class="ms-mini-btn ms-disk-vol-orb" id="msMiniMuteBtn" title="Mute / Adjust Volume">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+                </button>
+                <div class="ms-disk-vol-popover">
+                  <input class="ms-mini-vol" id="msMiniVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Volume" />
+                </div>
               </div>
-              <div class="ms-disk-pill-actions">
-                <button type="button" class="ms-mini-btn" id="msMiniLibBtn" title="Toggle Playlist &amp; Search">☰</button>
-                <button type="button" class="ms-mini-btn" id="msMiniExpandControlsBtn" title="Expand / Minimize Controls">▾</button>
-                <button type="button" class="ms-mini-btn" id="msMiniCloseBtn" title="Hide Music Player (Audio keeps playing)">✕</button>
+              <button type="button" class="ms-mini-btn" id="msMiniNextBtn" title="Next Track">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+              </button>
+              <button type="button" class="ms-mini-btn" id="msMiniExpandControlsBtn" title="More Controls (Prev / Seek / Repeat)">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="ms-mini-btn ms-disk-hide-btn" id="msMiniCloseBtn" title="Hide Player (Music keeps playing)">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+
+            <div class="ms-disk-now-block" id="msMiniInfoClick" title="Click to expand or minimize">
+              <span class="ms-np-accent-bar" aria-hidden="true"></span>
+              <div class="ms-np-texts">
+                <div class="ms-disk-status-wrap">
+                  <span class="ms-disk-status-badge" id="msDiskStatusBadge">NOW PLAYING</span>
+                  <span class="ms-disk-source-badge" id="msDiskSourceBadge"></span>
+                </div>
+                <div class="ms-mini-title" id="msMiniTitle">Select a Track</div>
+                <div class="ms-mini-artist" id="msMiniArtist">Search · Paste Link · Moods</div>
               </div>
             </div>
 
-            <div class="ms-mini-info" id="msMiniInfoClick" title="Click to expand or minimize">
-              <div class="ms-mini-title" id="msMiniTitle">Cosmic Music Disk</div>
-              <div class="ms-mini-artist" id="msMiniArtist">Click disk or ☰ to choose a track</div>
-              <div class="ms-disk-next" id="msDiskNextTrack" style="display:none;"></div>
-            </div>
+            <!-- Staggered Up-Next Track Arc floating across the Moon's right rim -->
+            <div class="ms-disk-queue-preview" id="msDiskQueuePreview"></div>
 
-            <!-- Compact Transport Row -->
-            <div class="ms-disk-controls-row">
-              <div class="ms-mini-controls">
-                <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous">⏮</button>
-                <button type="button" class="ms-mini-btn ms-mini-play" id="msMiniPlayBtn" title="Play / Pause">▶</button>
-                <button type="button" class="ms-mini-btn" id="msMiniNextBtn" title="Next">⏭</button>
-              </div>
-              <div class="ms-mini-right">
-                <button type="button" class="ms-mini-btn ms-mini-vol-icon" id="msMiniMuteBtn" title="Mute / Unmute">🔊</button>
-                <input class="ms-mini-vol" id="msMiniVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Volume" />
-              </div>
-            </div>
-
-            <!-- Expanded Seek, Time & Extra Options (visible when disk is clicked / expanded) -->
+            <!-- Expanded Prev, Seek, Time & Extra Options -->
             <div class="ms-disk-expanded-extras" id="msDiskExpandedExtras">
               <div class="ms-mini-progress-bar">
                 <div class="ms-mini-progress-fill" id="msMiniFill"></div>
@@ -1380,9 +1390,18 @@
               <div class="ms-disk-extra-row">
                 <span class="ms-disk-time" id="msDiskTime">0:00 / --:--</span>
                 <div class="ms-disk-extra-btns">
-                  <button type="button" class="ms-mini-btn" id="msFloatShuffleBtn" title="Toggle Shuffle">🔀</button>
-                  <button type="button" class="ms-mini-btn" id="msFloatRepeatBtn" title="Cycle Repeat">🔁</button>
-                  <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Open Full Studio View (⤢)">⤢</button>
+                  <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous Track">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button type="button" class="ms-mini-btn" id="msFloatShuffleBtn" title="Toggle Shuffle">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                  </button>
+                  <button type="button" class="ms-mini-btn" id="msFloatRepeatBtn" title="Cycle Repeat">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                  </button>
+                  <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Audio Visualizers &amp; Settings">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1511,6 +1530,7 @@
         diskStatusBadge: document.getElementById("msDiskStatusBadge"),
         diskSourceBadge: document.getElementById("msDiskSourceBadge"),
         diskNextTrack: document.getElementById("msDiskNextTrack"),
+        diskQueuePreview: document.getElementById("msDiskQueuePreview"),
         diskExpandControlsBtn: document.getElementById("msMiniExpandControlsBtn"),
         diskTime: document.getElementById("msDiskTime"),
         floatShuffleBtn: document.getElementById("msFloatShuffleBtn"),
@@ -2813,6 +2833,7 @@
       this.dom.miniArtwork.src = art;
       this.dom.mainArtwork.onerror = () => { this.dom.mainArtwork.src = FALLBACK_ART_SVG; };
       this.dom.miniArtwork.onerror = () => { this.dom.miniArtwork.src = FALLBACK_ART_SVG; };
+      this._renderDiskQueuePreview();
 
       this.dom.mainTitle.textContent = cur.title || "Untitled Track";
       this.dom.miniTitle.textContent = cur.title || "Untitled Track";
@@ -2942,6 +2963,72 @@
       });
 
       this._renderFloatingTrackList(tracks);
+      this._renderDiskQueuePreview();
+    }
+
+    _renderDiskQueuePreview() {
+      const box = this.dom && this.dom.diskQueuePreview;
+      if (!box) return;
+      const queue = this._getPlaybackQueue();
+      if (!queue || queue.length === 0) {
+        // Show clean curved discovery starters hugging the Moon rim matching the reference stack layout
+        const starters = [
+          { mood: "cinematic", title: "Cinematic Space", sub: "Discover · Soundtracks", grad: "linear-gradient(135deg,#2d364d,#0f1320)" },
+          { mood: "dark_ambient", title: "Cosmic Ambient", sub: "Discover · Deep Space", grad: "linear-gradient(135deg,#d8b544,#4d3d12)" },
+          { mood: "romantic", title: "Midnight Glow", sub: "Discover · Atmospheric", grad: "linear-gradient(135deg,#b43b4e,#2b111c)" },
+        ];
+        box.innerHTML = starters
+          .map(
+            (s, idx) => `
+              <button type="button" class="ms-dq-row ms-dq-${idx}" data-dqmood="${s.mood}">
+                <span class="ms-dq-thumb-badge" style="background:${s.grad};">♪</span>
+                <span class="ms-dq-meta">
+                  <strong>${s.title}</strong>
+                  <small>${s.sub}</small>
+                </span>
+              </button>
+            `
+          )
+          .join("");
+        box.querySelectorAll("[data-dqmood]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (this._suppressDiskClick) return;
+            this.toggleFloatingLibrary(true);
+            this.selectMood(btn.getAttribute("data-dqmood"));
+          });
+        });
+        return;
+      }
+      const curIdx = queue.findIndex((t) => t.id === this.currentTrackId);
+      const upcoming = [];
+      for (let i = 1; i <= 3 && i < queue.length; i++) {
+        upcoming.push(queue[(Math.max(-1, curIdx) + i) % queue.length]);
+      }
+      if (upcoming.length === 0) {
+        box.innerHTML = "";
+        return;
+      }
+      box.innerHTML = upcoming
+        .map((t, idx) => {
+          const art = t.thumbnail || FALLBACK_ART_SVG;
+          return `
+            <button type="button" class="ms-dq-row ms-dq-${idx}" data-dqid="${escapeHtml(t.id)}">
+              <img src="${escapeHtml(art)}" alt="" onerror="this.src='${FALLBACK_ART_SVG}'" />
+              <span class="ms-dq-meta">
+                <strong>${escapeHtml(t.title)}</strong>
+                <small>${escapeHtml(t.artist || t.sourceLabel || "Track")}</small>
+              </span>
+            </button>
+          `;
+        })
+        .join("");
+      box.querySelectorAll("[data-dqid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (this._suppressDiskClick) return;
+          const t = this.trackRefs[btn.getAttribute("data-dqid")];
+          if (t) this.playTrack(t);
+        });
+      });
     }
 
     _renderFloatingTrackList(tracks) {
@@ -2980,7 +3067,9 @@
     _syncTransportUI() {
       this.dom.mainPlayGlyph.textContent = this.isPlaying ? "❚❚" : "▶";
       this.dom.mainPlayBtn.classList.toggle("playing", this.isPlaying);
-      this.dom.miniPlayBtn.textContent = this.isPlaying ? "❚❚" : "▶";
+      this.dom.miniPlayBtn.innerHTML = this.isPlaying
+        ? `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
       this.dom.artworkFrame.classList.toggle("playing", this.isPlaying);
       this.dom.playStateBadge.classList.toggle("playing", this.isPlaying);
       this.dom.stateBadgeText.textContent = this.isPlaying ? "Playing" : "Standby";
@@ -2994,7 +3083,10 @@
       this.dom.miniVolume.value = volVal.toFixed(2);
       this.dom.mainVolVal.textContent = Math.round(volVal * 100) + "%";
       this.dom.mainMuteBtn.classList.toggle("muted", this.muted);
-      this.dom.miniMuteBtn.textContent = this.muted || volVal === 0 ? "🔇" : volVal < 0.45 ? "🔉" : "🔊";
+      this.dom.miniMuteBtn.innerHTML =
+        this.muted || volVal === 0
+          ? `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg>`
+          : `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>`;
 
       if (this.navBtn) {
         this.navBtn.classList.toggle("playing", this.isPlaying);
@@ -3011,7 +3103,9 @@
         this.dom.diskStatusBadge.textContent = this.isPlaying ? "NOW PLAYING" : (this.currentTrackId ? "PAUSED" : "STANDBY");
       }
       if (this.dom.diskExpandControlsBtn) {
-        this.dom.diskExpandControlsBtn.textContent = this.diskExpanded ? "▴" : "▾";
+        this.dom.diskExpandControlsBtn.innerHTML = this.diskExpanded
+          ? `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>`
+          : `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>`;
       }
       if (this.dom.floatShuffleBtn) this.dom.floatShuffleBtn.classList.toggle("active", this.shuffle);
       if (this.dom.floatRepeatBtn) this.dom.floatRepeatBtn.classList.toggle("active", this.repeatMode !== "off");
@@ -3169,87 +3263,102 @@
       const ctx = rc.getContext("2d");
       const w = rc.width;
       const h = rc.height;
-      const cx = w * 0.5;
-      const cy = h * 0.5;
-      const diskR = 46; // Matches 92px disk diameter cleanly
+      const cx = w * 0.44;
+      const cy = h * 0.52;
+      const diskR = 148; // Massive 296px luminous Moon rising from lower-left desktop edge!
+      const arcR = diskR + 18; // Outer concentric orbital track ring
       ctx.clearRect(0, 0, w, h);
 
       const audio = this.sampleAudioFrame(tNow);
-      const reactGain = this.isPlaying ? Math.max(0.18, audio.energy) : 0.08;
+      const reactGain = this.isPlaying ? Math.max(0.18, audio.energy) : 0.05;
       const dt = 0.016;
 
-      // 1. Cosmic Golden + Violet + White Radial Glow Aura
-      const haloR = diskR * (1.62 + (this.isPlaying ? audio.bass * 0.42 + audio.beatPulse * 0.25 : 0.06 * Math.sin(tNow * 1.4)));
-      const aura = ctx.createRadialGradient(cx, cy, diskR * 0.85, cx, cy, haloR);
-      aura.addColorStop(0, `rgba(255, 222, 162, ${(0.22 + reactGain * 0.34).toFixed(3)})`);
-      aura.addColorStop(0.45, `rgba(162, 128, 255, ${(0.14 + reactGain * 0.24).toFixed(3)})`);
+      if (this.isPlaying) {
+        this._moonDiskAngle += dt * (0.014 + audio.energy * 0.012);
+      }
+
+      // 1. Clean Silvery-White Lunar Rim Atmospheric Glow
+      const haloR = diskR * (1.28 + (this.isPlaying ? audio.bass * 0.18 + audio.beatPulse * 0.12 : 0.015 * Math.sin(tNow * 1.2)));
+      const aura = ctx.createRadialGradient(cx - 14, cy - 14, diskR * 0.88, cx, cy, haloR);
+      aura.addColorStop(0, `rgba(255, 255, 255, ${(0.34 + reactGain * 0.36).toFixed(3)})`);
+      aura.addColorStop(0.45, `rgba(218, 228, 248, ${(0.14 + reactGain * 0.18).toFixed(3)})`);
       aura.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Subtle Expanding Sound Waves around the circular disk
-      if (this.isPlaying && (audio.beat || (audio.bass > 0.42 && tNow - this._lastDiskBeatAt > 0.48)) && this._diskWaves.length < 4) {
+      // 2. Crisp Photorealistic Rocky Moon Sphere inside the center
+      if (global.SpaceEnvironmentRenderer && global.SpaceEnvironmentRenderer.drawSharedMoonOrb) {
+        const glowLift = 0.96 + (this.isPlaying ? audio.bass * 0.5 + audio.beatPulse * 0.35 : 0);
+        global.SpaceEnvironmentRenderer.drawSharedMoonOrb(ctx, cx, cy, diskR, this._moonDiskAngle, glowLift);
+      }
+
+      // 3. Thin Concentric Orbital Track Arc around the Moon's right rim
+      const startAng = -Math.PI * 0.44;
+      const endAng = Math.PI * 0.42;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, startAng, endAng);
+      ctx.stroke();
+
+      // 4. Radiant White Active Segment & Luminous Orbital Dot aligned at NOW PLAYING
+      const activeDotAng = -Math.PI * 0.22;
+      const segGlowAlpha = 0.62 + (this.isPlaying ? audio.energy * 0.36 + audio.beatPulse * 0.2 : 0.08);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.98, segGlowAlpha).toFixed(3)})`;
+      ctx.lineWidth = 1.85;
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, startAng + 0.14, activeDotAng);
+      ctx.stroke();
+
+      const dxActive = cx + Math.cos(activeDotAng) * arcR;
+      const dyActive = cy + Math.sin(activeDotAng) * arcR;
+      const glowRad = 12 + (this.isPlaying ? audio.beatPulse * 6 : 0);
+      const dotGlow = ctx.createRadialGradient(dxActive, dyActive, 0, dxActive, dyActive, glowRad);
+      dotGlow.addColorStop(0, "rgba(255, 255, 255, 1)");
+      dotGlow.addColorStop(0.45, "rgba(255, 255, 255, 0.55)");
+      dotGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = dotGlow;
+      ctx.beginPath();
+      ctx.arc(dxActive, dyActive, glowRad, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(dxActive, dyActive, 4.2 + (this.isPlaying ? audio.beatPulse * 1.1 : 0), 0, Math.PI * 2);
+      ctx.fill();
+
+      // 5. Three Orbital Anchor Dots along the arc aligned beside each stacked song row
+      const queueAngles = [-0.04, 0.16, 0.36];
+      for (let i = 0; i < queueAngles.length; i++) {
+        const qa = queueAngles[i];
+        const qx = cx + Math.cos(qa) * arcR;
+        const qy = cy + Math.sin(qa) * arcR;
+        ctx.fillStyle = `rgba(235, 240, 255, ${(0.58 - i * 0.13).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(qx, qy, 3.4 - i * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 6. Subtle expanding white atmospheric beat wave ripple on strong beats
+      if (this.isPlaying && (audio.beat || (audio.bass > 0.44 && tNow - this._lastDiskBeatAt > 0.52)) && this._diskWaves.length < 3) {
         this._lastDiskBeatAt = tNow;
-        this._diskWaves.push({ r: diskR * 1.04, alpha: 0.55 + audio.bass * 0.35 });
+        this._diskWaves.push({ r: arcR, alpha: 0.28 + audio.bass * 0.24 });
       }
       for (let i = this._diskWaves.length - 1; i >= 0; i--) {
         const wv = this._diskWaves[i];
-        wv.r += dt * (42 + audio.bass * 36);
-        wv.alpha -= dt * 0.72;
-        if (wv.alpha <= 0.02 || wv.r > w * 0.49) {
+        wv.r += dt * (28 + audio.bass * 24);
+        wv.alpha -= dt * 0.55;
+        if (wv.alpha <= 0.01 || wv.r > w * 0.54) {
           this._diskWaves.splice(i, 1);
           continue;
         }
-        ctx.strokeStyle = `rgba(218, 206, 255, ${wv.alpha.toFixed(3)})`;
-        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${wv.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
-        ctx.arc(cx, cy, wv.r, 0, Math.PI * 2);
+        ctx.arc(cx, cy, wv.r, startAng, endAng);
         ctx.stroke();
-      }
-
-      // 3. Audio-Reactive Outer Circular Spectrum Halo around the Disk
-      const count = 48;
-      const bins = audio.bins || this.specPeaks;
-      ctx.lineCap = "round";
-      for (let i = 0; i < count; i++) {
-        const bIdx = i < count / 2 ? Math.floor((i / (count / 2)) * bins.length) : Math.floor(((count - 1 - i) / (count / 2)) * bins.length);
-        const val = Math.max(0.03, Math.min(1.0, bins[bIdx] || 0.04));
-        const theta = (i / count) * Math.PI * 2 + (this.isPlaying ? tNow * 0.24 : 0);
-        const r1 = diskR + 4;
-        const beam = this.isPlaying ? 3 + val * 22 : 2.5 + 1.8 * Math.sin(tNow * 1.8 + i * 0.4);
-        const cosA = Math.cos(theta);
-        const sinA = Math.sin(theta);
-
-        ctx.strokeStyle =
-          i % 3 === 0
-            ? `rgba(255, 224, 168, ${(0.28 + val * 0.6).toFixed(3)})`
-            : i % 3 === 1
-              ? `rgba(240, 244, 255, ${(0.26 + val * 0.58).toFixed(3)})`
-              : `rgba(176, 146, 255, ${(0.28 + val * 0.62).toFixed(3)})`;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(cx + cosA * r1, cy + sinA * r1);
-        ctx.lineTo(cx + cosA * (r1 + beam), cy + sinA * (r1 + beam));
-        ctx.stroke();
-      }
-
-      // 4. Bass-Reactive Small Orbiting Particles around the Disk
-      for (let i = 0; i < this._diskSparks.length; i++) {
-        const sp = this._diskSparks[i];
-        const mul = this.isPlaying ? 1.0 + audio.energy * 1.4 : 0.3;
-        sp.angle += dt * sp.speed * mul;
-        const rad = diskR + 10 + sp.dist * (18 + (this.isPlaying ? audio.bass * 18 : 2));
-        const px = cx + Math.cos(sp.angle) * rad;
-        const py = cy + Math.sin(sp.angle) * rad;
-        const pAlpha = 0.28 + 0.45 * (0.5 + 0.5 * Math.sin(tNow * 2.4 + sp.phase)) + (this.isPlaying ? audio.beatPulse * 0.3 : 0);
-        ctx.fillStyle = i % 2 === 0
-          ? `rgba(255, 226, 174, ${Math.min(0.95, pAlpha).toFixed(3)})`
-          : `rgba(192, 168, 255, ${Math.min(0.95, pAlpha).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(px, py, sp.size * (this.isPlaying ? 1 + audio.bass * 0.45 : 0.85), 0, Math.PI * 2);
-        ctx.fill();
       }
     }
 

@@ -299,20 +299,21 @@
       const mImg = mCtx.createImageData(mw, mh);
       const mNoises = [
         createPeriodicNoise(10, 6, 101),
-        createPeriodicNoise(20, 12, 202),
-        createPeriodicNoise(44, 24, 303),
-        createPeriodicNoise(92, 48, 404),
+        createPeriodicNoise(22, 12, 202),
+        createPeriodicNoise(48, 24, 303),
+        createPeriodicNoise(96, 48, 404),
+        createPeriodicNoise(160, 80, 409),
       ];
 
-      // Generate seeded craters with rim & basin heightfield
+      // Generate seeded multi-scale sharp rocky craters with rim & deep shadow bevels
       const cRng = mulberry32(88421);
       const craters = [];
-      for (let i = 0; i < 110; i++) {
+      for (let i = 0; i < 240; i++) {
         craters.push({
           u: cRng(),
-          v: 0.08 + cRng() * 0.84,
-          r: 0.012 + Math.pow(cRng(), 2.2) * 0.075,
-          depth: 0.35 + cRng() * 0.65,
+          v: 0.06 + cRng() * 0.88,
+          r: 0.006 + Math.pow(cRng(), 2.6) * 0.072,
+          depth: 0.45 + cRng() * 0.75,
         });
       }
 
@@ -322,43 +323,43 @@
         for (let x = 0; x < mw; x++) {
           const u = x / mw;
           const base = fbmPeriodic(mNoises, u, v);
-          // Maria (dark ancient basalt seas)
+          // Rich rocky maria + high-contrast highland ridges
           const maria = fbmPeriodic([mNoises[0], mNoises[1]], u + 0.18, v * 0.9);
-          let lum = 134 + (base - 0.5) * 92;
-          if (maria < 0.46) {
-            const darkFactor = smoothstep((0.46 - maria) / 0.2);
-            lum -= darkFactor * 46;
+          let lum = 148 + (base - 0.5) * 118;
+          if (maria < 0.48) {
+            const darkFactor = smoothstep((0.48 - maria) / 0.22);
+            lum -= darkFactor * 64;
           }
 
-          // Crater shading
+          // Crisp sunlit lunar crater shading (deep shadowed inner edge + sharp bright outer rim)
           for (let ci = 0; ci < craters.length; ci++) {
             const cr = craters[ci];
-            let du = Math.abs(u - cr.u);
-            if (du > 0.5) du = 1 - du;
-            du *= latScale * 2.0;
+            let du = u - cr.u;
+            if (du > 0.5) du -= 1.0;
+            if (du < -0.5) du += 1.0;
+            const dux = Math.abs(du) * latScale * 2.0;
             const dv = v - cr.v;
-            const distSq = du * du + dv * dv;
+            const distSq = dux * dux + dv * dv;
             const rSq = cr.r * cr.r;
-            if (distSq < rSq * 1.45) {
+            if (distSq < rSq * 1.35) {
               const d = Math.sqrt(distSq) / cr.r;
+              const sunSide = (du * 0.7 + dv * 0.7) / (cr.r || 0.01);
               if (d < 0.78) {
-                // Dark basin interior + directional rim bevel
-                const bowl = (1 - (d / 0.78) * (d / 0.78)) * 28 * cr.depth;
-                const bevel = ((u - cr.u) > 0 ? -1 : 1) * 10 * cr.depth;
+                const bowl = (1 - (d / 0.78) * (d / 0.78)) * 34 * cr.depth;
+                const bevel = clamp(sunSide, -1, 1) * 24 * cr.depth;
                 lum = lum - bowl + bevel;
-              } else if (d < 1.15) {
-                // Bright raised crater rim
-                const rim = Math.sin(((d - 0.78) / 0.37) * Math.PI) * 32 * cr.depth;
+              } else if (d < 1.12) {
+                const rim = Math.sin(((d - 0.78) / 0.34) * Math.PI) * (36 + clamp(-sunSide, -0.5, 1) * 20) * cr.depth;
                 lum += rim;
               }
             }
           }
 
-          const val = clamp(Math.round(lum), 38, 242);
+          const val = clamp(Math.round(lum), 22, 248);
           const idx = (y * mw + x) * 4;
-          mImg.data[idx] = clamp(val + 3, 0, 255);
-          mImg.data[idx + 1] = clamp(val + 4, 0, 255);
-          mImg.data[idx + 2] = clamp(val + 11, 0, 255); // Subtle cool silver-blue mineral cast
+          mImg.data[idx] = clamp(val + 1, 0, 255);
+          mImg.data[idx + 1] = clamp(val + 2, 0, 255);
+          mImg.data[idx + 2] = clamp(val + 7, 0, 255);
           mImg.data[idx + 3] = 255;
         }
       }
@@ -700,6 +701,27 @@
       ctx.restore();
     }
 
+    static drawSharedMoonOrb(targetCtx, cx, cy, r, rotOffset = 0, glowIntensity = 1.0) {
+      if (!SpaceEnvironmentRenderer._sharedMoonHelper) {
+        const tmpCanvas = document.createElement("canvas");
+        tmpCanvas.width = 4;
+        tmpCanvas.height = 4;
+        SpaceEnvironmentRenderer._sharedMoonHelper = new SpaceEnvironmentRenderer(tmpCanvas, { environment: "moon" });
+      }
+      const helper = SpaceEnvironmentRenderer._sharedMoonHelper;
+      helper._drawSphericalPlanet(targetCtx, {
+        cx,
+        cy,
+        r,
+        texCanvas: helper._textures.moon,
+        rotOffset,
+        rimColor: "238, 244, 255",
+        rimStrength: 0.92,
+        glowIntensity,
+        alpha: 1.0,
+      });
+    }
+
     /**
      * Draw Saturn with true 3D occluded rings:
      * 1. Back ring half (behind planet sphere + planet shadow cast across rings)
@@ -965,19 +987,41 @@
         ? 1.0 + vibState.beatPulse * 0.018 * vibState.intensity
         : 1.0;
 
+      // Moon Universe background: subtle far atmospheric Moon glow + signature right-edge sapphire Earth horizon
       if (envId === "moon") {
-        const { cx, cy, r } = this._getPlanetCenterAndRadius("moon", w, h);
-        this._drawSphericalPlanet(ctx, {
-          cx,
-          cy,
-          r: r * vibRadiusBoost,
-          texCanvas: this._textures.moon,
-          rotOffset: this.planetAngle * 0.55 + vibAngleJitter,
-          rimColor: "220, 232, 255",
-          rimStrength: 0.75,
-          glowIntensity,
-          alpha,
-        });
+        // When rendered behind portrait with left-corner Moon music widget, keep center/right clean deep space + sapphire horizon unless user explicitly orbits Moon to center/right
+        const pos = this.config.planetPosition || "edge";
+        if (pos !== "edge") {
+          const { cx, cy, r } = this._getPlanetCenterAndRadius("moon", w, h);
+          this._drawSphericalPlanet(ctx, {
+            cx,
+            cy,
+            r: r * vibRadiusBoost,
+            texCanvas: this._textures.moon,
+            rotOffset: this.planetAngle * 0.55 + vibAngleJitter,
+            rimColor: "230, 238, 255",
+            rimStrength: 0.82,
+            glowIntensity,
+            alpha,
+          });
+        }
+        // Distant deep-sapphire atmospheric horizon curve glowing gently along the far right
+        const hrR = Math.max(w, h) * 0.58;
+        const hrX = w * 1.18 - this.pointer.x * 12;
+        const hrY = h * 0.84 - this.pointer.y * 9;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const hg = ctx.createRadialGradient(hrX - hrR * 0.16, hrY - hrR * 0.16, hrR * 0.78, hrX, hrY, hrR * 1.12);
+        hg.addColorStop(0.0, "rgba(4, 12, 32, 0.94)");
+        hg.addColorStop(0.75, "rgba(22, 84, 194, 0.44)");
+        hg.addColorStop(0.85, `rgba(98, 184, 255, ${clamp((0.68 + energy * 0.25) * glowIntensity, 0, 0.98)})`);
+        hg.addColorStop(0.93, `rgba(48, 128, 245, ${clamp(0.24 * glowIntensity, 0, 0.7)})`);
+        hg.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(hrX, hrY, hrR * 1.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       } else if (envId === "earth") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("earth", w, h);
         this._drawSphericalPlanet(ctx, {
