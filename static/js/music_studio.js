@@ -188,6 +188,10 @@
       this.hostEl.className = "ms-embed-frame-wrap";
       this._resetInnerTarget();
       container.appendChild(this.hostEl);
+      // Preload official YouTube IFrame API quietly so Play clicks initialize synchronously
+      setTimeout(() => {
+        this._loadOfficialApi().catch(() => null);
+      }, 80);
     }
 
     _resetInnerTarget() {
@@ -900,30 +904,18 @@
       }
     }
 
-    _probeCorsInBackground(url) {
-      if (this._corsCache.has(url)) return;
-      this._corsCache.set(url, false);
-      fetch(url, { method: "HEAD", mode: "cors" })
-        .then((res) => {
-          this._corsCache.set(url, Boolean(res && res.ok));
-        })
-        .catch(() => {
-          this._corsCache.set(url, false);
-        });
-    }
-
     async play(track, startSec = 0, opts = {}) {
       this._activeTrack = track;
       const streamUrl = track.embedUrl || track.externalUrl || track.mediaId;
       const sameOrigin = this._isSameOriginUrl(streamUrl);
-      const cachedCors = sameOrigin || this._corsCache.get(streamUrl) === true;
 
       if (this.audioEngine) {
         this.audioEngine.resumeContext();
       }
 
-      // Stop whichever audio element isn't active for this track
-      const nextEl = cachedCors && this.audioEngine ? this.corsAudio : this.plainAudio;
+      // Same-origin/blob/data streams use corsAudio (+ live Web Audio FFT);
+      // third-party public MP3/WAV/OGG streams use plainAudio immediately without preflight CORS errors.
+      const nextEl = sameOrigin && this.audioEngine ? this.corsAudio : this.plainAudio;
       const prevEl = nextEl === this.corsAudio ? this.plainAudio : this.corsAudio;
       prevEl.pause();
       if (nextEl === this.corsAudio && this.audioEngine) {
@@ -931,7 +923,6 @@
         this.audioEngine.corsSupported = this.audioEngine._ensureGraphForAudio(this.corsAudio);
       } else if (this.audioEngine) {
         this.audioEngine.corsSupported = false;
-        this._probeCorsInBackground(streamUrl);
       }
       this.audio = nextEl;
 
@@ -2862,7 +2853,15 @@
         const provider = this.dom.providerSelect.value || "all";
         const url = `/api/music/search?q=${encodeURIComponent(q)}&provider=${encodeURIComponent(provider)}`;
         const res = await fetch(url, { cache: "no-store" });
-        const data = await res.json();
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (_) {
+          data = {};
+        }
+        if (res.status === 404) {
+          throw new Error("Music Search endpoint unavailable on running server — restart main.py or paste a YouTube/Spotify/MP3 link below.");
+        }
         if (!res.ok) throw new Error(data.error || "Search failed");
         this.searchResults = Array.isArray(data.results) ? data.results : [];
         this.searchWarnings = Array.isArray(data.warnings) ? data.warnings : [];
@@ -2905,6 +2904,228 @@
       return text;
     }
 
+    _resolveExternalUrlClientSide(rawUrl) {
+      const text = String(rawUrl || "").trim();
+      const spUri = text.match(/^spotify:(track|album|playlist):([A-Za-z0-9]{10,40})$/i);
+      if (spUri) {
+        const kind = spUri[1].toLowerCase();
+        const itemId = spUri[2];
+        return {
+          id: `sp_${kind}_${itemId}`,
+          provider: "spotify",
+          sourceLabel: `Spotify ${kind.charAt(0).toUpperCase() + kind.slice(1)}`,
+          kind,
+          mediaId: itemId,
+          title: `Spotify ${kind.charAt(0).toUpperCase() + kind.slice(1)}`,
+          artist: "Spotify",
+          album: kind.charAt(0).toUpperCase() + kind.slice(1),
+          thumbnail: "",
+          externalUrl: `https://open.spotify.com/${kind}/${itemId}`,
+          embedUrl: `https://open.spotify.com/embed/${kind}/${itemId}?utm_source=generator&theme=0`,
+          duration: 0,
+          available: true,
+          restrictedReason: "",
+        };
+      }
+
+      let parsed;
+      try {
+        parsed = new URL(text);
+      } catch (_) {
+        throw new Error("Malformed URL. Paste a YouTube, Spotify, or direct MP3/WAV/OGG link.");
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("Only HTTP/HTTPS links are supported.");
+      }
+
+      const host = (parsed.hostname || "").toLowerCase();
+      const pathClean = (parsed.pathname || "").replace(/\/+$/, "");
+
+      if (
+        host === "youtube.com" ||
+        host === "www.youtube.com" ||
+        host === "m.youtube.com" ||
+        host === "music.youtube.com" ||
+        host === "youtu.be" ||
+        host === "www.youtube-nocookie.com"
+      ) {
+        let videoId = "";
+        const listId = (parsed.searchParams.get("list") || "").trim();
+        if (host === "youtu.be") {
+          videoId = pathClean.replace(/^\/+/, "").split("/")[0] || "";
+        } else if (pathClean === "/watch") {
+          videoId = (parsed.searchParams.get("v") || "").trim();
+        } else if (
+          pathClean.startsWith("/embed/") ||
+          pathClean.startsWith("/shorts/") ||
+          pathClean.startsWith("/live/")
+        ) {
+          const parts = pathClean.split("/").filter(Boolean);
+          if (parts.length >= 2) videoId = parts[1].trim();
+        }
+
+        const validList = /^[A-Za-z0-9_-]{6,80}$/.test(listId) ? listId : "";
+        if (pathClean === "/playlist" && validList) {
+          return {
+            id: `yt_playlist_${validList}`,
+            provider: "youtube",
+            sourceLabel: "YouTube Playlist",
+            kind: "playlist",
+            mediaId: validList,
+            playlistId: validList,
+            title: "YouTube Playlist",
+            artist: "YouTube Playlist",
+            album: "YouTube Stream",
+            thumbnail: "",
+            externalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+            embedUrl: `https://www.youtube.com/embed/videoseries?list=${validList}&enablejsapi=1`,
+            duration: 0,
+            available: true,
+            restrictedReason: "",
+          };
+        }
+
+        if (videoId && /^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+          return {
+            id: `yt_video_${videoId}`,
+            provider: "youtube",
+            sourceLabel: "YouTube IFrame",
+            kind: "video",
+            mediaId: videoId,
+            playlistId: validList,
+            title: "YouTube Track",
+            artist: "YouTube",
+            album: "YouTube Stream",
+            thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            externalUrl: `https://www.youtube.com/watch?v=${videoId}` + (validList ? `&list=${validList}` : ""),
+            embedUrl: `https://www.youtube.com/embed/${videoId}?enablejsapi=1` + (validList ? `&list=${validList}` : ""),
+            duration: 0,
+            available: true,
+            restrictedReason: "",
+          };
+        }
+
+        if (validList) {
+          return {
+            id: `yt_playlist_${validList}`,
+            provider: "youtube",
+            sourceLabel: "YouTube Playlist",
+            kind: "playlist",
+            mediaId: validList,
+            playlistId: validList,
+            title: "YouTube Playlist",
+            artist: "YouTube Playlist",
+            album: "YouTube Stream",
+            thumbnail: "",
+            externalUrl: `https://www.youtube.com/playlist?list=${validList}`,
+            embedUrl: `https://www.youtube.com/embed/videoseries?list=${validList}&enablejsapi=1`,
+            duration: 0,
+            available: true,
+            restrictedReason: "",
+          };
+        }
+
+        throw new Error("Invalid YouTube URL. Include a valid video ID (v=...) or playlist ID (list=...).");
+      }
+
+      if (host === "open.spotify.com") {
+        let parts = pathClean.split("/").filter(Boolean);
+        if (parts[0] && parts[0].startsWith("intl-") && parts.length >= 3) {
+          parts = parts.slice(1);
+        }
+        if (parts.length >= 2 && ["track", "album", "playlist"].includes(parts[0]) && /^[A-Za-z0-9]{10,40}$/.test(parts[1])) {
+          const kind = parts[0];
+          const itemId = parts[1];
+          return {
+            id: `sp_${kind}_${itemId}`,
+            provider: "spotify",
+            sourceLabel: `Spotify ${kind.charAt(0).toUpperCase() + kind.slice(1)}`,
+            kind,
+            mediaId: itemId,
+            title: `Spotify ${kind.charAt(0).toUpperCase() + kind.slice(1)}`,
+            artist: "Spotify",
+            album: kind.charAt(0).toUpperCase() + kind.slice(1),
+            thumbnail: "",
+            externalUrl: `https://open.spotify.com/${kind}/${itemId}`,
+            embedUrl: `https://open.spotify.com/embed/${kind}/${itemId}?utm_source=generator&theme=0`,
+            duration: 0,
+            available: true,
+            restrictedReason: "",
+          };
+        }
+        throw new Error("Invalid Spotify link. Supported: track, album, or playlist URLs.");
+      }
+
+      const extMatch = pathClean.match(/\.(mp3|wav|ogg)$/i);
+      if (extMatch) {
+        const fmt = extMatch[1].toUpperCase();
+        const rawName = decodeURIComponent((pathClean.split("/").pop() || "Audio Stream")).replace(/\.(mp3|wav|ogg)$/i, "");
+        const cleanTitle = rawName.replace(/_/g, " ").replace(/-/g, " ").trim() || parsed.hostname || "Audio Stream";
+        return {
+          id: `dir_${btoa(unescape(encodeURIComponent(text))).replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`,
+          provider: "direct",
+          sourceLabel: `Direct ${fmt}`,
+          kind: "stream",
+          mediaId: text,
+          title: cleanTitle,
+          artist: parsed.hostname || "Direct Stream",
+          album: parsed.hostname || "Direct Audio Stream",
+          thumbnail: "",
+          externalUrl: text,
+          embedUrl: text,
+          duration: 0,
+          available: true,
+          restrictedReason: "",
+        };
+      }
+
+      throw new Error("Unsupported link format. Paste a YouTube, Spotify, or direct MP3/WAV/OGG URL.");
+    }
+
+    _enrichTrackInBackground(normalizedUrl, trackId) {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      fetch("/api/music/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: normalizedUrl }),
+        signal: ctrl ? ctrl.signal : undefined,
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (timer) clearTimeout(timer);
+          if (!data || !data.track || !this.trackRefs[trackId]) return;
+          const srv = data.track;
+          const cur = this.trackRefs[trackId];
+          // Merge richer oEmbed/API metadata without overriding live YouTube playlist video data
+          if (srv.title && (cur.title === "YouTube Track" || cur.title === "YouTube Playlist" || cur.title.startsWith("Spotify "))) {
+            cur.title = srv.title;
+          }
+          if (srv.artist && (cur.artist === "YouTube" || cur.artist === "YouTube Playlist" || cur.artist === "Spotify")) {
+            cur.artist = srv.artist;
+          }
+          if (srv.thumbnail && !cur.thumbnail) cur.thumbnail = srv.thumbnail;
+          if (srv.duration > 0 && !cur.duration) cur.duration = srv.duration;
+          if (srv.available === false && srv.restrictedReason && this.playbackState !== "playing") {
+            cur.available = false;
+            cur.restrictedReason = srv.restrictedReason;
+            if (this.currentTrackId === trackId) {
+              this.playbackState = "error";
+              this.isPlaying = false;
+              this.playbackNotice = srv.restrictedReason;
+              this._setUrlFeedback(srv.restrictedReason, "error");
+              this._syncTransportUI();
+            }
+          }
+          this._saveState();
+          if (this.currentTrackId === trackId) this._renderTrackInfo();
+          this._renderTrackList();
+        })
+        .catch(() => {
+          if (timer) clearTimeout(timer);
+        });
+    }
+
     async resolveCustomUrl(autoPlay = true, addToActivePlaylist = true) {
       const normalized = this._normalizeExternalUrl(this.dom.urlInput.value);
       if (!normalized) {
@@ -2923,6 +3144,49 @@
         return;
       }
 
+      // 1. Parse YouTube, Spotify & Direct MP3/WAV/OGG synchronously so playback runs
+      // immediately inside the browser user-gesture token without waiting on network fetch.
+      let clientTrack = null;
+      let clientErr = null;
+      try {
+        clientTrack = this._resolveExternalUrlClientSide(normalized);
+      } catch (err) {
+        clientErr = err;
+      }
+
+      if (clientTrack) {
+        this.trackRefs[clientTrack.id] = clientTrack;
+        if (addToActivePlaylist) {
+          this.addTrackToPlaylist(clientTrack, this.activePlaylistId, true);
+        } else {
+          this._saveState();
+        }
+        this.dom.urlInput.value = "";
+        this._setUrlFeedback(`Loaded "${clientTrack.title}" (${clientTrack.sourceLabel})`, "info");
+        if (autoPlay) {
+          this.playTrack(clientTrack);
+        } else {
+          this._renderTrackList();
+          this.onStatus(`Added "${clientTrack.title}" (${clientTrack.sourceLabel})`);
+        }
+        // Quietly enrich oEmbed/API title/art in background without blocking playback
+        this._enrichTrackInBackground(normalized, clientTrack.id);
+        return;
+      }
+
+      if (clientErr && !/Unsupported link format/i.test(clientErr.message || "")) {
+        const msg = clientErr.message || "Invalid link format.";
+        this.isPlaying = false;
+        this.playbackState = "error";
+        this.playbackNotice = msg;
+        this._setUrlFeedback(msg, "error");
+        this._renderTrackInfo();
+        this._syncTransportUI();
+        this.onStatus(msg);
+        return;
+      }
+
+      // 2. Extensionless stream probe via server (/api/music/resolve)
       this.dom.urlPlayBtn.disabled = true;
       this.dom.urlAddPlBtn.disabled = true;
       if (autoPlay) {
@@ -2930,10 +3194,10 @@
         this.isPlaying = false;
         this._syncTransportUI();
       }
-      this._setUrlFeedback("Resolving external link...", "info");
+      this._setUrlFeedback("Probing external audio stream...", "info");
 
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const reqTimer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+      const reqTimer = ctrl ? setTimeout(() => ctrl.abort("Request timed out"), 6000) : null;
       try {
         const res = await fetch("/api/music/resolve", {
           method: "POST",
@@ -2949,7 +3213,11 @@
           data = {};
         }
         if (!res.ok || !data.track) {
-          throw new Error(data.error || "Could not recognize external music link.");
+          throw new Error(
+            res.status === 404
+              ? "Unsupported link format. Paste a YouTube, Spotify, or direct MP3/WAV/OGG URL."
+              : (data.error || "Could not recognize external music link.")
+          );
         }
         const track = data.track;
         this.trackRefs[track.id] = track;
@@ -2972,6 +3240,7 @@
           this.onStatus(`Added "${track.title}" (${track.sourceLabel})`);
         }
       } catch (err) {
+        if (reqTimer) clearTimeout(reqTimer);
         const msg = err.message || "Unsupported or unreachable music URL.";
         this.isPlaying = false;
         this.playbackState = "error";
