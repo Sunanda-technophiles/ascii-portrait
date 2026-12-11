@@ -1567,7 +1567,7 @@
         }
       }
 
-      function saveAndApplyCosmicBg() {
+      function saveAndApplyCosmicBg(syncToStudio = true) {
         try {
           localStorage.setItem(COSMIC_BG_KEY, JSON.stringify(cosmicBgState));
         } catch (_) {}
@@ -1575,6 +1575,9 @@
           cosmicBgRenderer.setConfig(cosmicBgState);
         }
         syncCosmicBgUI();
+        if (syncToStudio && window.musicStudio && typeof window.musicStudio.syncExternalSpaceConfig === "function") {
+          window.musicStudio.syncExternalSpaceConfig(cosmicBgState);
+        }
       }
 
       function applyOverlay() {
@@ -1938,9 +1941,42 @@
       applyOverlay();
       generatePortrait(false);
 
+      function applyStudioSpaceToMain(spaceCfg, vizCfg, forceEnable = false) {
+        if (!spaceCfg || typeof spaceCfg !== "object") return;
+        if (forceEnable) cosmicBgState.enabled = true;
+        if (typeof spaceCfg.environment === "string" && spaceCfg.environment) {
+          cosmicBgState.environment = spaceCfg.environment;
+        }
+        if (typeof spaceCfg.planetPosition === "string" && spaceCfg.planetPosition) {
+          cosmicBgState.planetPosition = spaceCfg.planetPosition;
+        }
+        if (Number.isFinite(spaceCfg.planetSize)) cosmicBgState.planetSize = spaceCfg.planetSize;
+        if (Number.isFinite(spaceCfg.bgBrightness)) cosmicBgState.bgBrightness = spaceCfg.bgBrightness;
+        if (Number.isFinite(spaceCfg.particleDensity)) cosmicBgState.particleDensity = spaceCfg.particleDensity;
+        if (Number.isFinite(spaceCfg.nebulaIntensity)) cosmicBgState.nebulaIntensity = spaceCfg.nebulaIntensity;
+        if (Number.isFinite(spaceCfg.rotationSpeed)) {
+          cosmicBgState.rotationSpeed = spaceCfg.rotationSpeed;
+          cosmicBgState.planetMovement = spaceCfg.rotationSpeed;
+        }
+        if (Number.isFinite(spaceCfg.starDensity)) cosmicBgState.starDensity = spaceCfg.starDensity;
+        if (Number.isFinite(spaceCfg.glowIntensity)) cosmicBgState.glowIntensity = spaceCfg.glowIntensity;
+        saveAndApplyCosmicBg(false);
+        if (cosmicBgRenderer && vizCfg && typeof cosmicBgRenderer.setVizConfig === "function") {
+          cosmicBgRenderer.setVizConfig(vizCfg);
+        }
+      }
+
       if (window.MusicStudio) {
         window.musicStudio = new window.MusicStudio({
           onStatus: showToast,
+          onSpaceConfigChange: (spaceCfg, vizCfg, fromUserAction) => {
+            applyStudioSpaceToMain(spaceCfg, vizCfg, Boolean(fromUserAction));
+          },
+          onVizStyleChange: (styleId) => {
+            if (cosmicBgRenderer && typeof cosmicBgRenderer.setVizStyle === "function" && styleId) {
+              cosmicBgRenderer.setVizStyle(styleId);
+            }
+          },
           getSfxState: () => ({
             enabled: Boolean(draftIntroConfig.sound_enabled),
             volume: draftIntroConfig.sfx_volume !== undefined ? Number(draftIntroConfig.sfx_volume) : 0.75,
@@ -1958,6 +1994,12 @@
           },
           isIntroActive: () => Boolean(animator && animator.getIntroPlaybackState && animator.getIntroPlaybackState().playing),
         });
+        if (window.musicStudio.spaceConfig) {
+          applyStudioSpaceToMain(window.musicStudio.spaceConfig, window.musicStudio.vizConfig, false);
+        }
+        if (cosmicBgRenderer && typeof cosmicBgRenderer.setVizStyle === "function" && window.musicStudio.vizStyle) {
+          cosmicBgRenderer.setVizStyle(window.musicStudio.vizStyle);
+        }
       }
     })();
   </script>

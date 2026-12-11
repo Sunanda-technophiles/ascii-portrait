@@ -108,6 +108,130 @@
     return sum / norm;
   }
 
+  // Shared NASA LRO real Moon equirectangular texture & precomputed 3D spherical projection LUTs
+  const _REAL_MOON_MAP = {
+    started: false,
+    ready: false,
+    width: 0,
+    height: 0,
+    rgb: null,   // Uint8ClampedArray (w * h * 3)
+    luma: null,  // Float32Array (w * h)
+  };
+  const _MOON_LUTS = {};
+
+  function _ensureRealMoonMapLoaded() {
+    if (_REAL_MOON_MAP.started || typeof Image === "undefined") return;
+    _REAL_MOON_MAP.started = true;
+    try {
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const w = img.naturalWidth || img.width || 1024;
+          const h = img.naturalHeight || img.height || 512;
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const cx = c.getContext("2d");
+          cx.drawImage(img, 0, 0, w, h);
+          const raw = cx.getImageData(0, 0, w, h).data;
+          const rgb = new Uint8ClampedArray(w * h * 3);
+          const luma = new Float32Array(w * h);
+          for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+            const r = raw[p];
+            const g = raw[p + 1];
+            const b = raw[p + 2];
+            rgb[i * 3] = r;
+            rgb[i * 3 + 1] = g;
+            rgb[i * 3 + 2] = b;
+            luma[i] = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+          }
+          _REAL_MOON_MAP.width = w;
+          _REAL_MOON_MAP.height = h;
+          _REAL_MOON_MAP.rgb = rgb;
+          _REAL_MOON_MAP.luma = luma;
+          _REAL_MOON_MAP.ready = true;
+        } catch (_) {}
+      };
+      img.src = "/static/samples/moon_lro_map.jpg";
+    } catch (_) {}
+  }
+
+  function _getMoonSphereLut(diskSize) {
+    const key = diskSize;
+    if (_MOON_LUTS[key]) return _MOON_LUTS[key];
+    const half = diskSize * 0.5;
+    const R = half - 2.0;
+    // Slight axial tilt matching NASA lunar video (~9 deg) & sun from upper-right-front
+    const tiltCos = Math.cos(0.16);
+    const tiltSin = Math.sin(0.16);
+    const sx = 0.8;
+    const sy = -0.32;
+    const sz = 0.44;
+    const sNorm = Math.hypot(sx, sy, sz) || 1;
+    const Lx = sx / sNorm;
+    const Ly = sy / sNorm;
+    const Lz = sz / sNorm;
+
+    const total = diskSize * diskSize;
+    const pixIdx = [];
+    const lonFrac = [];
+    const latFrac = [];
+    const ndotlArr = [];
+    const nxArr = [];
+    const nyArr = [];
+    const nzArr = [];
+    const edgeArr = [];
+
+    for (let y = 0; y < diskSize; y++) {
+      const dy = y - half + 0.5;
+      const ny = dy / R;
+      for (let x = 0; x < diskSize; x++) {
+        const dx = x - half + 0.5;
+        const nx = dx / R;
+        const rSq = nx * nx + ny * ny;
+        const dist = Math.sqrt(rSq);
+        if (dist > 1.0 + 1.4 / R) continue;
+        const edgeA = clamp((1.0 - dist) * R * 1.2 + 0.65, 0, 1);
+        if (edgeA <= 0.005) continue;
+
+        const rClampedSq = Math.min(0.9992, rSq);
+        const nz = Math.sqrt(1.0 - rClampedSq);
+        // Axial tilt around X axis for realistic 3D libration angle
+        const ty = ny * tiltCos - nz * tiltSin;
+        const tz = ny * tiltSin + nz * tiltCos;
+        const tx = nx;
+
+        const lat = Math.asin(clamp(ty, -0.9999, 0.9999));
+        const lon = Math.atan2(tx, tz);
+        const ndotl = tx * Lx + ty * Ly + tz * Lz;
+
+        pixIdx.push(y * diskSize + x);
+        lonFrac.push(((lon / (Math.PI * 2)) % 1 + 1) % 1);
+        latFrac.push(clamp(lat / Math.PI + 0.5, 0.001, 0.998));
+        ndotlArr.push(ndotl);
+        nxArr.push(tx);
+        nyArr.push(ty);
+        nzArr.push(tz);
+        edgeArr.push(edgeA);
+      }
+    }
+
+    const lut = {
+      diskSize,
+      count: pixIdx.length,
+      pixIdx: new Int32Array(pixIdx),
+      lonFrac: new Float32Array(lonFrac),
+      latFrac: new Float32Array(latFrac),
+      ndotl: new Float32Array(ndotlArr),
+      nx: new Float32Array(nxArr),
+      ny: new Float32Array(nyArr),
+      nz: new Float32Array(nzArr),
+      edgeA: new Float32Array(edgeArr),
+    };
+    _MOON_LUTS[key] = lut;
+    return lut;
+  }
+
   class SpaceEnvironmentRenderer {
     constructor(canvas, initialConfig = {}) {
       this.canvas = canvas;
@@ -141,6 +265,12 @@
       this.vizConfig = global.AudioVisualizerEngine
         ? global.AudioVisualizerEngine.DEFAULT_VIZ_CONFIG
         : {};
+      this.vizStyle = "bars";
+      this.prevVizStyle = "bars";
+      this.vizStyleTransition = 1.0;
+      this._stageState = global.AudioVisualizerEngine
+        ? global.AudioVisualizerEngine.createStageState()
+        : { galaxyAngle: 0, particles: [] };
       this.explosionSparks = [];
       this.soundWaves = [];
       this.spectrumPhase = 0;
@@ -155,7 +285,9 @@
       this._textures = {};
       this._offscreenSphere = null;
       this._offscreenCtx = null;
+      this._moonDiskBuffers = {};
 
+      _ensureRealMoonMapLoaded();
       this._initPools();
       this._buildPlanetTextures();
     }
@@ -191,6 +323,14 @@
       if (vizConfig && typeof vizConfig === "object") {
         this.vizConfig = vizConfig;
       }
+    }
+
+    setVizStyle(styleId) {
+      const valid = ["bars", "waves", "circular", "particles", "neon", "galaxy"];
+      if (!valid.includes(styleId) || styleId === this.vizStyle) return;
+      this.prevVizStyle = this.vizStyle;
+      this.vizStyle = styleId;
+      this.vizStyleTransition = 0.0;
     }
 
     _getViz(id) {
@@ -524,10 +664,16 @@
       }
 
       if (pos === "edge") {
-        // Dramatic giant horizon planet emerging from right-lower edge (inspired by reference reel!)
-        r = baseMin * (envId === "saturn" ? 0.36 : 0.56) * sizeScale;
-        cx = w * 0.84;
-        cy = h * 0.68;
+        // Dramatic giant planet framing right beside the centered portrait without clipping into center
+        if (envId === "moon") {
+          r = baseMin * 0.42 * sizeScale;
+          cx = w * 0.78;
+          cy = h * 0.52;
+        } else {
+          r = baseMin * (envId === "saturn" ? 0.36 : 0.56) * sizeScale;
+          cx = w * 0.84;
+          cy = h * 0.68;
+        }
       } else if (pos === "right") {
         cx = w * 0.74;
         cy = h * 0.5;
@@ -701,6 +847,140 @@
       ctx.restore();
     }
 
+    _drawRealisticMoon(ctx, opts) {
+      const {
+        cx,
+        cy,
+        r,
+        rotOffset = 0,
+        rimColor = "226, 232, 248",
+        rimStrength = 0.65,
+        glowIntensity = 1.0,
+        alpha = 1.0,
+      } = opts;
+
+      if (r < 4 || alpha <= 0.01) return;
+      _ensureRealMoonMapLoaded();
+
+      if (!_REAL_MOON_MAP.ready || !_REAL_MOON_MAP.rgb) {
+        this._drawSphericalPlanet(ctx, {
+          cx,
+          cy,
+          r,
+          texCanvas: this._textures.moon,
+          rotOffset,
+          rimColor,
+          rimStrength,
+          glowIntensity,
+          alpha,
+        });
+        return;
+      }
+
+      // Select cached power-friendly sphere buffer size matching visual scale cleanly
+      const diskSize = r <= 125 ? 240 : 380;
+      let buf = this._moonDiskBuffers[diskSize];
+      if (!buf) {
+        const c = document.createElement("canvas");
+        c.width = diskSize;
+        c.height = diskSize;
+        const bCtx = c.getContext("2d");
+        const img = bCtx.createImageData(diskSize, diskSize);
+        buf = { canvas: c, ctx: bCtx, img, lastShift: -99999, lastGlow: -1 };
+        this._moonDiskBuffers[diskSize] = buf;
+      }
+
+      const tw = _REAL_MOON_MAP.width;
+      const th = _REAL_MOON_MAP.height;
+      const rgb = _REAL_MOON_MAP.rgb;
+      const luma = _REAL_MOON_MAP.luma;
+      // Default rotation starts centered nicely on iconic near-side face (Mare Serenitatis, Mare Crisium & Tycho rays matching obRyQCqvGpg)
+      const shiftFloat = (((0.56 + rotOffset) % 1) + 1) % 1;
+      const shiftTex = Math.round(shiftFloat * tw);
+      const qGlow = Math.round(clamp(glowIntensity, 0, 2) * 10);
+
+      if (buf.lastShift !== shiftTex || buf.lastGlow !== qGlow) {
+        buf.lastShift = shiftTex;
+        buf.lastGlow = qGlow;
+        const lut = _getMoonSphereLut(diskSize);
+        const out = buf.img.data;
+        const n = lut.count;
+        const pixIdx = lut.pixIdx;
+        const lonFrac = lut.lonFrac;
+        const latFrac = lut.latFrac;
+        const ndotlArr = lut.ndotl;
+        const nzArr = lut.nz;
+        const nxArr = lut.nx;
+        const nyArr = lut.ny;
+        const edgeArr = lut.edgeA;
+
+        for (let i = 0; i < n; i++) {
+          let tx = (Math.floor(lonFrac[i] * tw) + shiftTex) % tw;
+          if (tx < 0) tx += tw;
+          const ty = Math.min(th - 1, Math.floor(latFrac[i] * th));
+          const texIdx = ty * tw + tx;
+
+          const txR = (tx + 1) % tw;
+          const tyD = Math.min(th - 1, ty + 1);
+          const slopeX = (luma[ty * tw + txR] - luma[texIdx]) * 1.85;
+          const slopeY = (luma[tyD * tw + tx] - luma[texIdx]) * 1.85;
+
+          const bumpDot = ndotlArr[i] + slopeX * 0.78 - slopeY * 0.42;
+          // Crisp spherical terminator falloff + deep earthshine matching 4K Moon video (obRyQCqvGpg)
+          const lit = bumpDot > 0
+            ? Math.pow(clamp(bumpDot / (0.18 + bumpDot * 0.65), 0, 1.04), 0.88)
+            : 0;
+          const earthshine = 0.042 + 0.022 * clamp(nzArr[i], 0, 1);
+          const bright = clamp(earthshine + lit * (1.08 + 0.08 * qGlow / 10), 0.03, 1.24);
+
+          // Strong mare-vs-highland albedo separation (deep dark basalt seas & bright silver-white rays)
+          const p3 = texIdx * 3;
+          let sr = rgb[p3] / 255.0;
+          let sg = rgb[p3 + 1] / 255.0;
+          let sb = rgb[p3 + 2] / 255.0;
+          const avg = (sr + sg + sb) / 3.0;
+          const contrastAlb = clamp(Math.pow(clamp((avg - 0.12) / 0.84, 0.015, 1.0), 1.68), 0.025, 1.0);
+          const gain = avg > 0.001 ? contrastAlb / avg : 1.0;
+          sr = clamp(sr * gain, 0, 1.15);
+          sg = clamp(sg * gain, 0, 1.15);
+          sb = clamp(sb * gain, 0, 1.15);
+
+          // Cool silvery-violet titanium mineral sheen on dark maria & craters (matches reference 4K Moon)
+          const mineral = (1.0 - lit) * 0.28 + clamp(0.45 - avg, 0, 0.4) * 0.42;
+          const rimLit = Math.pow(clamp(1.0 - nzArr[i], 0, 1), 3.6) * clamp(nxArr[i] * 0.78 - nyArr[i] * 0.35 + 0.25, 0, 1);
+          const outIdx = pixIdx[i] * 4;
+          out[outIdx] = clamp(Math.round((sr * bright * (1.0 - mineral * 0.12) + rimLit * 0.14) * 255), 0, 255);
+          out[outIdx + 1] = clamp(Math.round((sg * bright * (1.0 - mineral * 0.08) + rimLit * 0.15) * 255), 0, 255);
+          out[outIdx + 2] = clamp(Math.round((sb * bright * (1.0 + mineral * 0.28) + rimLit * 0.22) * 255), 0, 255);
+          out[outIdx + 3] = Math.round(edgeArr[i] * 255);
+        }
+        buf.ctx.putImageData(buf.img, 0, 0);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Subtle razor-thin silver limb aura (only visible around sunlit upper-right edge, zero fog!)
+      if (glowIntensity > 0.05) {
+        const limbAura = ctx.createRadialGradient(
+          cx + r * 0.14,
+          cy - r * 0.08,
+          r * 0.92,
+          cx + r * 0.14,
+          cy - r * 0.08,
+          r * 1.12
+        );
+        limbAura.addColorStop(0, `rgba(${rimColor}, ${clamp(0.16 * rimStrength * glowIntensity, 0, 0.38)})`);
+        limbAura.addColorStop(0.55, `rgba(${rimColor}, ${clamp(0.05 * glowIntensity, 0, 0.15)})`);
+        limbAura.addColorStop(1, `rgba(${rimColor}, 0)`);
+        ctx.fillStyle = limbAura;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(buf.canvas, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    }
+
     static drawSharedMoonOrb(targetCtx, cx, cy, r, rotOffset = 0, glowIntensity = 1.0) {
       if (!SpaceEnvironmentRenderer._sharedMoonHelper) {
         const tmpCanvas = document.createElement("canvas");
@@ -709,14 +989,13 @@
         SpaceEnvironmentRenderer._sharedMoonHelper = new SpaceEnvironmentRenderer(tmpCanvas, { environment: "moon" });
       }
       const helper = SpaceEnvironmentRenderer._sharedMoonHelper;
-      helper._drawSphericalPlanet(targetCtx, {
+      helper._drawRealisticMoon(targetCtx, {
         cx,
         cy,
         r,
-        texCanvas: helper._textures.moon,
         rotOffset,
-        rimColor: "238, 244, 255",
-        rimStrength: 0.92,
+        rimColor: "226, 234, 252",
+        rimStrength: 0.78,
         glowIntensity,
         alpha: 1.0,
       });
@@ -802,8 +1081,8 @@
 
       const palettes = {
         moon: [
-          { x: 0.22, y: 0.28, r: 0.45, c: "90, 120, 195", a: 0.14 },
-          { x: 0.78, y: 0.72, r: 0.52, c: "145, 165, 225", a: 0.12 },
+          { x: 0.22, y: 0.28, r: 0.42, c: "46, 54, 86", a: 0.05 },
+          { x: 0.78, y: 0.72, r: 0.46, c: "62, 72, 108", a: 0.04 },
         ],
         earth: [
           { x: 0.25, y: 0.35, r: 0.5, c: "38, 128, 225", a: 0.18 },
@@ -987,41 +1266,19 @@
         ? 1.0 + vibState.beatPulse * 0.018 * vibState.intensity
         : 1.0;
 
-      // Moon Universe background: subtle far atmospheric Moon glow + signature right-edge sapphire Earth horizon
+      // Moon Universe background: Photorealistic 3D rotating NASA LRO Moon in crisp deep-black starry space (matching 4K Moon video)
       if (envId === "moon") {
-        // When rendered behind portrait with left-corner Moon music widget, keep center/right clean deep space + sapphire horizon unless user explicitly orbits Moon to center/right
-        const pos = this.config.planetPosition || "edge";
-        if (pos !== "edge") {
-          const { cx, cy, r } = this._getPlanetCenterAndRadius("moon", w, h);
-          this._drawSphericalPlanet(ctx, {
-            cx,
-            cy,
-            r: r * vibRadiusBoost,
-            texCanvas: this._textures.moon,
-            rotOffset: this.planetAngle * 0.55 + vibAngleJitter,
-            rimColor: "230, 238, 255",
-            rimStrength: 0.82,
-            glowIntensity,
-            alpha,
-          });
-        }
-        // Distant deep-sapphire atmospheric horizon curve glowing gently along the far right
-        const hrR = Math.max(w, h) * 0.58;
-        const hrX = w * 1.18 - this.pointer.x * 12;
-        const hrY = h * 0.84 - this.pointer.y * 9;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        const hg = ctx.createRadialGradient(hrX - hrR * 0.16, hrY - hrR * 0.16, hrR * 0.78, hrX, hrY, hrR * 1.12);
-        hg.addColorStop(0.0, "rgba(4, 12, 32, 0.94)");
-        hg.addColorStop(0.75, "rgba(22, 84, 194, 0.44)");
-        hg.addColorStop(0.85, `rgba(98, 184, 255, ${clamp((0.68 + energy * 0.25) * glowIntensity, 0, 0.98)})`);
-        hg.addColorStop(0.93, `rgba(48, 128, 245, ${clamp(0.24 * glowIntensity, 0, 0.7)})`);
-        hg.addColorStop(1.0, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = hg;
-        ctx.beginPath();
-        ctx.arc(hrX, hrY, hrR * 1.12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const { cx, cy, r } = this._getPlanetCenterAndRadius("moon", w, h);
+        this._drawRealisticMoon(ctx, {
+          cx,
+          cy,
+          r: r * vibRadiusBoost,
+          rotOffset: this.planetAngle * 0.45 + vibAngleJitter,
+          rimColor: "226, 234, 252",
+          rimStrength: 0.72,
+          glowIntensity,
+          alpha,
+        });
       } else if (envId === "earth") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("earth", w, h);
         this._drawSphericalPlanet(ctx, {
@@ -1056,16 +1313,15 @@
         this._drawDeepSpaceAccents(ctx, w, h, alpha, dt, tNow, glowIntensity);
       } else if (envId === "purple_nebula") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("purple_nebula", w, h);
-        this._drawSphericalPlanet(ctx, {
+        this._drawRealisticMoon(ctx, {
           cx,
           cy,
           r: r * 0.62 * vibRadiusBoost,
-          texCanvas: this._textures.moon,
           rotOffset: this.planetAngle * 0.45 + vibAngleJitter,
           rimColor: "188, 118, 255",
           rimStrength: 0.92,
           glowIntensity,
-          alpha: alpha * 0.9,
+          alpha: alpha * 0.92,
         });
         this._drawDeepSpaceAccents(ctx, w, h, alpha * 0.75, dt, tNow, glowIntensity);
       } else if (envId === "golden_cosmic") {
@@ -1092,6 +1348,8 @@
       if (!cfg.enabled) return;
       this.auroraPhase += dt * cfg.speed * (0.45 + audio.energy * 1.15);
 
+      const vocalLift = audio.vocals ?? audio.mid;
+      const waveform = audio.waveform;
       const ribbons = [
         { yFrac: 0.24, c1: "64, 224, 198", c2: "138, 102, 255", amp: 44 },
         { yFrac: 0.36, c1: "110, 148, 255", c2: "212, 118, 245", amp: 56 },
@@ -1101,11 +1359,11 @@
       ctx.globalCompositeOperation = "screen";
       for (let i = 0; i < ribbons.length; i++) {
         const rb = ribbons[i];
-        const amp = rb.amp * (0.55 + (audio.mid * 0.95 + audio.treble * 0.7) * cfg.intensity);
+        const amp = rb.amp * (0.52 + (vocalLift * 1.05 + audio.treble * 0.72) * cfg.intensity);
         const alpha = clamp(
-          (0.08 + (audio.energy * 0.26 + audio.treble * 0.14) * cfg.intensity) * cfg.glow * baseGlow,
+          (0.08 + (audio.energy * 0.24 + vocalLift * 0.14 + audio.treble * 0.12) * cfg.intensity) * cfg.glow * baseGlow,
           0.02,
-          0.52
+          0.54
         );
         const baseY = h * rb.yFrac + this.pointer.y * -14;
         const grad = ctx.createLinearGradient(0, baseY - amp * 1.4, w, baseY + amp * 1.4);
@@ -1116,12 +1374,15 @@
 
         ctx.beginPath();
         ctx.moveTo(0, baseY + amp * 2);
-        const segs = 28;
+        const segs = 36;
         for (let s = 0; s <= segs; s++) {
           const x = (s / segs) * w;
+          const wfIdx = waveform && waveform.length ? Math.floor((s / segs) * (waveform.length - 1)) : 0;
+          const wfHarmonic = waveform && waveform.length && audio.playing ? waveform[wfIdx] * 18 * cfg.intensity : 0;
           const wave =
-            Math.sin(s * 0.34 + this.auroraPhase * (1 + i * 0.25)) * amp +
-            Math.cos(s * 0.18 - this.auroraPhase * 0.7) * amp * 0.55;
+            Math.sin(s * 0.3 + this.auroraPhase * (1 + i * 0.25)) * amp +
+            Math.cos(s * 0.16 - this.auroraPhase * 0.7) * amp * 0.52 +
+            wfHarmonic;
           ctx.lineTo(x, baseY + wave);
         }
         ctx.lineTo(w, baseY + amp * 2.4);
@@ -1261,18 +1522,24 @@
       this.spectrumPhase += dt * cfg.speed * 0.22;
       const count = 64;
       const bins = audio.bins;
+      const peaks = audio.peaks;
       const col = this._getThemeColorRgb();
       const baseR = r * 1.035;
-      const maxLen = Math.max(24, r * 0.42) * cfg.intensity;
+      const circBoost = this.vizStyle === "circular" ? 1.28 : 1.0;
+      const maxLen = Math.max(24, r * 0.44) * cfg.intensity * circBoost;
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       ctx.lineCap = "round";
 
       for (let i = 0; i < count; i++) {
-        const binIdx = i < count / 2 ? Math.floor((i / (count / 2)) * bins.length) : Math.floor(((count - 1 - i) / (count / 2)) * bins.length);
-        const val = clamp(bins[clamp(binIdx, 0, bins.length - 1)] || 0.05, 0.03, 1.0);
-        const len = 4 + val * maxLen * (audio.playing ? 1.0 : 0.42);
+        const halfRatio = i < count / 2 ? i / (count / 2) : (count - 1 - i) / (count / 2);
+        const binIdx = clamp(Math.floor(halfRatio * (bins.length - 1)), 0, bins.length - 1);
+        const val = clamp(bins[binIdx] || 0.05, 0.03, 1.0);
+        const pk = peaks && peaks.length ? clamp(peaks[binIdx] || val, val, 1.0) : val;
+        // Bass rays surge deeper; treble tips stay delicate & needle-sharp
+        const bassWeight = halfRatio < 0.28 ? 1.24 : 0.92;
+        const len = 4 + val * maxLen * bassWeight * (audio.playing ? 1.0 : 0.42);
         const angle = (i / count) * Math.PI * 2 + this.spectrumPhase;
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
@@ -1284,17 +1551,18 @@
 
         const barAlpha = clamp((0.18 + val * 0.68) * cfg.glow * baseGlow, 0.04, 0.9);
         ctx.strokeStyle = `rgba(${col}, ${barAlpha})`;
-        ctx.lineWidth = Math.max(1.6, (r * 0.012));
+        ctx.lineWidth = Math.max(1.3, r * (halfRatio < 0.25 ? 0.015 : halfRatio > 0.7 ? 0.008 : 0.011));
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
         ctx.stroke();
 
-        // Bright crown spark at tip on peaks
-        if (val > 0.48 && cfg.glow > 0.2) {
-          ctx.fillStyle = `rgba(255, 255, 255, ${clamp(barAlpha * 0.9, 0, 0.95)})`;
+        // Bright crown spark at peak radius
+        if (pk > 0.36 && cfg.glow > 0.2) {
+          const pkLen = 4 + pk * maxLen * bassWeight * (audio.playing ? 1.0 : 0.42);
+          ctx.fillStyle = `rgba(255, 255, 255, ${clamp(barAlpha * 0.92, 0, 0.95)})`;
           ctx.beginPath();
-          ctx.arc(x2, y2, 1.6, 0, Math.PI * 2);
+          ctx.arc(cx + cosA * (baseR + pkLen + 2), cy + sinA * (baseR + pkLen + 2), halfRatio > 0.7 ? 1.2 : 1.7, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1376,22 +1644,27 @@
       if (!cfg.enabled) return;
 
       const bins = audio.bins;
-      const barCount = Math.min(48, bins.length);
+      const peaks = audio.peaks;
+      const waveform = audio.waveform;
+      const barCount = Math.min(64, bins.length);
       const col = this._getThemeColorRgb();
       const totalW = Math.min(w * 0.86, 1180);
       const startX = (w - totalW) * 0.5;
       const slotW = totalW / barCount;
       const barW = Math.max(2, slotW * 0.58);
       const baseY = h - 10;
-      const maxH = Math.min(110, h * 0.16) * cfg.intensity;
+      const maxH = Math.min(118, h * 0.17) * cfg.intensity;
 
       ctx.save();
       ctx.globalCompositeOperation = "screen";
       for (let i = 0; i < barCount; i++) {
-        // Mirror around center for symmetric cosmic stage look
+        // Mirror around center for symmetric cosmic stage look (low frequencies centered strong)
         const mirrorIdx = Math.abs(i - (barCount - 1) * 0.5) / (barCount * 0.5);
-        const val = clamp(bins[Math.floor(mirrorIdx * (bins.length - 1))] || 0.04, 0.03, 1.0);
+        const binIdx = Math.floor(mirrorIdx * (bins.length - 1));
+        const val = clamp(bins[binIdx] || 0.04, 0.03, 1.0);
+        const pk = peaks && peaks.length ? clamp(peaks[binIdx] || val, val, 1.0) : val;
         const bh = 3 + val * maxH * (audio.playing ? 1.0 : 0.35);
+        const pkH = 3 + pk * maxH * (audio.playing ? 1.0 : 0.35);
         const x = startX + i * slotW + (slotW - barW) * 0.5;
         const alpha = clamp((0.14 + val * 0.48) * cfg.glow * baseGlow, 0.02, 0.78);
 
@@ -1404,8 +1677,77 @@
         if (ctx.roundRect) ctx.roundRect(x, baseY - bh, barW, bh, 2);
         else ctx.rect(x, baseY - bh, barW, bh);
         ctx.fill();
+
+        if (audio.playing && pk > 0.14) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${clamp(alpha * 0.95, 0.08, 0.88)})`;
+          ctx.fillRect(x, baseY - pkH - 2, barW, 1.6);
+        }
+      }
+
+      // Subtle fluid waveform crest above the horizon bars during live audio
+      if (waveform && waveform.length && audio.playing) {
+        ctx.beginPath();
+        const midY = baseY - maxH * 0.52;
+        const waveAmp = Math.max(14, maxH * 0.42);
+        for (let s = 0; s < waveform.length; s++) {
+          const wx = startX + (s / (waveform.length - 1)) * totalW;
+          const wy = midY + waveform[s] * waveAmp;
+          if (s === 0) ctx.moveTo(wx, wy);
+          else ctx.lineTo(wx, wy);
+        }
+        ctx.strokeStyle = `rgba(220, 212, 255, ${clamp(0.28 * cfg.glow * baseGlow, 0.06, 0.55)})`;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
       }
       ctx.restore();
+    }
+
+    /**
+     * Draw whichever visualizer style (Bars / Waves / Circular / Particles / Neon EQ / Galaxy)
+     * is currently active along the lower cosmic horizon with smooth cross-fade transitions.
+     */
+    _drawHorizonStageVisualizer(ctx, w, h, audio, tNow, dt, baseGlow) {
+      const cfg = this._getViz("frequencyBars");
+      const activeStyle = this.vizStyle || "bars";
+      if (!cfg.enabled && activeStyle === "bars") return;
+
+      const stageW = Math.min(w * 0.88, 1220);
+      const stageH = Math.min(128, Math.max(82, h * 0.145));
+      const startX = (w - stageW) * 0.5;
+      const startY = h - stageH - 10;
+      const stageAlpha = clamp(0.76 * (cfg.enabled ? cfg.glow : 0.85) * baseGlow, 0.22, 0.92);
+      const sm = this.vizStyleTransition * this.vizStyleTransition * (3 - 2 * this.vizStyleTransition);
+
+      const drawPass = (styleId, weight) => {
+        if (weight <= 0.01) return;
+        if (styleId === "bars" && this.prevVizStyle === "bars" && sm >= 0.99) {
+          this._drawFrequencyBarsVisualizer(ctx, w, h, audio, baseGlow);
+          return;
+        }
+        if (global.AudioVisualizerEngine && typeof global.AudioVisualizerEngine.drawStageStyle === "function") {
+          global.AudioVisualizerEngine.drawStageStyle(
+            ctx,
+            startX,
+            startY,
+            stageW,
+            stageH,
+            styleId,
+            audio,
+            tNow,
+            dt,
+            this._stageState,
+            stageAlpha * weight,
+            { mirrorBars: true, maxBars: 64, barGap: 4, ampScale: clamp(cfg.intensity, 0.35, 1.8) }
+          );
+        } else if (styleId === "bars") {
+          this._drawFrequencyBarsVisualizer(ctx, w, h, audio, baseGlow);
+        }
+      };
+
+      if (sm < 0.999 && this.prevVizStyle !== activeStyle) {
+        drawPass(this.prevVizStyle, 1.0 - sm);
+      }
+      drawPass(activeStyle, sm);
     }
 
     render(tNowMs, audioInput = 0.15) {
@@ -1428,19 +1770,27 @@
           ? audioInput
           : {
               playing: false,
+              subBass: Number(audioInput) || 0.12,
               bass: Number(audioInput) || 0.14,
+              lowMid: Number(audioInput) || 0.14,
+              vocals: Number(audioInput) || 0.14,
               mid: Number(audioInput) || 0.14,
               treble: Number(audioInput) || 0.12,
               energy: Number(audioInput) || 0.14,
               beat: false,
               beatPulse: 0,
-              bins: new Float32Array(48).fill(0.08),
+              bins: new Float32Array(64).fill(0.08),
+              peaks: new Float32Array(64).fill(0.08),
+              waveform: new Float32Array(128),
             };
 
       // Scale reactive components cleanly by audioReactiveIntensity while keeping serene idle drift
       const scaledAudio = {
         ...baseAudio,
+        subBass: baseAudio.playing ? clamp(0.06 + (baseAudio.subBass ?? baseAudio.bass) * reactScale, 0, 1.5) : 0.05,
         bass: baseAudio.playing ? clamp(0.08 + baseAudio.bass * reactScale, 0, 1.5) : 0.06,
+        lowMid: baseAudio.playing ? clamp(0.07 + (baseAudio.lowMid ?? baseAudio.mid) * reactScale, 0, 1.5) : 0.06,
+        vocals: baseAudio.playing ? clamp(0.08 + (baseAudio.vocals ?? baseAudio.mid) * reactScale, 0, 1.5) : 0.06,
         mid: baseAudio.playing ? clamp(0.08 + baseAudio.mid * reactScale, 0, 1.5) : 0.06,
         treble: baseAudio.playing ? clamp(0.06 + baseAudio.treble * reactScale, 0, 1.5) : 0.05,
         energy: baseAudio.playing ? clamp(0.08 + baseAudio.energy * reactScale, 0, 1.5) : 0.08,
@@ -1494,18 +1844,22 @@
       if (this.envTransition < 1.0) {
         this.envTransition = Math.min(1.0, this.envTransition + dt * 0.95);
       }
+      if (this.vizStyleTransition < 1.0) {
+        this.vizStyleTransition = Math.min(1.0, this.vizStyleTransition + rawDt * 2.4);
+      }
       const mix = smoothstep(this.envTransition);
 
       const ctx = this.ctx;
 
-      // 1. Deep space cosmic gradient base (adjusted cleanly by bgBrightness)
-      const baseTopR = Math.round(clamp(5 * bgBright, 1, 28));
-      const baseTopG = Math.round(clamp(7 * bgBright, 2, 34));
-      const baseTopB = Math.round(clamp(18 * bgBright, 6, 62));
+      // 1. Deep space cosmic gradient base (moon mode uses crisp deep black like 4K lunar space photography)
+      const isMoonEnv = this.targetEnv === "moon";
+      const baseTopR = Math.round(clamp((isMoonEnv ? 2 : 5) * bgBright, 1, 28));
+      const baseTopG = Math.round(clamp((isMoonEnv ? 3 : 7) * bgBright, 1, 34));
+      const baseTopB = Math.round(clamp((isMoonEnv ? 6 : 18) * bgBright, 2, 62));
 
-      const baseBotR = Math.round(clamp(10 * bgBright, 2, 42));
-      const baseBotG = Math.round(clamp(14 * bgBright, 3, 52));
-      const baseBotB = Math.round(clamp(34 * bgBright, 10, 88));
+      const baseBotR = Math.round(clamp((isMoonEnv ? 5 : 10) * bgBright, 2, 42));
+      const baseBotG = Math.round(clamp((isMoonEnv ? 7 : 14) * bgBright, 2, 52));
+      const baseBotB = Math.round(clamp((isMoonEnv ? 12 : 34) * bgBright, 4, 88));
 
       const bgGrad = ctx.createRadialGradient(
         w * (0.5 + this.pointer.x * 0.04),
@@ -1605,11 +1959,11 @@
         vibState
       );
 
-      // Visualizers around & over the cosmos: Circular Spectrum, Energy Rings, Beat Explosions, Horizon Bars
+      // Visualizers around & over the cosmos: Circular Spectrum, Energy Rings, Beat Explosions, Horizon Stage
       this._drawCircularSpectrumVisualizer(ctx, focalX, focalY, focalR, audio, dt, baseGlow);
       this._drawEnergyRingsVisualizer(ctx, focalX, focalY, focalR, audio, dt, baseGlow);
       this._drawParticleExplosionVisualizer(ctx, focalX, focalY, focalR, audio, dt, baseGlow);
-      this._drawFrequencyBarsVisualizer(ctx, w, h, audio, baseGlow);
+      this._drawHorizonStageVisualizer(ctx, w, h, audio, tNow, dt, baseGlow);
 
       // 5. Floating luminous cosmic dust & foreground motes
       const pCount = Math.min(

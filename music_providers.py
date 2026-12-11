@@ -24,6 +24,7 @@ import ssl
 import subprocess
 import time
 from typing import Any, Dict, List, Optional, Tuple
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -268,7 +269,9 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
             if len(parts) >= 2:
                 video_id = parts[1].strip()
 
-        valid_list = list_id if re.match(r"^[A-Za-z0-9_-]{6,80}$", list_id) else ""
+        # Treat auto-generated YouTube Mixes (list=RD...) as individual tracks so universal fallback works cleanly
+        is_yt_mix = bool(re.match(r"^RD", list_id, re.I))
+        valid_list = list_id if (not is_yt_mix and re.match(r"^[A-Za-z0-9_-]{6,80}$", list_id)) else ""
 
         if path_clean == "/playlist" and valid_list:
             return {
@@ -1199,60 +1202,294 @@ def search_external_music(
 
 
 _NOISE_SEGMENTS_RE = re.compile(
-    r"\b(acoustic\s+karaoke|karaoke|with\s+lyrics|lyrical\s+video|lyrics|guitar\s+chords|"
-    r"official\s+music\s+video|official\s+video|official\s+audio|full\s+video|full\s+song|"
-    r"hd|4k|visualizer|whatsapp\s+status|8d\s+audio|slowed\s*[\+×x]?\s*reverb|slowed|reverb|unplugged|cover)\b",
+    r"\b(acoustic\s+karaoke|karaoke|with\s+(?:english|hindi|urdu)?\s*(?:lyrics?|subtitles?|subs)|"
+    r"official\s+(?:music\s+)?(?:lyrical\s+)?(?:video|audio)|"
+    r"full\s+(?:uncut\s+)?(?:lyric(?:al)?|music|audio|video)?\s*(?:song|video|audio|track)|"
+    r"uncut\s+(?:full\s+)?(?:song|video|audio)?|uncut|"
+    r"(?:lyrical|lyric|music|audio|video)\s+(?:video|song|track|version)|"
+    r"title\s+track|title\s+song|theme\s+(?:song|track)|main\s+title|soundtrack|original\s+soundtrack|\bost\b|"
+    r"lyrical|lyrics|guitar\s+chords|"
+    r"(?:new|latest|superhit|evergreen|trending)\s+(?:hindi|bollywood|punjabi|bengali|tamil)?\s*(?:song|video|track)|"
+    r"out\s+now|motion\s+poster|teaser|promo|trailer|jukebox|"
+    r"full\s*hd|ultra\s*hd|\buhd\b|\bhq\b|\bhd\b|\b8k\b|\b4k\b|\b2k\b|1080p|720p|480p|"
+    r"visualizer|whatsapp\s+status|status\s+video|8d\s+audio|3d\s+audio|dolby\s+atmos|spatial\s+audio|"
+    r"remastered?(?:\s+\d{4})?|slowed\s*[\+×x]?\s*reverb|slowed|reverb|unplugged|cover)\b",
     re.I,
 )
+_INDIC_NOISE_RE = re.compile(
+    r"(टाइटल\s*(?:गीत|ट्रैक|सॉन्ग)|वीडियो\s*गीत\s*के\s*बोल\s*के\s*साथ|बोल\s*के\s*साथ|पूरा\s*(?:गीत|गाना)|नया\s*वीडियो|ऑफिशियल\s*(?:वीडियो|ऑडियो)|लिरिकल\s*वीडियो|लिरिक्स|वीडियो|ऑडियो|"
+    r"টাইটেল\s*(?:গান|ট্র্যাক)|লিরিকাল\s*ভিডিও|সম্পূর্ণ\s*গান|অফিসিয়াল\s*ভিডিও|লিরিক্স|ভিডিও|অডিও)"
+)
 _GENERIC_TITLES = {"", "youtube track", "youtube video", "youtube playlist", "spotify track", "untitled track"}
-_GENERIC_ARTISTS = {"", "youtube", "youtube stream", "youtube playlist", "external artist", "spotify", "soundcloud"}
-_CHANNEL_NOISE_RE = re.compile(r"(karaoke|lyrics|lyrical|chords|vevo|official|topic|records|music\s*unplugged|bam\s*hindi|nocopyrightsounds|\bncs\b|monstercat)", re.I)
+_GENERIC_ARTISTS = {"", "youtube", "youtube stream", "youtube playlist", "external artist", "spotify", "soundcloud", "various artists"}
+_CHANNEL_NOISE_RE = re.compile(
+    r"(karaoke|lyrics|lyrical|chords|vevo|official|records|record\s*label|"
+    r"entertainment|entertainments|way\s+of\s+entertainment|films|pictures|cinema|studios?|productions?|media|creation|creations|"
+    r"television|\btv\b|\bseries\b|sony\s*music|t-?series|zee\s*music|saregama|tips\s+(?:official|music)|yrf|eros|speed\s*records|"
+    r"venus|ishtar|coke\s*studio|music\s*(?:unplugged|box|world|junction|factory|adda|zone|club|x)|"
+    r"nocopyrightsounds|\bncs\b|monstercat|bam\s*hindi|beats|vibes|hub|status|tunes|melod(?:y|ies)|jukebox|sangeet|geet|worldwide|network|channel)",
+    re.I,
+)
+
+
+def _norm_dashes(text: str) -> str:
+    return re.sub(r"[\u2012\u2013\u2014\u2015\u2212]", "-", unicodedata.normalize("NFKC", str(text or "")))
+
+
+_DEV_VOWELS_INDEP = {
+    "\u0905": "a", "\u0906": "a", "\u0907": "i", "\u0908": "i", "\u0909": "u", "\u090a": "u",
+    "\u090b": "ri", "\u090f": "e", "\u0910": "ai", "\u0913": "o", "\u0914": "au", "\u090d": "e", "\u0911": "o",
+}
+_DEV_CONS = {
+    "\u0915": "k", "\u0916": "kh", "\u0917": "g", "\u0918": "gh", "\u0919": "ng",
+    "\u091a": "ch", "\u091b": "chh", "\u091c": "j", "\u091d": "jh", "\u091e": "ny",
+    "\u091f": "t", "\u0920": "th", "\u0921": "d", "\u0922": "dh", "\u0923": "n",
+    "\u0924": "t", "\u0925": "th", "\u0926": "d", "\u0927": "dh", "\u0928": "n",
+    "\u092a": "p", "\u092b": "ph", "\u092c": "b", "\u092d": "bh", "\u092e": "m",
+    "\u092f": "y", "\u0930": "r", "\u0932": "l", "\u0935": "v", "\u0936": "sh",
+    "\u0937": "sh", "\u0938": "s", "\u0939": "h",
+    "\u0958": "q", "\u0959": "kh", "\u095a": "gh", "\u095b": "z", "\u095c": "r", "\u095d": "rh", "\u095e": "f", "\u095f": "y",
+}
+_DEV_MATRAS = {
+    "\u093e": "a", "\u093f": "i", "\u0940": "i", "\u0941": "u", "\u0942": "u", "\u0943": "ri",
+    "\u0947": "e", "\u0948": "ai", "\u094b": "o", "\u094c": "au", "\u0945": "e", "\u0949": "o",
+}
+_BEN_VOWELS_INDEP = {
+    "\u0985": "a", "\u0986": "a", "\u0987": "i", "\u0988": "i", "\u0989": "u", "\u098a": "u",
+    "\u098b": "ri", "\u098f": "e", "\u0990": "oi", "\u0993": "o", "\u0994": "ou",
+}
+_BEN_CONS = {
+    "\u0995": "k", "\u0996": "kh", "\u0997": "g", "\u0998": "gh", "\u0999": "ng",
+    "\u099a": "ch", "\u099b": "chh", "\u099c": "j", "\u099d": "jh", "\u099e": "ny",
+    "\u099f": "t", "\u09a0": "th", "\u09a1": "d", "\u09a2": "dh", "\u09a3": "n",
+    "\u09a4": "t", "\u09a5": "th", "\u09a6": "d", "\u09a7": "dh", "\u09a8": "n",
+    "\u09aa": "p", "\u09ab": "ph", "\u09ac": "b", "\u09ad": "bh", "\u09ae": "m",
+    "\u09af": "j", "\u09b0": "r", "\u09b2": "l", "\u09b6": "sh", "\u09b7": "sh",
+    "\u09b8": "s", "\u09b9": "h", "\u09dc": "r", "\u09dd": "rh", "\u09df": "y",
+}
+_BEN_MATRAS = {
+    "\u09be": "a", "\u09bf": "i", "\u09c0": "i", "\u09c1": "u", "\u09c2": "u", "\u09c3": "ri",
+    "\u09c7": "e", "\u09c8": "oi", "\u09cb": "o", "\u09cc": "ou",
+}
+
+
+def _indic_to_latin(word: str) -> str:
+    """Lightweight Devanagari/Bengali -> Latin phonetic transliterator for cross-script track matching."""
+    out: List[str] = []
+    i = 0
+    n = len(word)
+    while i < n:
+        ch = word[i]
+        # Handle Nukta composition where supported
+        nxt = word[i + 1] if i + 1 < n else ""
+        if ch in _DEV_VOWELS_INDEP:
+            out.append(_DEV_VOWELS_INDEP[ch])
+            i += 1
+        elif ch in _BEN_VOWELS_INDEP:
+            out.append(_BEN_VOWELS_INDEP[ch])
+            i += 1
+        elif ch in _DEV_CONS or ch in _BEN_CONS:
+            cons = _DEV_CONS.get(ch) or _BEN_CONS.get(ch, "")
+            # Consume Nukta (\u093c / \u09bc) and map common nukta sounds
+            if nxt in ("\u093c", "\u09bc"):
+                if ch == "\u092b":
+                    cons = "f"
+                elif ch == "\u091c":
+                    cons = "z"
+                elif ch == "\u0916":
+                    cons = "kh"
+                elif ch in ("\u0921", "\u09a1"):
+                    cons = "r"
+                i += 1
+                nxt = word[i + 1] if i + 1 < n else ""
+            out.append(cons)
+            if nxt == "\u094d" or nxt == "\u09cd":  # halant / hasanta
+                i += 2
+            elif nxt in _DEV_MATRAS:
+                out.append(_DEV_MATRAS[nxt])
+                i += 2
+            elif nxt in _BEN_MATRAS:
+                out.append(_BEN_MATRAS[nxt])
+                i += 2
+            else:
+                # Add inherent vowel 'a' only mid-word before another consonant (approximate schwa deletion)
+                if i + 1 < n and word[i + 1] not in ("\u0902", "\u0901", "\u0982", "\u0981"):
+                    out.append("a")
+                i += 1
+        elif ch in ("\u0902", "\u0901", "\u0982", "\u0981"):
+            out.append("n")
+            i += 1
+        elif ch in ("\u0903", "\u0983"):
+            out.append("h")
+            i += 1
+        elif "0" <= ch <= "9":
+            out.append(ch)
+            i += 1
+        elif "\u0966" <= ch <= "\u096f":
+            out.append(str(ord(ch) - 0x0966))
+            i += 1
+        elif "\u09e6" <= ch <= "\u09ef":
+            out.append(str(ord(ch) - 0x09E6))
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    roman = "".join(out)
+    # Normalize common Indic-Roman spelling variations (aa/ee/oo/iy/ph->f)
+    roman = re.sub(r"aa+", "a", roman)
+    roman = re.sub(r"(?:ee|ii)+", "i", roman)
+    roman = re.sub(r"(?:oo|uu)+", "u", roman)
+    return roman
+
+
+def _fold_latin_accents(word: str) -> str:
+    if all(ord(c) < 0x0250 for c in word):
+        nfkd = unicodedata.normalize("NFKD", word)
+        return "".join(c for c in nfkd if not unicodedata.combining(c))
+    return word
+
+
+def _extract_unicode_words(text: str) -> List[str]:
+    norm = _norm_dashes(text)
+    words: List[str] = []
+    cur: List[str] = []
+    for ch in norm:
+        cat = unicodedata.category(ch)
+        if ch.isalnum() or cat in ("Mn", "Mc"):
+            cur.append(ch)
+        else:
+            if cur:
+                words.append("".join(cur).lower())
+                cur.clear()
+    if cur:
+        words.append("".join(cur).lower())
+    return words
+
+
+_MULTILINGUAL_STOP_WORDS = {
+    "the", "and", "feat", "with", "song", "audio", "official", "video", "remix", "karaoke",
+    "lyrics", "lyric", "lyrical", "acoustic", "full", "live", "title", "track", "theme", "ost",
+    "uncut", "version", "edit", "hd", "uhd", "hq", "4k", "2k", "new",
+    "गीत", "गाना", "वीडियो", "लिरिक्स", "लिरिकल", "ऑडियो", "बोल", "साथ", "पूरा", "नया", "टाइटल",
+    "গান", "ভিডিও", "লিরিক্স", "লিরিকাল", "অডিও", "সম্পূর্ণ", "টাইটেল",
+}
 
 
 def _strip_brackets_and_noise(text: str) -> str:
-    t = re.sub(r"\([^)]*(official|video|audio|lyric|karaoke|hd|4k|visualizer|remaster|live|full song|cover|unplugged|release|ncs|copyright\s*free|slowed|reverb)[^)]*\)", " ", str(text or ""), flags=re.I)
-    t = re.sub(r"\[[^\]]*(official|video|audio|lyric|karaoke|hd|4k|visualizer|remaster|live|cover|release|ncs|copyright\s*free|slowed|reverb|edit\s*audio)[^\]]*\]", " ", t, flags=re.I)
+    t = _norm_dashes(text)
+    t = re.sub(r"https?://\S+", " ", t)
+    t = re.sub(r"#[\w\u0900-\u09ff-]+", " ", t)
+    t = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]", " ", t)
+    bracket_noise = (
+        r"(official|video|audio|lyric|lyrical|karaoke|hd|uhd|4k|2k|8k|1080p|720p|visualizer|"
+        r"remaster|album\s*version|radio\s*edit|live|full\s*(?:song|audio|video)|uncut|cover|"
+        r"unplugged|release|ncs|copyright\s*free|slowed|reverb|lofi|edit\s*audio|promo|"
+        r"title\s*track|title\s*song|from\s+[\"'].+?[\"'])"
+    )
+    t = re.sub(rf"\([^)]*{bracket_noise}[^)]*\)", " ", t, flags=re.I)
+    t = re.sub(rf"\[[^\]]*{bracket_noise}[^\]]*\]", " ", t, flags=re.I)
     t = _NOISE_SEGMENTS_RE.sub(" ", t)
+    t = _INDIC_NOISE_RE.sub(" ", t)
+    t = re.sub(r"\(\s*\)|\[\s*\]", " ", t)
     return re.sub(r"\s+", " ", t).strip(" -|·:/")
 
 
 def _extract_song_identity(title: str, artist: str = "") -> Dict[str, Any]:
-    """Parse noisy YouTube/embed titles like 'Title | Movie | Singer | Acoustic Karaoke' cleanly."""
-    raw_t = str(title or "").strip()
+    """Universally parse noisy music/YouTube titles into core song title, real artist/singer, and clean multi-provider queries."""
+    raw_t = _norm_dashes(title or "").strip()
     if raw_t.lower() in _GENERIC_TITLES:
         raw_t = ""
+
+    raw_a = re.sub(r"\s*-\s*Topic$", "", _norm_dashes(artist or ""), flags=re.I)
+    raw_a = re.sub(r"\b(VEVO|Official)\b", "", raw_a, flags=re.I).strip()
+    clean_artist = "" if raw_a.lower() in _GENERIC_ARTISTS else raw_a
 
     raw_segments = [s.strip() for s in re.split(r"\s*[|•//]\s*", raw_t) if s.strip()] if raw_t else []
     cleaned_segments = [_strip_brackets_and_noise(seg) for seg in raw_segments]
     cleaned_segments = [seg for seg in cleaned_segments if seg and len(_title_tokens(seg)) > 0]
 
+    # Detect uploader/channel names: regex match, multi-part tagline ("Name - The Way of..."), or matches trailing title badge
+    trailing_seg = raw_segments[-1].lower() if len(raw_segments) >= 2 else ""
+    artist_is_channel = bool(
+        clean_artist
+        and (
+            _CHANNEL_NOISE_RE.search(clean_artist)
+            or (" - " in raw_a and len(raw_a.split(" - ", 1)[1].split()) >= 2)
+            or (trailing_seg and len(trailing_seg) >= 3 and (trailing_seg == clean_artist.lower() or clean_artist.lower().startswith(trailing_seg + " ") or clean_artist.lower().startswith(trailing_seg + "-")))
+        )
+    )
+
+    # Filter out trailing/channel-badge segments from cleaned_segments so channel tags don't pollute artist matching
+    raw_a_prefix = re.split(r"\s+-\s+|\s+\|\s+", raw_a.lower())[0].strip() if raw_a else ""
+    if len(cleaned_segments) > 1:
+        cleaned_segments = [
+            seg for idx, seg in enumerate(cleaned_segments)
+            if idx == 0 or (
+                not _CHANNEL_NOISE_RE.search(seg)
+                and seg.lower() != raw_a.lower()
+                and (not raw_a_prefix or seg.lower() != raw_a_prefix)
+            )
+        ]
+
+    extracted_inline_artist = ""
+    if cleaned_segments:
+        m_by = re.match(r"^(.+?)\s+(?:by|ft\.?|feat\.?)\s+([^-|•]+)$", cleaned_segments[0], re.I)
+        if m_by and len(_title_tokens(m_by.group(1))) >= 1 and len(_title_tokens(m_by.group(2))) >= 1:
+            cleaned_segments[0] = m_by.group(1).strip(" -|·:/")
+            extracted_inline_artist = m_by.group(2).strip(" -|·:/")
+            if extracted_inline_artist not in cleaned_segments[1:]:
+                cleaned_segments.insert(1, extracted_inline_artist)
+
     core_title = cleaned_segments[0] if cleaned_segments else _strip_brackets_and_noise(raw_t)
-    # Strip trailing '- Artist / Movie' if first segment contains dash-separated metadata
+    # Handle dash-separated metadata cleanly ('Artist - Song' or 'Song - Artist | Movie')
     if " - " in core_title:
-        parts = [p.strip() for p in core_title.split(" - ") if p.strip()]
-        if parts and len(_title_tokens(parts[0])) >= 2:
-            cleaned_segments = parts + cleaned_segments[1:]
+        parts = [p.strip() for p in core_title.split(" - ") if p.strip() and len(_title_tokens(p)) > 0]
+        if len(parts) >= 2:
+            a_toks_raw = _title_tokens(clean_artist) if (clean_artist and not artist_is_channel) else set()
+            p0_toks = _title_tokens(parts[0])
+            p1_toks = _title_tokens(parts[1])
+            if a_toks_raw and p0_toks and (p0_toks & a_toks_raw) and not (p1_toks & a_toks_raw):
+                core_title = parts[1]
+                cleaned_segments = [parts[1], parts[0]] + cleaned_segments[1:]
+            elif a_toks_raw and p1_toks and (p1_toks & a_toks_raw) and not (p0_toks & a_toks_raw):
+                core_title = parts[0]
+                cleaned_segments = parts + cleaned_segments[1:]
+            elif (len(raw_segments) > 1 or re.search(r"[&,]", parts[1])) and len(p0_toks) >= 1:
+                core_title = parts[0]
+                cleaned_segments = parts + cleaned_segments[1:]
+        elif len(parts) == 1:
             core_title = parts[0]
 
-    raw_a = re.sub(r"\s*-\s*Topic$", "", str(artist or ""), flags=re.I)
-    raw_a = re.sub(r"\b(VEVO|Official)\b", "", raw_a, flags=re.I).strip()
-    clean_artist = "" if raw_a.lower() in _GENERIC_ARTISTS else raw_a
-    # Ignore uploader/karaoke channel names as strict artist if they look like channel branding
-    artist_is_channel = bool(clean_artist and _CHANNEL_NOISE_RE.search(clean_artist))
+    # Do not let fan uploaders or labels block official recordings as the expected singer
+    effective_artist = "" if artist_is_channel else clean_artist
+    if extracted_inline_artist and effective_artist and not (_title_tokens(extracted_inline_artist) & _title_tokens(effective_artist)):
+        effective_artist = ""
+    if not effective_artist and extracted_inline_artist:
+        effective_artist = extracted_inline_artist
 
-    extra_segments = cleaned_segments[1:] if len(cleaned_segments) > 1 else []
-    context_text = " ".join(extra_segments).strip()
+    core_toks = _title_tokens(core_title)
+    extra_segments: List[str] = []
+    seen_seg_keys: set[str] = {core_title.lower()}
+    for seg in (cleaned_segments[1:] if len(cleaned_segments) > 1 else []):
+        seg_key = seg.strip().lower()
+        seg_toks = _title_tokens(seg)
+        if not seg_toks or seg_key in seen_seg_keys or seg_toks == core_toks:
+            continue
+        seen_seg_keys.add(seg_key)
+        extra_segments.append(seg)
 
-    # Build targeted YouTube & multi-provider queries:
-    # 1) Core title only ('Kabhi Na Kabhi')
-    # 2) Core title + singer/artist hint ('Kabhi Na Kabhi Aditya Narayan')
-    # 3) Core title + movie/album/secondary hint ('Kabhi Na Kabhi Shaapit')
+    # Rank single/duet artist or movie segments ahead of multi-comma actor cast lists
+    primary_hints = [s for s in extra_segments if s.count(",") < 2]
+    secondary_hints = [s for s in extra_segments if s.count(",") >= 2]
+    ordered_hints = primary_hints + secondary_hints
+    context_text = " ".join(ordered_hints).strip()
+
     queries: List[str] = []
     if core_title:
-        if clean_artist and not artist_is_channel and clean_artist.lower() not in core_title.lower():
-            primary_q = f"{core_title} {clean_artist}"
+        if effective_artist and effective_artist.lower() not in core_title.lower():
+            primary_q = f"{core_title} {effective_artist}"
             queries.append(primary_q)
-        for seg in extra_segments[:3]:
+        for seg in ordered_hints[:3]:
             seg_words = re.split(r"[&,]+", seg)
             first_seg = seg_words[0].strip() if seg_words else seg.strip()
             if first_seg and len(_title_tokens(first_seg)) > 0 and not _CHANNEL_NOISE_RE.search(first_seg):
@@ -1265,10 +1502,10 @@ def _extract_song_identity(title: str, artist: str = "") -> Dict[str, Any]:
     search_query = queries[0] if queries else core_title
     return {
         "core_title": core_title,
-        "clean_artist": "" if artist_is_channel else clean_artist,
+        "clean_artist": effective_artist,
         "raw_artist": raw_a,
         "context_text": context_text,
-        "extra_segments": extra_segments,
+        "extra_segments": ordered_hints,
         "queries": queries[:4],
         "search_query": re.sub(r"\s+", " ", search_query).strip(),
     }
@@ -1280,31 +1517,106 @@ def _clean_song_query(title: str, artist: str = "") -> str:
 
 
 def _title_tokens(text: str) -> set[str]:
-    stop = {"the", "and", "feat", "with", "song", "audio", "official", "video", "remix", "karaoke", "lyrics", "acoustic", "full", "live"}
-    return {w for w in re.findall(r"[a-z0-9]{2,}", (text or "").lower()) if w not in stop}
+    words = _extract_unicode_words(text)
+    out: set[str] = set()
+    for w in words:
+        w = _fold_latin_accents(w)
+        if w in _MULTILINGUAL_STOP_WORDS:
+            continue
+        # Keep words >= 2 chars, or CJK/Hangul single ideographs
+        if len(w) >= 2 or (len(w) == 1 and ord(w) >= 0x3040):
+            out.add(w)
+    return out
+
+
+def _phonetic_tokens(text: str) -> set[str]:
+    """Transliterate Indic/accented words into ASCII phonetic tokens for cross-script matching."""
+    out: set[str] = set()
+    for w in _title_tokens(text):
+        has_indic = any(("\u0900" <= c <= "\u09ff") for c in w)
+        if has_indic:
+            rom = _indic_to_latin(w)
+            if len(rom) >= 2:
+                out.add(rom)
+        else:
+            out.add(w)
+    return out
+
+
+def _token_overlap(toks_a: set[str], toks_b: set[str], phon_a: set[str], phon_b: set[str]) -> Tuple[int, bool]:
+    direct = len(toks_a & toks_b)
+    phon = len(phon_a & phon_b)
+    if phon > direct:
+        return phon, True
+    return direct, False
 
 
 _VARIANT_WORDS = {"karaoke", "instrumental", "acoustic", "cover", "lofi", "remix", "unplugged", "slowed", "reverb", "mashup", "ringtone", "ai"}
 _DERIVATIVE_VARIANTS = {"karaoke", "instrumental", "cover", "lofi", "remix", "slowed", "reverb", "mashup", "ringtone", "ai"}
+_NON_MUSIC_MONTAGE_RE = re.compile(r"\b(skills?|goals?|football|soccer|cricket|highlights?|montage|gameplay|pubg|bgmi|free\s*fire|valorant|fortnite|tiktok\s*compilation|reels?\s*compilation)\b", re.I)
 
 
 def _extract_variants(text: str) -> set[str]:
-    low = (text or "").lower()
+    low = _norm_dashes(text or "").lower()
     return {w for w in _VARIANT_WORDS if re.search(rf"\b{w}\b", low)}
 
 
-def _extract_cand_core_title(cand_raw_title: str) -> str:
-    """Extract primary song title from a candidate's noisy YouTube/streaming title."""
-    raw = str(cand_raw_title or "").strip()
+def _extract_cand_core_title(
+    cand_raw_title: str,
+    target_toks: Optional[set[str]] = None,
+    hint_toks: Optional[set[str]] = None,
+    target_phon: Optional[set[str]] = None,
+    cand_artist: str = "",
+) -> str:
+    """Universally extract the primary song title from a candidate's YouTube/streaming title."""
+    raw = _norm_dashes(cand_raw_title or "").strip()
     segs = [s.strip() for s in re.split(r"\s*[|•//]\s*", raw) if s.strip()]
     cleaned = [_strip_brackets_and_noise(seg) for seg in segs]
     cleaned = [seg for seg in cleaned if seg and len(_title_tokens(seg)) > 0]
-    core = cleaned[0] if cleaned else _strip_brackets_and_noise(raw)
-    if " - " in core:
-        parts = [p.strip() for p in core.split(" - ") if p.strip()]
-        if parts and len(_title_tokens(parts[0])) >= 2:
-            core = parts[0]
-    return core
+    if not cleaned:
+        return _strip_brackets_and_noise(raw)
+
+    t_toks = target_toks or set()
+    t_phon = target_phon or t_toks
+    h_toks = hint_toks or set()
+    c_art_toks = _title_tokens(cand_artist)
+
+    def _best_dash_part(seg: str, allow_prefix_swap: bool = False) -> str:
+        m_by = re.match(r"^(.+?)\s+(?:by|ft\.?|feat\.?)\s+([^-|•]+)$", seg, re.I)
+        base = m_by.group(1).strip(" -|·:/") if (m_by and len(_title_tokens(m_by.group(1))) >= 1) else seg
+        if " - " not in base:
+            return base
+        parts = [p.strip() for p in base.split(" - ") if p.strip() and len(_title_tokens(p)) > 0]
+        if len(parts) < 2:
+            return parts[0] if parts else base
+        p0_t = _title_tokens(parts[0])
+        p0_p = _phonetic_tokens(parts[0])
+        p0_is_artist = allow_prefix_swap or bool(
+            (h_toks & p0_t) or (c_art_toks & p0_t) or (h_toks & p0_p) or _CHANNEL_NOISE_RE.search(parts[0])
+        )
+        if t_toks and p0_is_artist:
+            p0_c, _ = _token_overlap(t_toks, p0_t, t_phon, p0_p)
+            p1_c, _ = _token_overlap(t_toks, _title_tokens(parts[1]), t_phon, _phonetic_tokens(parts[1]))
+            if p1_c > p0_c and p0_c == 0 and len(_title_tokens(parts[1])) >= 1:
+                return parts[1]
+        if len(p0_t) >= 1:
+            return parts[0]
+        return base
+
+    seg0_best = _best_dash_part(cleaned[0], allow_prefix_swap=False)
+    # If seg[0] is clearly an artist/channel/label prefix (matches artist hints and 0 title overlap), inspect later segments
+    if len(cleaned) > 1 and t_toks:
+        s0_t = _title_tokens(seg0_best)
+        s0_p = _phonetic_tokens(seg0_best)
+        ov0, _ = _token_overlap(t_toks, s0_t, t_phon, s0_p)
+        s0_is_artist = bool((h_toks & s0_t) or (c_art_toks & s0_t) or (h_toks & s0_p) or _CHANNEL_NOISE_RE.search(cleaned[0]))
+        if ov0 == 0 and s0_is_artist:
+            for seg in cleaned[1:]:
+                cand_part = _best_dash_part(seg, allow_prefix_swap=True)
+                ov_s, _ = _token_overlap(t_toks, _title_tokens(cand_part), t_phon, _phonetic_tokens(cand_part))
+                if ov_s > 0:
+                    return cand_part
+    return seg0_best
 
 
 def _score_alternative_track(
@@ -1313,82 +1625,121 @@ def _score_alternative_track(
     target_duration: int = 0,
     target_title_raw: str = "",
 ) -> Tuple[float, bool, str]:
-    """Strictly validate candidate track by core title, artist, album/context, variant, and duration."""
+    """Strictly yet flexibly validate candidate track across formatting, scripts, artist extraction, and variants."""
     core_title = identity.get("core_title") or ""
     cand_raw_title = str(cand.get("title") or "")
-    cand_core = _extract_cand_core_title(cand_raw_title)
     t_toks = _title_tokens(core_title)
+    t_phon = _phonetic_tokens(core_title)
+    clean_artist = identity.get("clean_artist") or ""
+    ctx_text = identity.get("context_text") or ""
+    hint_toks = _title_tokens(f"{clean_artist} {ctx_text}")
+
+    cand_artist = str(cand.get("artist") or "")
+    cand_core = _extract_cand_core_title(
+        cand_raw_title,
+        target_toks=t_toks,
+        hint_toks=hint_toks,
+        target_phon=t_phon,
+        cand_artist=cand_artist,
+    )
     c_toks = _title_tokens(cand_core or cand_raw_title)
+    c_phon = _phonetic_tokens(cand_core or cand_raw_title)
     if not t_toks or not c_toks:
         return 0.0, False, "empty_title_tokens"
 
-    common = len(t_toks & c_toks)
+    common, used_phon = _token_overlap(t_toks, c_toks, t_phon, c_phon)
     if common == 0:
         return 0.0, False, "no_core_title_overlap"
 
-    recall = common / len(t_toks)
-    precision = common / len(c_toks)
-    f1 = (2 * recall * precision) / max(1e-6, recall + precision)
-    if recall < 0.75 or f1 < 0.62:
-        return f1, False, f"title_mismatch(recall={recall:.2f},f1={f1:.2f})"
+    t_eval = t_phon if used_phon else t_toks
+    c_eval = c_phon if used_phon else c_toks
 
-    exact_phrase = core_title.lower() in cand_core.lower()
-    score = f1 + (0.25 if exact_phrase else 0.0)
-
-    cand_artist = str(cand.get("artist") or "")
     cand_album = str(cand.get("album") or "")
-    cand_meta_toks = _title_tokens(f"{cand_artist} {cand_album} {cand_raw_title}")
+    cand_meta_str = f"{cand_artist} {cand_album} {cand_raw_title}"
+    cand_meta_toks = _title_tokens(cand_meta_str)
+    cand_meta_phon = _phonetic_tokens(cand_meta_str)
 
+    # Check artist / context verification first so flexible title matching can safely allow shorter/unseparated titles
     artist_matched = False
-    clean_artist = identity.get("clean_artist") or ""
     if clean_artist:
         a_toks = _title_tokens(clean_artist)
+        a_phon = _phonetic_tokens(clean_artist)
         c_art_toks = _title_tokens(cand_artist)
-        if a_toks and c_art_toks and (a_toks & c_art_toks):
-            score += 0.5
+        c_art_phon = _phonetic_tokens(cand_artist)
+        art_ov, _ = _token_overlap(a_toks, c_art_toks, a_phon, c_art_phon)
+        meta_ov, _ = _token_overlap(a_toks, cand_meta_toks, a_phon, cand_meta_phon)
+        if a_toks and art_ov > 0:
             artist_matched = True
-        elif a_toks and (a_toks & cand_meta_toks):
-            score += 0.3
+        elif a_toks and meta_ov > 0:
             artist_matched = True
 
-    ctx_toks = _title_tokens(identity.get("context_text") or "")
+    ctx_toks = _title_tokens(ctx_text)
+    ctx_phon = _phonetic_tokens(ctx_text)
+    ctx_overlap = 0
     if ctx_toks and cand_meta_toks:
-        ctx_overlap = len(ctx_toks & cand_meta_toks)
+        ctx_overlap, _ = _token_overlap(ctx_toks, cand_meta_toks, ctx_phon, cand_meta_phon)
         if ctx_overlap > 0:
-            score += min(0.55, ctx_overlap * 0.25)
             artist_matched = True
 
-    # Strictly enforce artist/context verification when target specifies artist/movie metadata
     has_artist_or_ctx = bool(clean_artist or ctx_toks)
     if has_artist_or_ctx and not artist_matched:
-        return score, False, "artist_or_album_mismatch"
+        return 0.3, False, "artist_or_album_mismatch"
 
-    # Separate variant validation: reject conflicting karaoke/cover/lofi/remix variants
+    # Explain away artist/context tokens that appear in cand_core when title lacks '-' or '|' separators
+    explain_toks = (_title_tokens(clean_artist) | ctx_toks) if not used_phon else (_phonetic_tokens(clean_artist) | ctx_phon)
+    extra_c = c_eval - t_eval
+    c_title_only = c_eval - (extra_c & explain_toks)
+    if not c_title_only:
+        c_title_only = c_eval
+
+    recall = common / max(1, len(t_eval))
+    precision = common / max(1, len(c_title_only))
+    f1 = (2 * recall * precision) / max(1e-6, recall + precision)
+    exact_phrase = _norm_dashes(core_title).lower() in _norm_dashes(cand_core).lower()
+    is_subset_short = c_eval.issubset(t_eval) and len(c_eval) >= 1 and recall >= 0.50 and artist_matched
+
+    title_ok = (recall >= 0.72 and f1 >= 0.60) or (exact_phrase and precision >= 0.45 and artist_matched) or is_subset_short
+    if not title_ok:
+        return f1, False, f"title_mismatch(recall={recall:.2f},f1={f1:.2f})"
+
+    score = f1 + (0.25 if exact_phrase else 0.0)
+    if clean_artist and artist_matched:
+        score += 0.42
+    if ctx_overlap > 0:
+        score += min(0.50, ctx_overlap * 0.22)
+
+    # Separate variant validation: reject conflicting karaoke/cover/lofi/remix variants and non-music montages
     target_vars = _extract_variants(target_title_raw or core_title)
-    cand_vars = _extract_variants(cand_raw_title)
+    cand_vars = _extract_variants(f"{cand_raw_title} {cand_artist}")
     unsolicited_deriv = (cand_vars & _DERIVATIVE_VARIANTS) - target_vars
     if unsolicited_deriv:
         return score, False, f"unsolicited_variant({','.join(sorted(unsolicited_deriv))})"
+    if _NON_MUSIC_MONTAGE_RE.search(f"{cand_raw_title} {cand_artist}") and not _NON_MUSIC_MONTAGE_RE.search(target_title_raw or core_title):
+        return score, False, "non_music_montage"
     if (cand_vars & {"karaoke", "cover"}) and clean_artist:
         c_art_toks = _title_tokens(cand_artist)
         a_toks = _title_tokens(clean_artist)
         if not (a_toks & c_art_toks) and _CHANNEL_NOISE_RE.search(cand_artist):
             return score, False, "third_party_karaoke_channel"
 
-    # Penalize/reject wild duration divergence for non-preview full-length tracks
+    # Reject short teaser clips (<45s) and giant jukeboxes; prefer closer durations without dropping shortened official MVs
     c_dur = int(cand.get("duration") or 0)
     if target_duration > 40 and c_dur > 0 and not cand.get("isPreview"):
         diff = abs(c_dur - target_duration)
-        if diff <= max(20, int(target_duration * 0.2)):
-            score += 0.15
-        elif diff > max(90, int(target_duration * 0.55)):
+        if c_dur < max(55, int(target_duration * 0.28)) or c_dur > max(int(target_duration * 2.5) + 120, 900):
             return score - 0.5, False, f"duration_mismatch(target={target_duration},cand={c_dur})"
+        if diff <= max(25, int(target_duration * 0.2)):
+            score += 0.16
+        elif diff > max(90, int(target_duration * 0.55)):
+            score -= 0.08
 
-    # Boost original non-karaoke full recordings slightly cleanly
+    # Boost original recordings and Topic / Audio uploads (more reliably embeddable) slightly cleanly
     if not (cand_vars & _DERIVATIVE_VARIANTS):
         score += 0.08
+    if "topic" in cand_artist.lower() or cand.get("provider") == "direct":
+        score += 0.06
 
-    if f1 < 0.68 and not exact_phrase:
+    if f1 < 0.65 and not exact_phrase and not is_subset_short:
         return score, False, f"low_f1({f1:.2f})"
 
     return score, True, "matched"
@@ -1628,7 +1979,7 @@ def find_alternative_sources(
         if candidates:
             candidates = _enrich_yt_candidates_oembed(
                 candidates,
-                max_check=min(14, len(candidates)),
+                max_check=min(22, len(candidates)),
                 force_non_ascii_or_missing_author=False,
             )
         else:
@@ -1714,9 +2065,9 @@ def find_alternative_sources(
                 break
 
     # Full-length tier ONLY: Quota-Free YouTube (>35s embeddable), Audius (>35s), Internet Archive (>35s)
-    _collect(buckets.get("yt", []), embed_yt, max_keep=8, full_length_only=True)
-    _collect(buckets.get("aud", []), direct_full, max_keep=3, full_length_only=True)
-    _collect(buckets.get("ia", []), direct_full, max_keep=2, full_length_only=True)
+    _collect(buckets.get("yt", []), embed_yt, max_keep=12, full_length_only=True)
+    _collect(buckets.get("aud", []), direct_full, max_keep=4, full_length_only=True)
+    _collect(buckets.get("ia", []), direct_full, max_keep=3, full_length_only=True)
 
     # Separate promotional 30s preview tier (explicitly labelled; never mixed into full-length alternatives)
     _collect(buckets.get("it", []), preview_alts, max_keep=3, full_length_only=False)
@@ -1734,7 +2085,7 @@ def find_alternative_sources(
         for _, t in embed_sp
     ]
     return {
-        "alternatives": full_length_ordered[:10],
+        "alternatives": full_length_ordered[:15],
         "previews": promo_previews[:4],
         "rejected": rejected_log[:20],
         "warnings": yt_warnings,

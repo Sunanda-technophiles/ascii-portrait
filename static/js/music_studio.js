@@ -254,6 +254,12 @@
           const st = typeof this.player.getPlayerState === "function" ? this.player.getPlayerState() : -1;
           if (st === -1 || st === 5) {
             this._playing = false;
+            if (track._isFallbackAttempt && this.callbacks.onRestricted) {
+              const target = this._activeTrack || track;
+              this._destroyPlayer();
+              this.callbacks.onRestricted(target, "Alternative YouTube source did not start playback.");
+              return;
+            }
             if (this.callbacks.onPlaybackState) {
               this.callbacks.onPlaybackState(
                 "paused",
@@ -262,7 +268,7 @@
             }
           }
         } catch (_) {}
-      }, 2800);
+      }, track && track._isFallbackAttempt ? 4200 : 2800);
     }
 
     _ensurePlayer(track, volume, muted) {
@@ -384,6 +390,9 @@
                       this._pendingForcePlay = false;
                       try {
                         this.player.playVideo();
+                        if (this._activeTrack && this._activeTrack._isFallbackAttempt) {
+                          this._scheduleAutoplayCheck(this._activeTrack);
+                        }
                         return;
                       } catch (_) {}
                     }
@@ -1124,7 +1133,7 @@
 
     _wireAudioEvents(el) {
       el.addEventListener("loadstart", () => {
-        if (el !== this.audio) return;
+        if (el !== this.audio || (!el.paused && el.readyState >= 3)) return;
         if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
       });
       el.addEventListener("waiting", () => {
@@ -1133,6 +1142,11 @@
       });
       el.addEventListener("canplay", () => {
         if (el !== this.audio || el.paused || el.ended || el.currentTime <= 0) return;
+        this._playing = true;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+      });
+      el.addEventListener("canplaythrough", () => {
+        if (el !== this.audio || el.paused || el.ended) return;
         this._playing = true;
         if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
       });
@@ -1153,6 +1167,13 @@
         this._playing = true;
         if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
         else if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
+      });
+      el.addEventListener("timeupdate", () => {
+        if (el !== this.audio || el.paused || el.ended) return;
+        if (!this._playing && el.readyState >= 2 && el.currentTime > 0) {
+          this._playing = true;
+          if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+        }
       });
       el.addEventListener("pause", () => {
         if (el !== this.audio) return;
@@ -1223,9 +1244,23 @@
         this.audioEngine.resumeContext();
       }
 
-      // Same-origin/blob/data/CORS-enabled streams use corsAudio (+ live Web Audio FFT);
+      // Same-origin, blob:, data:, or cached/detected CORS-enabled streams use corsAudio (+ live Web Audio FFT);
       // non-CORS streams use plainAudio without preflight errors.
-      const useCors = !opts.forcePlain && (sameOrigin || Boolean(track.corsLiveFft)) && Boolean(this.audioEngine);
+      let corsAllowed = sameOrigin || Boolean(track.corsLiveFft);
+      if (!opts.forcePlain && !corsAllowed && this.audioEngine && /^https?:\/\//i.test(streamUrl)) {
+        if (this._corsCache.has(streamUrl)) {
+          corsAllowed = Boolean(this._corsCache.get(streamUrl));
+        } else {
+          try {
+            corsAllowed = await this.audioEngine.prepareDirectAudioElement(this.corsAudio, streamUrl);
+          } catch (_) {
+            corsAllowed = false;
+          }
+          if (this._corsCache.size > 80) this._corsCache.clear();
+          this._corsCache.set(streamUrl, corsAllowed);
+        }
+      }
+      const useCors = !opts.forcePlain && corsAllowed && Boolean(this.audioEngine);
       const nextEl = useCors ? this.corsAudio : this.plainAudio;
       const prevEl = nextEl === this.corsAudio ? this.plainAudio : this.corsAudio;
       prevEl.pause();
@@ -1260,6 +1295,9 @@
       try {
         await this.audio.play();
         this._playing = true;
+        if (!this.audio.paused && !this.audio.ended && this.callbacks.onPlaybackState) {
+          this.callbacks.onPlaybackState("playing");
+        }
       } catch (err) {
         this._playing = false;
         if (err && err.name === "NotAllowedError") {
@@ -1399,6 +1437,7 @@
     constructor(options = {}) {
       this.options = options || {};
       this.onStatus = typeof options.onStatus === "function" ? options.onStatus : () => {};
+      this.onSpaceConfigChange = typeof options.onSpaceConfigChange === "function" ? options.onSpaceConfigChange : null;
 
       const saved = this._loadState();
       this.trackRefs = saved.trackRefs && typeof saved.trackRefs === "object" ? saved.trackRefs : {};
@@ -1454,6 +1493,16 @@
       for (const [k, defVal] of Object.entries(defaultViz)) {
         this.vizConfig[k] = { ...defVal, ...(savedViz[k] && typeof savedViz[k] === "object" ? savedViz[k] : {}) };
       }
+      this.vizStyle =
+        typeof saved.vizStyle === "string" && ["bars", "waves", "circular", "particles", "neon", "galaxy"].includes(saved.vizStyle)
+          ? saved.vizStyle
+          : "bars";
+      this._prevVizStyle = this.vizStyle;
+      this._vizTransition = 1.0;
+      this._vizLastFrameAt = 0;
+      this._vizStageState = global.AudioVisualizerEngine
+        ? global.AudioVisualizerEngine.createStageState()
+        : { galaxyAngle: 0, particles: [] };
       this.vizPanelOpen = false;
       this.audioEngine = global.AudioVisualizerEngine ? new global.AudioVisualizerEngine() : null;
 
@@ -1501,7 +1550,7 @@
       this._suppressDiskClick = false;
       this._lastAudioSampleSec = -1;
       this._lastAudioFrame = null;
-      this.specPeaks = new Float32Array(48);
+      this.specPeaks = new Float32Array(64);
       this.rafId = null;
 
       this.registry = new SourceAdapterRegistry();
@@ -1514,6 +1563,9 @@
       if (global.SpaceEnvironmentRenderer && this.dom.ambientCanvas) {
         this.spaceRenderer = new global.SpaceEnvironmentRenderer(this.dom.ambientCanvas, this.spaceConfig);
         this.spaceRenderer.setVizConfig(this.vizConfig);
+        if (typeof this.spaceRenderer.setVizStyle === "function") {
+          this.spaceRenderer.setVizStyle(this.vizStyle);
+        }
       }
       this._syncSpaceControlsUI();
       this._renderVizControlsList();
@@ -1595,6 +1647,7 @@
             diskExpanded: this.diskExpanded,
             floatingLibOpen: this.floatingLibOpen,
             diskPosition: this.diskPosition,
+            vizStyle: this.vizStyle,
             introMusicConfig: this.introMusicConfig,
             spaceConfig: this.spaceConfig,
             vizConfig: this.vizConfig,
@@ -1995,6 +2048,7 @@
             <div class="ms-showcase glass-card">
               <div class="ms-media-stage" id="msMediaStage">
                 <div class="ms-artwork-stage" id="msArtworkStage">
+                  <canvas class="ms-artwork-viz-canvas" id="msArtworkVizCanvas" width="320" height="320" aria-hidden="true"></canvas>
                   <div class="ms-artwork-halo" id="msArtworkHalo"></div>
                   <div class="ms-artwork-frame" id="msArtworkFrame">
                     <img id="msMainArtwork" src="${FALLBACK_ART_SVG}" alt="Album artwork" />
@@ -2013,8 +2067,18 @@
               </div>
 
               <div class="ms-viz-stage-wrap">
-                <div class="ms-showcase-telemetry" id="msShowcaseTelemetry">○ Standby</div>
-                <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="520" height="58"></canvas>
+                <div class="ms-viz-head-row">
+                  <div class="ms-viz-style-pills" id="msVizStyleBar" role="group" aria-label="Visualizer Style">
+                    <button type="button" class="ms-viz-style-pill active" data-viz-style="bars">Bars</button>
+                    <button type="button" class="ms-viz-style-pill" data-viz-style="waves">Waves</button>
+                    <button type="button" class="ms-viz-style-pill" data-viz-style="circular">Circular</button>
+                    <button type="button" class="ms-viz-style-pill" data-viz-style="particles">Particles</button>
+                    <button type="button" class="ms-viz-style-pill" data-viz-style="neon">Neon EQ</button>
+                    <button type="button" class="ms-viz-style-pill" data-viz-style="galaxy">Galaxy</button>
+                  </div>
+                  <div class="ms-showcase-telemetry" id="msShowcaseTelemetry">○ Standby</div>
+                </div>
+                <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="640" height="96"></canvas>
               </div>
 
               <div class="ms-track-meta">
@@ -2255,6 +2319,8 @@
 
       this.dom = {
         ambientCanvas: document.getElementById("msAmbientCanvas"),
+        artworkVizCanvas: document.getElementById("msArtworkVizCanvas"),
+        vizStyleBar: document.getElementById("msVizStyleBar"),
         vizCanvas: document.getElementById("msVisualizerCanvas"),
         mediaStage: document.getElementById("msMediaStage"),
         artworkStage: document.getElementById("msArtworkStage"),
@@ -2709,6 +2775,47 @@
       this.overlay.setAttribute("data-space-env", cfg.environment || "moon");
     }
 
+    _emitSpaceConfigChange(fromUserAction = true) {
+      const snapshot = { ...this.spaceConfig };
+      if (this.onSpaceConfigChange) {
+        try {
+          this.onSpaceConfigChange(snapshot, this.vizConfig, Boolean(fromUserAction));
+        } catch (_) {}
+      }
+      try {
+        global.dispatchEvent(
+          new CustomEvent("musicStudioSpaceChange", {
+            detail: { spaceConfig: snapshot, vizConfig: this.vizConfig, fromUserAction: Boolean(fromUserAction) },
+          })
+        );
+      } catch (_) {}
+    }
+
+    syncExternalSpaceConfig(extCfg) {
+      if (!extCfg || typeof extCfg !== "object") return;
+      const next = {};
+      if (typeof extCfg.environment === "string" && extCfg.environment) {
+        next.environment = extCfg.environment;
+      }
+      if (typeof extCfg.planetPosition === "string" && extCfg.planetPosition) {
+        next.planetPosition = extCfg.planetPosition;
+      }
+      if (Number.isFinite(extCfg.planetSize)) next.planetSize = extCfg.planetSize;
+      if (Number.isFinite(extCfg.bgBrightness)) next.bgBrightness = extCfg.bgBrightness;
+      if (Number.isFinite(extCfg.particleDensity)) next.particleDensity = extCfg.particleDensity;
+      if (Number.isFinite(extCfg.nebulaIntensity)) next.nebulaIntensity = extCfg.nebulaIntensity;
+      if (Number.isFinite(extCfg.planetMovement)) next.rotationSpeed = extCfg.planetMovement;
+      else if (Number.isFinite(extCfg.rotationSpeed)) next.rotationSpeed = extCfg.rotationSpeed;
+      if (Number.isFinite(extCfg.starDensity)) next.starDensity = extCfg.starDensity;
+      if (Number.isFinite(extCfg.glowIntensity)) next.glowIntensity = extCfg.glowIntensity;
+      this.spaceConfig = { ...this.spaceConfig, ...next };
+      if (this.spaceRenderer) {
+        this.spaceRenderer.setConfig(next);
+      }
+      this._saveState();
+      this._syncSpaceControlsUI();
+    }
+
     _updateSpaceConfig(partial, statusText = null) {
       this.spaceConfig = { ...this.spaceConfig, ...partial };
       if (this.spaceRenderer) {
@@ -2716,6 +2823,7 @@
       }
       this._saveState();
       this._syncSpaceControlsUI();
+      this._emitSpaceConfigChange(true);
       if (statusText) this.onStatus(statusText);
     }
 
@@ -3069,6 +3177,14 @@
       }
       if (this.dom.vizCloseBtn) {
         this.dom.vizCloseBtn.addEventListener("click", () => this._toggleVizPanel(false));
+      }
+      if (this.dom.vizStyleBar) {
+        this._syncVizStyleUI();
+        this.dom.vizStyleBar.querySelectorAll("[data-viz-style]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            this.setVisualizerStyle(btn.getAttribute("data-viz-style"));
+          });
+        });
       }
       if (this.dom.vizAllOnBtn) {
         this.dom.vizAllOnBtn.addEventListener("click", () => {
@@ -3435,7 +3551,8 @@
           if (parts.length >= 2) videoId = parts[1].trim();
         }
 
-        const validList = /^[A-Za-z0-9_-]{6,80}$/.test(listId) ? listId : "";
+        const isYtMix = /^RD/i.test(listId);
+        const validList = !isYtMix && /^[A-Za-z0-9_-]{6,80}$/.test(listId) ? listId : "";
         if (pathClean === "/playlist" && validList) {
           return {
             id: `yt_playlist_${validList}`,
@@ -3941,6 +4058,7 @@
 
       this._saveState();
       this._syncSpaceControlsUI();
+      this._emitSpaceConfigChange(true);
       this._renderVizControlsList();
       this._syncSettingsUI();
       this._renderTrackInfo();
@@ -4213,12 +4331,13 @@
       this._syncTransportUI();
       this._ensureTickerRunning();
 
+      const playPayload = isOverride ? { ...track, _isFallbackAttempt: true } : track;
       const useFadeIn = (opts.fadeIn !== undefined ? opts.fadeIn : this.introMusicConfig.fadeIn) && !this.muted;
       if (useFadeIn && typeof adapter.fadeTo === "function") {
-        adapter.play(track, 0, { volume: 0.02, muted: this.muted });
+        adapter.play(playPayload, 0, { volume: 0.02, muted: this.muted });
         adapter.fadeTo(0.02, this.volume, 1400, this.muted);
       } else {
-        adapter.play(track, 0, { volume: this.volume, muted: this.muted });
+        adapter.play(playPayload, 0, { volume: this.volume, muted: this.muted });
       }
     }
 
@@ -5171,6 +5290,33 @@
       }
     }
 
+    setVisualizerStyle(styleId) {
+      const valid = ["bars", "waves", "circular", "particles", "neon", "galaxy"];
+      if (!valid.includes(styleId) || styleId === this.vizStyle) return;
+      this._prevVizStyle = this.vizStyle;
+      this.vizStyle = styleId;
+      this._vizTransition = 0.0;
+      if (this.spaceRenderer && typeof this.spaceRenderer.setVizStyle === "function") {
+        this.spaceRenderer.setVizStyle(this.vizStyle);
+      }
+      if (typeof this.options.onVizStyleChange === "function") {
+        this.options.onVizStyleChange(this.vizStyle);
+      }
+      this._syncVizStyleUI();
+      this._saveState();
+      const meta = global.AudioVisualizerEngine && global.AudioVisualizerEngine.VIZ_STYLES
+        ? global.AudioVisualizerEngine.VIZ_STYLES.find((s) => s.id === styleId)
+        : null;
+      if (meta) this.onStatus(`Visualizer: ${meta.label}`);
+    }
+
+    _syncVizStyleUI() {
+      if (!this.dom || !this.dom.vizStyleBar) return;
+      this.dom.vizStyleBar.querySelectorAll("[data-viz-style]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-viz-style") === this.vizStyle);
+      });
+    }
+
     sampleAudioFrame(tNowSec) {
       if (this._lastAudioFrame && Math.abs(tNowSec - this._lastAudioSampleSec) < 0.006) {
         return this._lastAudioFrame;
@@ -5178,19 +5324,32 @@
       this._lastAudioSampleSec = tNowSec;
       const pb = this._getPlaybackTrack();
       const provider = pb ? pb.provider : "none";
+      const adapter = this._getActiveAdapter();
+      const st = adapter && typeof adapter.getState === "function" ? adapter.getState() : null;
+      const playbackMeta = {
+        volume: this.volume,
+        muted: this.muted,
+        currentTime: st ? Number(st.currentTime) || 0 : 0,
+      };
       const frame = this.audioEngine
-        ? this.audioEngine.sample(tNowSec, this.isPlaying, provider)
+        ? this.audioEngine.sample(tNowSec, this.isPlaying, provider, playbackMeta)
         : {
             playing: this.isPlaying,
             mode: "standby",
             reason: "Standby",
+            subBass: 0.06,
             bass: 0.08,
+            lowMid: 0.08,
+            vocals: 0.07,
             mid: 0.08,
             treble: 0.06,
             energy: this.isPlaying ? 0.4 : 0.1,
+            centroid: 0.35,
             beat: false,
             beatPulse: 0,
             bins: this.specPeaks,
+            peaks: this.specPeaks,
+            waveform: new Float32Array(128),
           };
       this._lastAudioFrame = frame;
       if (this.dom && this.dom.floatTelemetry) {
@@ -5209,12 +5368,114 @@
       return frame;
     }
 
+    _drawVisualizerStylePass(ctx, vw, vh, styleId, audioFrame, tNow, dt, alpha) {
+      if (alpha <= 0.01 || !global.AudioVisualizerEngine || typeof global.AudioVisualizerEngine.drawStageStyle !== "function") {
+        return;
+      }
+      global.AudioVisualizerEngine.drawStageStyle(
+        ctx,
+        0,
+        0,
+        vw,
+        vh,
+        styleId,
+        audioFrame,
+        tNow,
+        dt,
+        this._vizStageState,
+        alpha,
+        { mirrorBars: false, maxBars: 56, barGap: 3, ampScale: 1.0 }
+      );
+    }
+
+    _renderArtworkCircularSpectrum(audioFrame, tNow) {
+      const ac = this.dom && this.dom.artworkVizCanvas;
+      if (!ac) return;
+      const ctx = ac.getContext("2d");
+      const w = ac.width;
+      const h = ac.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const isCircular = this.vizStyle === "circular" || this._prevVizStyle === "circular";
+      const circSpaceEnabled = Boolean(this.vizConfig && this.vizConfig.circularSpectrum && this.vizConfig.circularSpectrum.enabled);
+      if (!isCircular && !circSpaceEnabled && !this.isPlaying) return;
+
+      const styleWeight = this.vizStyle === "circular"
+        ? (this._vizTransition < 1 ? this._vizTransition : 1)
+        : (this._prevVizStyle === "circular" ? 1 - this._vizTransition : (circSpaceEnabled ? 0.48 : 0.22));
+      if (styleWeight <= 0.02) return;
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const innerR = w * 0.35;
+      const bass = Number(audioFrame.bass ?? 0.06);
+      const treble = Number(audioFrame.treble ?? 0.05);
+      const beatPulse = Number(audioFrame.beatPulse ?? 0);
+      const bins = audioFrame.bins || this.specPeaks;
+      const rays = 72;
+
+      ctx.save();
+      ctx.globalAlpha = styleWeight;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+
+      // Sub-bass pulsing aura ring around album cover
+      const haloR = innerR * (1.04 + bass * 0.14 + beatPulse * 0.08);
+      const ringGrad = ctx.createRadialGradient(cx, cy, innerR * 0.86, cx, cy, haloR * 1.32);
+      ringGrad.addColorStop(0, `rgba(176, 146, 255, ${0.08 + bass * 0.25})`);
+      ringGrad.addColorStop(0.55, `rgba(255, 214, 146, ${0.05 + beatPulse * 0.18})`);
+      ringGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloR * 1.32, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < rays; i++) {
+        const ang = (i / rays) * Math.PI * 2 + tNow * (0.28 + bass * 0.35);
+        const sym = i < rays / 2 ? i / (rays / 2) : (rays - 1 - i) / (rays / 2);
+        const bIdx = Math.min(bins.length - 1, Math.floor(sym * (bins.length - 1)));
+        const val = Math.max(0.04, bins[bIdx] || 0.04);
+        const len = 3 + val * (w * 0.145) * (audioFrame.playing ? 1.0 + bass * 0.28 : 0.3);
+        const cA = Math.cos(ang);
+        const sA = Math.sin(ang);
+        const x1 = cx + cA * haloR;
+        const y1 = cy + sA * haloR;
+        const x2 = cx + cA * (haloR + len);
+        const y2 = cy + sA * (haloR + len);
+
+        ctx.strokeStyle = sym < 0.35
+          ? `rgba(255, 218, 142, ${0.32 + val * 0.62})`
+          : `rgba(164, 198, 255, ${0.28 + val * 0.62})`;
+        ctx.lineWidth = sym < 0.35 ? 2.4 : 1.7;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        if (val > 0.56 || (sym > 0.72 && treble > 0.35)) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.4 + val * 0.55})`;
+          ctx.beginPath();
+          ctx.arc(x2, y2, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
     _renderVisualizers(tNow) {
       if (!this.isExpanded) return;
+
+      const dt = this._vizLastFrameAt > 0 ? Math.min(0.06, Math.max(0.001, tNow - this._vizLastFrameAt)) : 0.016;
+      this._vizLastFrameAt = tNow;
+
+      if (this._vizTransition < 1.0) {
+        this._vizTransition = Math.min(1.0, this._vizTransition + dt * 2.4);
+      }
 
       const audioFrame = this.sampleAudioFrame(tNow);
 
       const bins = audioFrame.bins.length;
+      if (this.specPeaks.length !== bins) this.specPeaks = new Float32Array(bins);
       for (let i = 0; i < bins; i++) {
         this.specPeaks[i] = audioFrame.bins[i];
       }
@@ -5237,7 +5498,7 @@
               audioFrame.mode === "live_fft"
                 ? "● Live Web Audio FFT"
                 : audioFrame.mode === "fallback"
-                  ? "◐ Fallback Sync (Source Restricted)"
+                  ? "◐ Playback Sync (PCM Restricted)"
                   : "○ Standby";
             this.dom.showcaseTelemetry.className = `ms-showcase-telemetry m-${audioFrame.mode}`;
           }
@@ -5249,29 +5510,22 @@
         if (this.dom.meterTreble) this.dom.meterTreble.style.width = Math.round(audioFrame.treble * 100) + "%";
       }
 
+      // Circular spectrum around album artwork stage
+      this._renderArtworkCircularSpectrum(audioFrame, tNow);
+
       const vc = this.dom.vizCanvas;
-      const vctx = vc.getContext("2d");
-      const vw = vc.width;
-      const vh = vc.height;
-      vctx.clearRect(0, 0, vw, vh);
+      if (vc) {
+        const vctx = vc.getContext("2d");
+        const vw = vc.width;
+        const vh = vc.height;
+        vctx.clearRect(0, 0, vw, vh);
 
-      const barGap = 4;
-      const barW = (vw - barGap * (bins - 1)) / bins;
-      const grad = vctx.createLinearGradient(0, vh, 0, 0);
-      grad.addColorStop(0.0, "rgba(132, 102, 255, 0.38)");
-      grad.addColorStop(0.55, "rgba(176, 152, 255, 0.85)");
-      grad.addColorStop(1.0, "rgba(235, 240, 255, 0.98)");
-      vctx.fillStyle = grad;
-
-      for (let i = 0; i < bins; i++) {
-        const amp = Math.max(0.04, Math.min(1.0, this.specPeaks[i]));
-        const bh = Math.max(3, amp * (vh - 8));
-        const x = i * (barW + barGap);
-        const y = vh - bh;
-        vctx.beginPath();
-        if (vctx.roundRect) vctx.roundRect(x, y, barW, bh, 2);
-        else vctx.rect(x, y, barW, bh);
-        vctx.fill();
+        const mix = this._vizTransition;
+        const sm = mix * mix * (3 - 2 * mix);
+        if (sm < 0.999 && this._prevVizStyle !== this.vizStyle) {
+          this._drawVisualizerStylePass(vctx, vw, vh, this._prevVizStyle, audioFrame, tNow, dt, 1.0 - sm);
+        }
+        this._drawVisualizerStylePass(vctx, vw, vh, this.vizStyle, audioFrame, tNow, dt, sm);
       }
 
       if (this.spaceRenderer) {
