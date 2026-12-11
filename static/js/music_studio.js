@@ -755,7 +755,15 @@
       this.isPlaying = false;
       this.isExpanded = false;
       this.miniVisible = true;
-      this.floatingLibOpen = false;
+      this.diskExpanded = Boolean(saved.diskExpanded);
+      this.floatingLibOpen = Boolean(saved.floatingLibOpen);
+      this.diskPosition = saved.diskPosition && Number.isFinite(saved.diskPosition.left) && Number.isFinite(saved.diskPosition.top)
+        ? saved.diskPosition
+        : null;
+      this._diskWaves = [];
+      this._diskSparks = this._initDiskSparks();
+      this._lastDiskBeatAt = 0;
+      this._suppressDiskClick = false;
       this._lastAudioSampleSec = -1;
       this._lastAudioFrame = null;
       this.specPeaks = new Float32Array(48);
@@ -774,6 +782,7 @@
       this._syncSpaceControlsUI();
       this._renderVizControlsList();
       this._syncSettingsUI();
+      this._applyDiskPosition();
       this._mountAdapters();
       this._bindDOMEvents();
       this._bindIntroContinuity();
@@ -814,6 +823,9 @@
             shuffle: this.shuffle,
             repeatMode: this.repeatMode,
             selectedMood: this.selectedMood,
+            diskExpanded: this.diskExpanded,
+            floatingLibOpen: this.floatingLibOpen,
+            diskPosition: this.diskPosition,
             introMusicConfig: this.introMusicConfig,
             spaceConfig: this.spaceConfig,
             vizConfig: this.vizConfig,
@@ -1277,24 +1289,25 @@
       `;
       document.body.appendChild(this.overlay);
 
-      // Floating Mini Music Player
+      // Floating Circular Vinyl Music Disk Player (Lower-Left Portrait Experience)
       this.miniPlayer = document.createElement("aside");
       this.miniPlayer.id = "msMiniPlayer";
-      this.miniPlayer.className = "ms-mini-player";
-      this.miniPlayer.setAttribute("aria-label", "Floating Music Control Panel");
+      this.miniPlayer.className = "ms-mini-player ms-disk-player";
+      this.miniPlayer.setAttribute("aria-label", "Floating Circular Music Disk Player");
       this.miniPlayer.innerHTML = `
+        <!-- Floating Glassmorphic Playlist / Search / Mood Drawer -->
         <div class="ms-float-lib-drawer" id="msFloatLibDrawer" aria-hidden="true">
           <div class="ms-float-lib-head">
-            <span>Floating Music Panel</span>
+            <span>Track Queue &amp; Discovery</span>
             <span class="ms-float-telemetry" id="msFloatTelemetry">○ Standby</span>
           </div>
           <div class="ms-float-search-row">
-            <input type="text" id="msFloatSearchInput" placeholder="Search YouTube / Spotify or filter..." aria-label="Search music" />
+            <input type="text" id="msFloatSearchInput" placeholder="Search songs / artists (YouTube · Spotify)..." aria-label="Search music" />
             <button type="button" class="ms-pl-btn" id="msFloatSearchGoBtn">Search</button>
           </div>
           <div class="ms-float-search-row">
             <input type="url" id="msFloatUrlInput" placeholder="Paste YouTube, Spotify, or MP3/WAV/OGG link..." aria-label="Paste music URL" />
-            <button type="button" class="ms-pl-btn" id="msFloatUrlGoBtn" title="Play & Add to Playlist">Play</button>
+            <button type="button" class="ms-pl-btn" id="msFloatUrlGoBtn" title="Play &amp; Add to Playlist">Play</button>
           </div>
           <div class="ms-float-mood-row" id="msFloatMoodBar">
             ${MUSIC_MOODS.map((m) => `<button type="button" class="ms-mood-chip" data-float-mood="${m.id}">${escapeHtml(m.label)}</button>`).join("")}
@@ -1309,30 +1322,70 @@
           <div class="ms-float-list" id="msFloatTrackList"></div>
         </div>
 
-        <div class="ms-mini-progress-bar">
-          <div class="ms-mini-progress-fill" id="msMiniFill"></div>
-          <input class="ms-mini-seek" id="msMiniSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Mini player progress" />
-        </div>
-        <div class="ms-mini-body">
-          <button type="button" class="ms-mini-art-btn" id="msMiniExpandArtBtn" title="Toggle Search & Playlists">
-            <img id="msMiniArtwork" src="${FALLBACK_ART_SVG}" alt="Track artwork" />
-            <span class="ms-mini-eq"><i></i><i></i><i></i></span>
-          </button>
-          <div class="ms-mini-info" id="msMiniInfoClick" title="Toggle Search & Playlists">
-            <div class="ms-mini-title" id="msMiniTitle">Music Studio</div>
-            <div class="ms-mini-artist" id="msMiniArtist">Search · Playlists · Moods</div>
+        <div class="ms-disk-dock-row">
+          <!-- 1. Circular Rotating Vinyl Music Disk + Audio-Reactive Canvas Ring -->
+          <div class="ms-disk-orb-wrap" id="msDiskOrbWrap" title="Click disk to expand/minimize · Drag to move">
+            <canvas class="ms-disk-ring-canvas" id="msDiskRingCanvas" width="204" height="204" aria-hidden="true"></canvas>
+            <button type="button" class="ms-disk-orb" id="msDiskOrbBtn" aria-label="Expand or minimize music controls">
+              <span class="ms-disk-spinner" id="msDiskSpinner">
+                <img id="msMiniArtwork" src="${FALLBACK_ART_SVG}" alt="Album artwork" />
+                <span class="ms-disk-grooves" aria-hidden="true"></span>
+                <span class="ms-disk-spindle" aria-hidden="true"></span>
+              </span>
+              <span class="ms-disk-hover-glyph" aria-hidden="true">
+                <span class="ms-mini-eq"><i></i><i></i><i></i></span>
+              </span>
+            </button>
           </div>
-          <div class="ms-mini-controls">
-            <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous">⏮</button>
-            <button type="button" class="ms-mini-btn ms-mini-play" id="msMiniPlayBtn" title="Play / Pause">▶</button>
-            <button type="button" class="ms-mini-btn" id="msMiniNextBtn" title="Next">⏭</button>
-          </div>
-          <div class="ms-mini-right">
-            <button type="button" class="ms-mini-btn ms-mini-vol-icon" id="msMiniMuteBtn" title="Mute / Unmute">🔊</button>
-            <input class="ms-mini-vol" id="msMiniVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Mini volume" />
-            <button type="button" class="ms-mini-btn" id="msMiniLibBtn" title="Search & Playlists">☰</button>
-            <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Open Fullscreen Music Studio">⤢</button>
-            <button type="button" class="ms-mini-btn" id="msMiniCloseBtn" title="Hide Floating Music Panel">✕</button>
+
+          <!-- 2 & 3. Translucent Song Info + Compact Controls Beside the Disk -->
+          <div class="ms-disk-card glass-card">
+            <div class="ms-disk-top-pills">
+              <div class="ms-disk-status-wrap" id="msDiskDragHandle" title="Drag player anywhere">
+                <span class="ms-disk-status-badge" id="msDiskStatusBadge">STANDBY</span>
+                <span class="ms-disk-source-badge" id="msDiskSourceBadge">EXTERNAL</span>
+              </div>
+              <div class="ms-disk-pill-actions">
+                <button type="button" class="ms-mini-btn" id="msMiniLibBtn" title="Toggle Playlist &amp; Search">☰</button>
+                <button type="button" class="ms-mini-btn" id="msMiniExpandControlsBtn" title="Expand / Minimize Controls">▾</button>
+                <button type="button" class="ms-mini-btn" id="msMiniCloseBtn" title="Hide Music Player (Audio keeps playing)">✕</button>
+              </div>
+            </div>
+
+            <div class="ms-mini-info" id="msMiniInfoClick" title="Click to expand or minimize">
+              <div class="ms-mini-title" id="msMiniTitle">Cosmic Music Disk</div>
+              <div class="ms-mini-artist" id="msMiniArtist">Click disk or ☰ to choose a track</div>
+              <div class="ms-disk-next" id="msDiskNextTrack" style="display:none;"></div>
+            </div>
+
+            <!-- Compact Transport Row -->
+            <div class="ms-disk-controls-row">
+              <div class="ms-mini-controls">
+                <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous">⏮</button>
+                <button type="button" class="ms-mini-btn ms-mini-play" id="msMiniPlayBtn" title="Play / Pause">▶</button>
+                <button type="button" class="ms-mini-btn" id="msMiniNextBtn" title="Next">⏭</button>
+              </div>
+              <div class="ms-mini-right">
+                <button type="button" class="ms-mini-btn ms-mini-vol-icon" id="msMiniMuteBtn" title="Mute / Unmute">🔊</button>
+                <input class="ms-mini-vol" id="msMiniVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Volume" />
+              </div>
+            </div>
+
+            <!-- Expanded Seek, Time & Extra Options (visible when disk is clicked / expanded) -->
+            <div class="ms-disk-expanded-extras" id="msDiskExpandedExtras">
+              <div class="ms-mini-progress-bar">
+                <div class="ms-mini-progress-fill" id="msMiniFill"></div>
+                <input class="ms-mini-seek" id="msMiniSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Playback progress" />
+              </div>
+              <div class="ms-disk-extra-row">
+                <span class="ms-disk-time" id="msDiskTime">0:00 / --:--</span>
+                <div class="ms-disk-extra-btns">
+                  <button type="button" class="ms-mini-btn" id="msFloatShuffleBtn" title="Toggle Shuffle">🔀</button>
+                  <button type="button" class="ms-mini-btn" id="msFloatRepeatBtn" title="Cycle Repeat">🔁</button>
+                  <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Open Full Studio View (⤢)">⤢</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -1450,13 +1503,137 @@
         floatMoodBar: document.getElementById("msFloatMoodBar"),
         floatPlSelect: document.getElementById("msFloatPlaylistSelect"),
         floatTrackList: document.getElementById("msFloatTrackList"),
+        diskOrbWrap: document.getElementById("msDiskOrbWrap"),
+        diskOrbBtn: document.getElementById("msDiskOrbBtn"),
+        diskSpinner: document.getElementById("msDiskSpinner"),
+        diskRingCanvas: document.getElementById("msDiskRingCanvas"),
+        diskDragHandle: document.getElementById("msDiskDragHandle"),
+        diskStatusBadge: document.getElementById("msDiskStatusBadge"),
+        diskSourceBadge: document.getElementById("msDiskSourceBadge"),
+        diskNextTrack: document.getElementById("msDiskNextTrack"),
+        diskExpandControlsBtn: document.getElementById("msMiniExpandControlsBtn"),
+        diskTime: document.getElementById("msDiskTime"),
+        floatShuffleBtn: document.getElementById("msFloatShuffleBtn"),
+        floatRepeatBtn: document.getElementById("msFloatRepeatBtn"),
       };
+    }
+
+    _initDiskSparks() {
+      const out = [];
+      for (let i = 0; i < 24; i++) {
+        out.push({
+          angle: (i / 24) * Math.PI * 2,
+          speed: (0.28 + (i % 5) * 0.14) * (i % 2 === 0 ? 1 : -1),
+          dist: 0.72 + (i % 4) * 0.08,
+          size: 1.1 + (i % 3) * 0.75,
+          phase: i * 0.7,
+        });
+      }
+      return out;
+    }
+
+    _applyDiskPosition() {
+      if (!this.miniPlayer) return;
+      if (this.diskPosition && global.innerWidth > 640) {
+        const w = this.miniPlayer.offsetWidth || 340;
+        const h = this.miniPlayer.offsetHeight || 130;
+        const left = Math.max(12, Math.min(global.innerWidth - w - 12, this.diskPosition.left));
+        const top = Math.max(12, Math.min(global.innerHeight - h - 12, this.diskPosition.top));
+        this.miniPlayer.style.left = left + "px";
+        this.miniPlayer.style.top = top + "px";
+        this.miniPlayer.style.bottom = "auto";
+      } else {
+        this.miniPlayer.style.left = "";
+        this.miniPlayer.style.top = "";
+        this.miniPlayer.style.bottom = "";
+      }
+    }
+
+    _bindDiskDrag() {
+      if (!this.miniPlayer) return;
+      let dragging = false;
+      let moved = false;
+      let startX = 0;
+      let startY = 0;
+      let origLeft = 0;
+      let origTop = 0;
+
+      const onDown = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        const target = e.target;
+        if (target && target.closest("input, select, .ms-float-list, .ms-float-search-row")) return;
+        const allowDrag = target && target.closest("#msDiskOrbBtn, #msDiskDragHandle, .ms-disk-card");
+        if (!allowDrag) return;
+        // Let buttons inside controls click normally unless drag threshold passed
+        if (target.closest("button") && !target.closest("#msDiskOrbBtn")) return;
+
+        dragging = true;
+        moved = false;
+        const rect = this.miniPlayer.getBoundingClientRect();
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = rect.left;
+        origTop = rect.top;
+      };
+
+      const onMove = (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) > 6) {
+          moved = true;
+          this._suppressDiskClick = true;
+          this.miniPlayer.classList.add("dragging");
+        }
+        if (moved) {
+          const w = this.miniPlayer.offsetWidth || 340;
+          const h = this.miniPlayer.offsetHeight || 130;
+          const nextL = Math.max(12, Math.min(global.innerWidth - w - 12, origLeft + dx));
+          const nextT = Math.max(12, Math.min(global.innerHeight - h - 12, origTop + dy));
+          this.diskPosition = { left: Math.round(nextL), top: Math.round(nextT) };
+          this._applyDiskPosition();
+        }
+      };
+
+      const onUp = () => {
+        if (!dragging) return;
+        dragging = false;
+        this.miniPlayer.classList.remove("dragging");
+        if (moved) {
+          this._saveState();
+          setTimeout(() => {
+            this._suppressDiskClick = false;
+          }, 80);
+        }
+      };
+
+      this.miniPlayer.addEventListener("pointerdown", onDown);
+      global.addEventListener("pointermove", onMove);
+      global.addEventListener("pointerup", onUp);
+      global.addEventListener("resize", () => this._applyDiskPosition());
+    }
+
+    toggleDiskExpanded(forceState = null) {
+      this.diskExpanded = forceState !== null ? Boolean(forceState) : !this.diskExpanded;
+      if (this.diskExpanded) {
+        this.miniVisible = true;
+      } else {
+        this.floatingLibOpen = false;
+        if (this.dom.floatLibDrawer) {
+          this.dom.floatLibDrawer.classList.remove("open");
+          this.dom.floatLibDrawer.setAttribute("aria-hidden", "true");
+        }
+      }
+      this._saveState();
+      this._syncTransportUI();
+      this._ensureTickerRunning();
     }
 
     toggleFloatingLibrary(forceState = null) {
       this.floatingLibOpen = forceState !== null ? Boolean(forceState) : !this.floatingLibOpen;
       if (this.floatingLibOpen) {
         this.miniVisible = true;
+        this.diskExpanded = true;
       }
       if (this.dom.floatLibDrawer) {
         this.dom.floatLibDrawer.classList.toggle("open", this.floatingLibOpen);
@@ -1465,7 +1642,9 @@
       if (this.dom.miniLibBtn) {
         this.dom.miniLibBtn.classList.toggle("active", this.floatingLibOpen);
       }
+      this._saveState();
       this._syncTransportUI();
+      this._ensureTickerRunning();
     }
 
     syncSfxVolume(vol, enabled) {
@@ -1689,32 +1868,51 @@
     }
 
     _bindDOMEvents() {
+      this._bindDiskDrag();
       if (this.navBtn) {
         this.navBtn.addEventListener("click", () => {
           if (this.isExpanded) {
             this.minimizeToPortrait();
           } else if (!this.miniVisible) {
             this.miniVisible = true;
-            this.toggleFloatingLibrary(true);
+            this.toggleDiskExpanded(true);
           } else {
-            this.toggleFloatingLibrary();
+            this.toggleDiskExpanded();
           }
         });
       }
       document.getElementById("msMinimizeBtn").addEventListener("click", () => this.minimizeToPortrait());
       document.getElementById("msCloseBtn").addEventListener("click", () => this.minimizeToPortrait());
       document.getElementById("msMiniExpandBtn").addEventListener("click", () => this.openOverlay());
+      if (this.dom.diskOrbBtn) {
+        this.dom.diskOrbBtn.addEventListener("click", () => {
+          if (this._suppressDiskClick) return;
+          this.toggleDiskExpanded();
+        });
+      }
+      if (this.dom.diskExpandControlsBtn) {
+        this.dom.diskExpandControlsBtn.addEventListener("click", () => this.toggleDiskExpanded());
+      }
       if (this.dom.miniLibBtn) {
         this.dom.miniLibBtn.addEventListener("click", () => this.toggleFloatingLibrary());
       }
-      document.getElementById("msMiniExpandArtBtn").addEventListener("click", () => this.toggleFloatingLibrary());
-      document.getElementById("msMiniInfoClick").addEventListener("click", () => this.toggleFloatingLibrary());
+      document.getElementById("msMiniInfoClick").addEventListener("click", () => {
+        if (this._suppressDiskClick) return;
+        this.toggleDiskExpanded();
+      });
       document.getElementById("msMiniCloseBtn").addEventListener("click", () => {
         this.floatingLibOpen = false;
         if (this.dom.floatLibDrawer) this.dom.floatLibDrawer.classList.remove("open");
         this.miniVisible = false;
         this._syncTransportUI();
+        this.onStatus("Music player hidden (playback continues)");
       });
+      if (this.dom.floatShuffleBtn) {
+        this.dom.floatShuffleBtn.addEventListener("click", () => this.dom.shuffleBtn.click());
+      }
+      if (this.dom.floatRepeatBtn) {
+        this.dom.floatRepeatBtn.addEventListener("click", () => this.dom.repeatBtn.click());
+      }
 
       // Floating Music Panel search, URL paste, moods, tabs & playlist controls
       if (this.dom.floatSearchGoBtn) {
@@ -2074,18 +2272,29 @@
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
         this.userHasInteracted = true;
         if (e.key === "u" || e.key === "U") {
-          this.toggleOverlay();
-        } else if (e.key === "Escape" && this.isExpanded) {
-          if (this.spacePanelOpen) {
-            this._toggleSpacePanel(false);
-          } else if (this.vizPanelOpen) {
-            this._toggleVizPanel(false);
-          } else if (this.settingsPanelOpen) {
-            this._toggleSettingsPanel(false);
-          } else {
+          if (this.isExpanded) {
             this.minimizeToPortrait();
+          } else if (!this.miniVisible) {
+            this.miniVisible = true;
+            this.toggleDiskExpanded(true);
+          } else {
+            this.toggleDiskExpanded();
           }
-        } else if (this.isExpanded) {
+        } else if (e.key === "Escape") {
+          if (this.isExpanded) {
+            if (this.spacePanelOpen) {
+              this._toggleSpacePanel(false);
+            } else if (this.vizPanelOpen) {
+              this._toggleVizPanel(false);
+            } else if (this.settingsPanelOpen) {
+              this._toggleSettingsPanel(false);
+            } else {
+              this.minimizeToPortrait();
+            }
+          } else if (this.diskExpanded) {
+            this.toggleDiskExpanded(false);
+          }
+        } else if (this.isExpanded || this.diskExpanded) {
           if (e.code === "Space") {
             e.preventDefault();
             this.togglePlay();
@@ -2608,9 +2817,23 @@
       this.dom.mainTitle.textContent = cur.title || "Untitled Track";
       this.dom.miniTitle.textContent = cur.title || "Untitled Track";
       this.dom.mainArtist.textContent = `${cur.artist || "External Artist"}${cur.album ? " · " + cur.album : ""}`;
-      this.dom.miniArtist.textContent = `${cur.artist || "External"} · ${cur.sourceLabel || cur.provider}`;
+      this.dom.miniArtist.textContent = cur.artist || "External Artist";
       this.dom.trackPlatform.textContent = (cur.sourceLabel || cur.provider || "EXTERNAL").toUpperCase();
       this.dom.trackPlatform.dataset.provider = cur.provider || "";
+      if (this.dom.diskSourceBadge) {
+        this.dom.diskSourceBadge.textContent = (cur.sourceLabel || cur.provider || "EXTERNAL").toUpperCase();
+      }
+      if (this.dom.diskNextTrack) {
+        const q = this._getPlaybackQueue();
+        const curIdx = q.findIndex((t) => t.id === cur.id);
+        const nxt = q.length > 1 ? q[(curIdx + 1) % q.length] : null;
+        if (nxt && nxt.id !== cur.id) {
+          this.dom.diskNextTrack.textContent = `Next: ${nxt.title}`;
+          this.dom.diskNextTrack.style.display = "block";
+        } else {
+          this.dom.diskNextTrack.style.display = "none";
+        }
+      }
 
       if (cur.externalUrl) {
         this.dom.openSourceLink.href = cur.externalUrl;
@@ -2783,6 +3006,18 @@
       const showMini = this.miniVisible && !this.isExpanded;
       this.miniPlayer.classList.toggle("visible", showMini);
       this.miniPlayer.classList.toggle("playing", this.isPlaying);
+      this.miniPlayer.classList.toggle("expanded", this.diskExpanded);
+      if (this.dom.diskStatusBadge) {
+        this.dom.diskStatusBadge.textContent = this.isPlaying ? "NOW PLAYING" : (this.currentTrackId ? "PAUSED" : "STANDBY");
+      }
+      if (this.dom.diskExpandControlsBtn) {
+        this.dom.diskExpandControlsBtn.textContent = this.diskExpanded ? "▴" : "▾";
+      }
+      if (this.dom.floatShuffleBtn) this.dom.floatShuffleBtn.classList.toggle("active", this.shuffle);
+      if (this.dom.floatRepeatBtn) this.dom.floatRepeatBtn.classList.toggle("active", this.repeatMode !== "off");
+      if (this.dom.floatLibDrawer) {
+        this.dom.floatLibDrawer.classList.toggle("open", this.floatingLibOpen && this.diskExpanded);
+      }
     }
 
     _updateProgressUI() {
@@ -2799,6 +3034,9 @@
       this.dom.mainSeek.style.setProperty("--seek-pct", (ratio * 100).toFixed(2) + "%");
       this.dom.timeCurrent.textContent = formatTime(pos);
       this.dom.timeTotal.textContent = dur > 0 ? formatTime(dur) : "--:--";
+      if (this.dom.diskTime) {
+        this.dom.diskTime.textContent = `${formatTime(pos)} / ${dur > 0 ? formatTime(dur) : "--:--"}`;
+      }
     }
 
     sampleAudioFrame(tNowSec) {
@@ -2925,15 +3163,109 @@
       }
     }
 
+    _renderDiskRing(tNow) {
+      const rc = this.dom && this.dom.diskRingCanvas;
+      if (!rc || !this.miniVisible || this.isExpanded) return;
+      const ctx = rc.getContext("2d");
+      const w = rc.width;
+      const h = rc.height;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const diskR = 46; // Matches 92px disk diameter cleanly
+      ctx.clearRect(0, 0, w, h);
+
+      const audio = this.sampleAudioFrame(tNow);
+      const reactGain = this.isPlaying ? Math.max(0.18, audio.energy) : 0.08;
+      const dt = 0.016;
+
+      // 1. Cosmic Golden + Violet + White Radial Glow Aura
+      const haloR = diskR * (1.62 + (this.isPlaying ? audio.bass * 0.42 + audio.beatPulse * 0.25 : 0.06 * Math.sin(tNow * 1.4)));
+      const aura = ctx.createRadialGradient(cx, cy, diskR * 0.85, cx, cy, haloR);
+      aura.addColorStop(0, `rgba(255, 222, 162, ${(0.22 + reactGain * 0.34).toFixed(3)})`);
+      aura.addColorStop(0.45, `rgba(162, 128, 255, ${(0.14 + reactGain * 0.24).toFixed(3)})`);
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Subtle Expanding Sound Waves around the circular disk
+      if (this.isPlaying && (audio.beat || (audio.bass > 0.42 && tNow - this._lastDiskBeatAt > 0.48)) && this._diskWaves.length < 4) {
+        this._lastDiskBeatAt = tNow;
+        this._diskWaves.push({ r: diskR * 1.04, alpha: 0.55 + audio.bass * 0.35 });
+      }
+      for (let i = this._diskWaves.length - 1; i >= 0; i--) {
+        const wv = this._diskWaves[i];
+        wv.r += dt * (42 + audio.bass * 36);
+        wv.alpha -= dt * 0.72;
+        if (wv.alpha <= 0.02 || wv.r > w * 0.49) {
+          this._diskWaves.splice(i, 1);
+          continue;
+        }
+        ctx.strokeStyle = `rgba(218, 206, 255, ${wv.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(cx, cy, wv.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 3. Audio-Reactive Outer Circular Spectrum Halo around the Disk
+      const count = 48;
+      const bins = audio.bins || this.specPeaks;
+      ctx.lineCap = "round";
+      for (let i = 0; i < count; i++) {
+        const bIdx = i < count / 2 ? Math.floor((i / (count / 2)) * bins.length) : Math.floor(((count - 1 - i) / (count / 2)) * bins.length);
+        const val = Math.max(0.03, Math.min(1.0, bins[bIdx] || 0.04));
+        const theta = (i / count) * Math.PI * 2 + (this.isPlaying ? tNow * 0.24 : 0);
+        const r1 = diskR + 4;
+        const beam = this.isPlaying ? 3 + val * 22 : 2.5 + 1.8 * Math.sin(tNow * 1.8 + i * 0.4);
+        const cosA = Math.cos(theta);
+        const sinA = Math.sin(theta);
+
+        ctx.strokeStyle =
+          i % 3 === 0
+            ? `rgba(255, 224, 168, ${(0.28 + val * 0.6).toFixed(3)})`
+            : i % 3 === 1
+              ? `rgba(240, 244, 255, ${(0.26 + val * 0.58).toFixed(3)})`
+              : `rgba(176, 146, 255, ${(0.28 + val * 0.62).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(cx + cosA * r1, cy + sinA * r1);
+        ctx.lineTo(cx + cosA * (r1 + beam), cy + sinA * (r1 + beam));
+        ctx.stroke();
+      }
+
+      // 4. Bass-Reactive Small Orbiting Particles around the Disk
+      for (let i = 0; i < this._diskSparks.length; i++) {
+        const sp = this._diskSparks[i];
+        const mul = this.isPlaying ? 1.0 + audio.energy * 1.4 : 0.3;
+        sp.angle += dt * sp.speed * mul;
+        const rad = diskR + 10 + sp.dist * (18 + (this.isPlaying ? audio.bass * 18 : 2));
+        const px = cx + Math.cos(sp.angle) * rad;
+        const py = cy + Math.sin(sp.angle) * rad;
+        const pAlpha = 0.28 + 0.45 * (0.5 + 0.5 * Math.sin(tNow * 2.4 + sp.phase)) + (this.isPlaying ? audio.beatPulse * 0.3 : 0);
+        ctx.fillStyle = i % 2 === 0
+          ? `rgba(255, 226, 174, ${Math.min(0.95, pAlpha).toFixed(3)})`
+          : `rgba(192, 168, 255, ${Math.min(0.95, pAlpha).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, sp.size * (this.isPlaying ? 1 + audio.bass * 0.45 : 0.85), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     _startTicker() {
       const tick = (now) => {
+        const tSec = now * 0.001;
         if (this.isPlaying) {
           this._updateProgressUI();
         }
-        if (this.isExpanded) {
-          this._renderVisualizers(now * 0.001);
+        if (this.miniVisible && !this.isExpanded) {
+          this._renderDiskRing(tSec);
         }
-        if (!this.isExpanded && !this.isPlaying) {
+        if (this.isExpanded) {
+          this._renderVisualizers(tSec);
+        }
+        if (!this.isExpanded && !this.miniVisible && !this.isPlaying) {
           this.rafId = null;
           return;
         }

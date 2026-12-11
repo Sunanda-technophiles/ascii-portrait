@@ -1157,48 +1157,311 @@
 }
 
 /* --------------------------------------------------------------------------
-   Floating Mini Music Player (Portrait Stage Overlay)
+   Floating Circular Vinyl Music Disk Player (Lower-Left Portrait Corner)
    -------------------------------------------------------------------------- */
-.ms-mini-player {
+.ms-mini-player.ms-disk-player {
   position: fixed;
-  left: 18px;
-  bottom: 18px;
+  left: 24px;
+  bottom: 24px;
   z-index: 26;
-  width: 416px;
+  width: auto;
   max-width: calc(100vw - 36px);
-  border-radius: 16px;
-  background: linear-gradient(155deg, rgba(8, 12, 26, 0.72) 0%, rgba(4, 6, 15, 0.82) 100%);
-  border: 1px solid rgba(206, 216, 255, 0.2);
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.65),
-    0 0 26px rgba(132, 102, 255, 0.16);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
-  overflow: hidden;
-  transform: translateY(20px);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transform: translateY(18px) scale(0.97);
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.24s ease;
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease;
 }
 
-.ms-mini-player.visible {
-  transform: translateY(0);
+.ms-mini-player.ms-disk-player.visible {
+  transform: translateY(0) scale(1);
   opacity: 1;
   pointer-events: auto;
 }
 
+.ms-mini-player.ms-disk-player.dragging {
+  transition: none;
+  cursor: grabbing;
+}
+
+.ms-disk-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ms-disk-orb-wrap {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-disk-orb-wrap:hover {
+  transform: scale(1.045);
+}
+
+.ms-disk-ring-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 204px;
+  height: 204px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ms-disk-orb {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  padding: 0;
+  border: 1.5px solid rgba(255, 226, 174, 0.42);
+  background: radial-gradient(circle at 32% 32%, #1a1f36, #05070e);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.72),
+    0 0 22px rgba(154, 122, 255, 0.32),
+    inset 0 0 12px rgba(255, 224, 168, 0.16);
+  cursor: pointer;
+  overflow: hidden;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.ms-mini-player.playing .ms-disk-orb {
+  border-color: rgba(255, 232, 188, 0.68);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.78),
+    0 0 28px rgba(176, 144, 255, 0.48),
+    inset 0 0 16px rgba(255, 218, 152, 0.24);
+}
+
+@keyframes msVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.ms-disk-spinner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  animation: msVinylSpin 11s linear infinite;
+  animation-play-state: paused;
+}
+
+.ms-mini-player.playing .ms-disk-spinner {
+  animation-play-state: running;
+}
+
+.ms-disk-spinner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+  filter: contrast(1.06) brightness(0.92);
+}
+
+.ms-disk-grooves {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.05) 0px,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 2px,
+      transparent 5px
+    ),
+    conic-gradient(
+      from 45deg,
+      rgba(255, 255, 255, 0.16),
+      rgba(0, 0, 0, 0.08) 25%,
+      rgba(255, 255, 255, 0.12) 50%,
+      rgba(0, 0, 0, 0.08) 75%,
+      rgba(255, 255, 255, 0.16)
+    );
+  pointer-events: none;
+}
+
+.ms-disk-spindle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #fff5dc, #b794f6 65%, #16182c 100%);
+  border: 2px solid rgba(5, 7, 16, 0.9);
+  box-shadow: 0 0 10px rgba(255, 224, 164, 0.55);
+  pointer-events: none;
+}
+
+.ms-disk-hover-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 6, 16, 0.32);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.ms-disk-orb:hover .ms-disk-hover-glyph {
+  opacity: 1;
+}
+
+.ms-disk-card {
+  position: relative;
+  min-width: 248px;
+  max-width: 312px;
+  border-radius: 16px;
+  padding: 10px 12px;
+  background: linear-gradient(155deg, rgba(8, 12, 26, 0.64) 0%, rgba(4, 6, 15, 0.78) 100%);
+  border: 1px solid rgba(212, 220, 255, 0.18);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.6),
+    0 0 22px rgba(132, 102, 255, 0.14);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: width 0.25s ease, border-color 0.22s ease;
+}
+
+.ms-mini-player.ms-disk-player.expanded .ms-disk-card {
+  max-width: 332px;
+  border-color: rgba(214, 200, 255, 0.34);
+}
+
+.ms-disk-top-pills {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ms-disk-status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: grab;
+  min-width: 0;
+}
+
+.ms-disk-status-badge {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #e4dcff;
+  white-space: nowrap;
+}
+
+.ms-mini-player.playing .ms-disk-status-badge {
+  color: #ffe2a8;
+}
+
+.ms-disk-source-badge {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #a6b2d8;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(206, 214, 255, 0.14);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-disk-pill-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ms-disk-next {
+  font-size: 10px;
+  color: #9da8cf;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.ms-disk-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-disk-expanded-extras {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(206, 214, 255, 0.12);
+}
+
+.ms-mini-player.ms-disk-player.expanded .ms-disk-expanded-extras {
+  display: flex;
+}
+
+.ms-disk-extra-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-disk-time {
+  font-size: 10px;
+  color: #aeb8dc;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-disk-extra-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .ms-mini-progress-bar {
   position: relative;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .ms-mini-progress-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #9b7dff, #eef2ff);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd482, #b59bff, #ffffff);
   transition: width 0.12s linear;
 }
 
@@ -1210,55 +1473,20 @@
   cursor: pointer;
 }
 
-.ms-mini-body {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-}
-
-.ms-mini-art-btn {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1px solid rgba(226, 232, 255, 0.24);
-  padding: 0;
-  overflow: hidden;
-  cursor: pointer;
-  flex-shrink: 0;
-  background: #080b18;
-}
-
-.ms-mini-art-btn img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
 .ms-mini-eq {
-  position: absolute;
-  inset: 0;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  background: rgba(4, 6, 16, 0.45);
-}
-
-.ms-mini-player.playing .ms-mini-eq {
-  display: flex;
 }
 
 .ms-mini-info {
-  flex: 1;
   min-width: 0;
   cursor: pointer;
 }
 
 .ms-mini-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #f6f8ff;
   white-space: nowrap;
@@ -1267,8 +1495,8 @@
 }
 
 .ms-mini-artist {
-  font-size: 10px;
-  color: #9ba5ca;
+  font-size: 11px;
+  color: #a6b0d6;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1285,40 +1513,41 @@
 
 .ms-mini-btn {
   appearance: none;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(206, 214, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(206, 214, 255, 0.16);
   color: #dce2f8;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   font-size: 10px;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
 .ms-mini-btn:hover {
-  background: rgba(154, 130, 255, 0.25);
+  background: rgba(154, 130, 255, 0.28);
+  border-color: rgba(214, 206, 255, 0.42);
   color: #ffffff;
 }
 
 .ms-mini-play {
-  width: 30px;
-  height: 30px;
-  background: linear-gradient(135deg, #ffffff, #c8b8ff);
+  width: 29px;
+  height: 29px;
+  background: linear-gradient(135deg, #fff5dc, #c4b5fd);
   color: #080b18;
-  border-color: rgba(255, 255, 255, 0.6);
+  border-color: rgba(255, 240, 204, 0.72);
   font-size: 11px;
 }
 
 .ms-mini-vol {
   -webkit-appearance: none;
   appearance: none;
-  width: 46px;
+  width: 48px;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
   cursor: pointer;
 }
 
@@ -1328,7 +1557,7 @@
   height: 9px;
   border-radius: 50%;
   background: #ffffff;
-  border: 1px solid #a78bfa;
+  border: 1px solid #ffd482;
 }
 
 /* --------------------------------------------------------------------------
@@ -1372,11 +1601,32 @@
     display: none;
   }
 
-  .ms-mini-player {
+  .ms-mini-player.ms-disk-player {
     left: 12px;
     right: 12px;
     bottom: 12px;
     width: auto;
+  }
+
+  .ms-disk-orb-wrap {
+    width: 78px;
+    height: 78px;
+  }
+
+  .ms-disk-orb {
+    width: 70px;
+    height: 70px;
+  }
+
+  .ms-disk-ring-canvas {
+    width: 152px;
+    height: 152px;
+  }
+
+  .ms-disk-card {
+    min-width: 0;
+    flex: 1;
+    max-width: none;
   }
 
   .ms-head-btn {
@@ -1953,8 +2203,17 @@
    -------------------------------------------------------------------------- */
 .ms-float-lib-drawer {
   display: none;
-  padding: 12px 12px 10px;
-  border-bottom: 1px solid rgba(196, 206, 255, 0.14);
+  width: 410px;
+  max-width: calc(100vw - 28px);
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(8, 12, 26, 0.78) 0%, rgba(4, 6, 15, 0.88) 100%);
+  border: 1px solid rgba(208, 218, 255, 0.22);
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.68),
+    0 0 28px rgba(136, 106, 255, 0.16);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
 }
 
 .ms-float-lib-drawer.open {
