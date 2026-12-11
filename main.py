@@ -180,17 +180,20 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
         content_type: str = "application/octet-stream",
         extra_headers: dict[str, str] | None = None,
     ) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        if content_type.startswith("text/html"):
-            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            if content_type.startswith("text/html"):
+                self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _send_json(self, obj: dict, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(obj).encode("utf-8")
@@ -301,7 +304,13 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
             artist = (qs.get("artist") or [""])[0]
             exclude = (qs.get("exclude") or [""])[0]
             try:
-                self._send_json(find_alternative_sources(title=title, artist=artist, exclude_media_id=exclude))
+                dur_val = int(float((qs.get("duration") or ["0"])[0] or 0))
+            except (TypeError, ValueError):
+                dur_val = 0
+            try:
+                self._send_json(
+                    find_alternative_sources(title=title, artist=artist, exclude_media_id=exclude, duration=dur_val)
+                )
             except Exception as exc:
                 self._send_json({"alternatives": [], "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return

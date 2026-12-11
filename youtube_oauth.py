@@ -480,8 +480,9 @@ def _evaluate_video_restrictions(
         return False, "Video is private, deleted, or unavailable via YouTube Data API."
 
     priv = (stat.get("privacyStatus") or "").lower()
-    if priv == "private":
-        return False, "Private video — unavailable in embedded player (will auto-skip)."
+    upload_stat = (stat.get("uploadStatus") or "").lower()
+    if priv == "private" or upload_stat in ("deleted", "rejected", "failed"):
+        return False, "Private or removed video — unavailable in embedded player."
     if stat.get("embeddable") is False:
         return False, "Embedding disabled by creator (will search playable version or skip)."
 
@@ -490,6 +491,9 @@ def _evaluate_video_restrictions(
         return False, "Age-restricted video — blocked in embedded players (will search playable version or skip)."
 
     reg = det.get("regionRestriction") or {}
+    allowed = reg.get("allowed")
+    if isinstance(allowed, list) and len(allowed) == 0:
+        return False, "Video is region-restricted with no allowed playback regions."
     if reg.get("blocked") and len(reg["blocked"]) > 0:
         return True, f"Regional restrictions apply in {len(reg['blocked'])} regions (may fail depending on location)."
 

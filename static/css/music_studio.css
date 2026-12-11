@@ -969,8 +969,10 @@
   max-height: 360px;
 }
 
-.ms-spotify-iframe {
+.ms-spotify-iframe,
+.ms-embed-frame-wrap.ms-spotify-wrap iframe {
   display: block;
+  width: 100%;
   border: 0;
   border-radius: 14px;
 }
@@ -1070,6 +1072,43 @@
 .ms-fallback-upload-btn:hover {
   background: rgba(255, 212, 134, 0.28);
   border-color: rgba(255, 224, 166, 0.72);
+  color: #ffffff;
+}
+
+.ms-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ms-preview-play-btn {
+  display: none;
+  appearance: none;
+  background: rgba(146, 114, 255, 0.22);
+  border: 1px solid rgba(186, 162, 255, 0.45);
+  color: #ece6ff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ms-preview-play-btn.visible {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ms-preview-play-btn:hover {
+  background: rgba(164, 134, 255, 0.36);
+  border-color: rgba(208, 192, 255, 0.72);
   color: #ffffff;
 }
 
