@@ -1571,7 +1571,9 @@
         }
       }
       if (global.MagicUniverseEngine && this.dom.magicCanvas) {
-        this.magicCanvas = new global.MagicUniverseEngine(this.dom.magicCanvas);
+        this.magicCanvas = new global.MagicUniverseEngine(this.dom.magicCanvas, {
+          themeId: this.spaceConfig ? this.spaceConfig.environment : "moon",
+        });
       }
       this._syncSpaceControlsUI();
       this._renderVizControlsList();
@@ -2786,6 +2788,9 @@
       bindSlider(this.dom.spaceGlow, this.dom.spaceGlowVal, cfg.glowIntensity);
       bindSlider(this.dom.spaceBrightness, this.dom.spaceBrightnessVal, cfg.bgBrightness);
       this.overlay.setAttribute("data-space-env", cfg.environment || "moon");
+      if (this.magicCanvas && typeof this.magicCanvas.setTheme === "function") {
+        this.magicCanvas.setTheme(cfg.environment || "moon");
+      }
     }
 
     _emitSpaceConfigChange(fromUserAction = true) {
@@ -3338,7 +3343,17 @@
           this._magicLastPtr = null;
           if (this.magicCanvas) this.magicCanvas.setPointer(-9999, -9999, false);
         };
-        this.dom.magicCanvas.addEventListener("pointerup", stopPtr);
+        this.dom.magicCanvas.addEventListener("pointerenter", (ev) => {
+          if (!this.magicMode || !this.magicCanvas) return;
+          const pt = toCanvasXY(ev);
+          this.magicCanvas.setPointer(pt.x, pt.y, true);
+        });
+        this.dom.magicCanvas.addEventListener("pointerup", (ev) => {
+          this._magicLastPtr = null;
+          if (ev.pointerType === "touch" && this.magicCanvas) {
+            this.magicCanvas.setPointer(-9999, -9999, false);
+          }
+        });
         this.dom.magicCanvas.addEventListener("pointerleave", stopPtr);
         this.dom.magicCanvas.addEventListener("pointercancel", stopPtr);
       }
@@ -5619,6 +5634,9 @@
         this._toggleSettingsPanel(false);
         if (this.magicCanvas) {
           this.magicCanvas.resize();
+          if (typeof this.magicCanvas.setTheme === "function" && this.spaceConfig) {
+            this.magicCanvas.setTheme(this.spaceConfig.environment || "moon");
+          }
           if (this.magicCanvas.spellCount === 0) {
             const w = this.magicCanvas.width || global.innerWidth || 1280;
             const h = this.magicCanvas.height || global.innerHeight || 720;

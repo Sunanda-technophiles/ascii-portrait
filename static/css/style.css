@@ -1130,7 +1130,8 @@ select:focus {
 body.main-magic-active .main-magic-canvas {
   opacity: 1;
   pointer-events: auto;
-  cursor: crosshair;
+  cursor: none;
+  touch-action: none;
 }
 
 .pill-btn.magic-pill-btn {

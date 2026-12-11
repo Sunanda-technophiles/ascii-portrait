@@ -3040,7 +3040,8 @@
 .ms-overlay.ms-magic-active .ms-magic-canvas {
   opacity: 1;
   pointer-events: auto;
-  cursor: crosshair;
+  cursor: none;
+  touch-action: none;
 }
 
 .ms-workspace {

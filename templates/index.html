@@ -1548,7 +1548,9 @@
       let mainMagicActive = false;
       let mainMagicLastPtr = null;
       const mainMagicEngine = window.MagicUniverseEngine && mainMagicCanvasEl
-        ? new window.MagicUniverseEngine(mainMagicCanvasEl)
+        ? new window.MagicUniverseEngine(mainMagicCanvasEl, {
+            themeId: cosmicBgState ? cosmicBgState.environment : "moon",
+          })
         : null;
       window.mainMagicEngine = mainMagicEngine;
 
@@ -1560,6 +1562,9 @@
         if (mainMagicModeBtn) mainMagicModeBtn.classList.toggle("active", next);
         if (next && mainMagicEngine) {
           mainMagicEngine.resize();
+          if (typeof mainMagicEngine.setTheme === "function") {
+            mainMagicEngine.setTheme(cosmicBgState.environment || "moon");
+          }
           if (mainMagicEngine.spellCount === 0) {
             const w = mainMagicEngine.width || window.innerWidth || 1280;
             const h = mainMagicEngine.height || window.innerHeight || 720;
@@ -1611,7 +1616,17 @@
           mainMagicLastPtr = null;
           mainMagicEngine.setPointer(-9999, -9999, false);
         };
-        mainMagicCanvasEl.addEventListener("pointerup", stopStagePtr);
+        mainMagicCanvasEl.addEventListener("pointerenter", (ev) => {
+          if (!mainMagicActive) return;
+          const pt = toStageXY(ev);
+          mainMagicEngine.setPointer(pt.x, pt.y, true);
+        });
+        mainMagicCanvasEl.addEventListener("pointerup", (ev) => {
+          mainMagicLastPtr = null;
+          if (ev.pointerType === "touch") {
+            mainMagicEngine.setPointer(-9999, -9999, false);
+          }
+        });
         mainMagicCanvasEl.addEventListener("pointerleave", stopStagePtr);
         mainMagicCanvasEl.addEventListener("pointercancel", stopStagePtr);
       }
@@ -2047,6 +2062,9 @@
         saveAndApplyCosmicBg(false);
         if (cosmicBgRenderer && vizCfg && typeof cosmicBgRenderer.setVizConfig === "function") {
           cosmicBgRenderer.setVizConfig(vizCfg);
+        }
+        if (mainMagicEngine && typeof mainMagicEngine.setTheme === "function") {
+          mainMagicEngine.setTheme(cosmicBgState.environment || "moon");
         }
       }
 

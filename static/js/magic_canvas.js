@@ -64,7 +64,18 @@
     },
   ];
 
-  const MAX_DUST = 420;
+  const MAX_DUST = 580;
+  const MAX_CURSOR_TRAIL = 32;
+
+  const CURSOR_THEMES = {
+    moon: ["#ffffff", "#a8e6ff", "#d4b8ff", "#ffe5a3"],
+    deep_space: ["#9ef7ff", "#7fa8ff", "#d89eff", "#ffe4a3"],
+    galaxy: ["#ff90e8", "#74f9ff", "#b890ff", "#ffe296"],
+    saturn: ["#ffe9a8", "#ffb86c", "#d6b2ff", "#fff7e2"],
+    earth: ["#84f8ff", "#7dffb3", "#88bfff", "#ffe8a8"],
+    purple_nebula: ["#e2a0ff", "#ff82d6", "#7ff2ff", "#ffe39a"],
+    golden_cosmic: ["#fff4c4", "#ffc85c", "#ff82b8", "#c89eff"],
+  };
   const CAPS = {
     butterflies: 46,
     flowers: 28,
@@ -115,7 +126,23 @@
       this.clearFlash = 0;
       this.lastCastInfo = null;
       this.lastBeatTrigger = 0;
-      this.lastPointer = { x: -9999, y: -9999, active: false };
+      this.themeId = opts.themeId && CURSOR_THEMES[opts.themeId] ? opts.themeId : "moon";
+      this.lastPointer = {
+        x: -9999,
+        y: -9999,
+        headX: -9999,
+        headY: -9999,
+        vx: 0,
+        vy: 0,
+        speed: 0,
+        smoothSpeed: 0,
+        angle: 0,
+        lastMoveAt: 0,
+        active: false,
+      };
+      this.cursorTrail = [];
+      this._idleSparkTimer = 0;
+      this._cursorClickFlash = 0;
       this.lastRenderMs = 0;
 
       // Ring-buffered pooled stardust/pollen/spark particle pool
@@ -177,10 +204,79 @@
       }
     }
 
+    setTheme(themeId) {
+      if (themeId && CURSOR_THEMES[themeId]) {
+        this.themeId = themeId;
+      }
+    }
+
+    _getCursorPalette() {
+      return CURSOR_THEMES[this.themeId] || CURSOR_THEMES.moon;
+    }
+
     setPointer(x, y, active) {
-      this.lastPointer.x = x;
-      this.lastPointer.y = y;
-      this.lastPointer.active = Boolean(active);
+      const nowSec = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
+      const p = this.lastPointer;
+      const isAct = Boolean(active);
+      if (!isAct) {
+        p.active = false;
+        p.vx = 0;
+        p.vy = 0;
+        p.speed = 0;
+        return;
+      }
+      const cx = clamp(x, 0, Math.max(1, this.width || 1920));
+      const cy = clamp(y, 0, Math.max(1, this.height || 1080));
+      const dt = clamp(nowSec - (p.lastMoveAt || nowSec - 0.016), 0.004, 0.08);
+      if (!p.active || p.headX < -5000) {
+        p.x = cx;
+        p.y = cy;
+        p.headX = cx;
+        p.headY = cy;
+        p.vx = 0;
+        p.vy = 0;
+        p.speed = 0;
+        p.smoothSpeed = 0;
+        p.lastMoveAt = nowSec;
+        p.active = true;
+        this.cursorTrail.push({ x: cx, y: cy, t: nowSec, speed: 0 });
+        if (this.cursorTrail.length > MAX_CURSOR_TRAIL) this.cursorTrail.shift();
+        return;
+      }
+
+      const dx = cx - p.x;
+      const dy = cy - p.y;
+      const dist = Math.hypot(dx, dy);
+      p.vx = dx / dt;
+      p.vy = dy / dt;
+      p.speed = dist / dt;
+      p.smoothSpeed = lerp(p.smoothSpeed, p.speed, 0.45);
+      if (dist > 0.6) {
+        p.angle = Math.atan2(dy, dx);
+      }
+      p.x = cx;
+      p.y = cy;
+      p.lastMoveAt = nowSec;
+      p.active = true;
+
+      // Interpolate intermediate ribbon points on fast cursor flicks for fluid unbroken trails
+      if (dist > 3) {
+        const steps = Math.min(5, Math.max(1, Math.floor(dist / 20)));
+        const px0 = cx - dx;
+        const py0 = cy - dy;
+        for (let s = 1; s <= steps; s += 1) {
+          const frac = s / steps;
+          this.cursorTrail.push({
+            x: px0 + dx * frac,
+            y: py0 + dy * frac,
+            t: nowSec,
+            speed: p.speed,
+          });
+          if (this.cursorTrail.length > MAX_CURSOR_TRAIL) {
+            this.cursorTrail.shift();
+          }
+        }
+      }
     }
 
     _pickSpellType(forcedType) {
@@ -314,7 +410,28 @@
       this.spellCount += 1;
       this.worldCharge = clamp(this.worldCharge + 0.085, 0, 1);
 
+      const curPal = this._getCursorPalette();
+      this._cursorClickFlash = 1.0;
       this._spawnSpellBurst(cx, cy, palette, type === "nova" ? 1.35 : 1.0);
+      if (this.lastPointer.active) {
+        // Extra multi-chromatic shooting-star click glitter burst
+        for (let k = 0; k < 18; k += 1) {
+          const ang = (Math.PI * 2 * k) / 18 + rand(-0.16, 0.16);
+          const spd = rand(95, 340);
+          this._spawnDust(
+            cx,
+            cy,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            rand(1.6, 3.6),
+            rand(0.45, 1.1),
+            curPal[k % curPal.length],
+            k % 2 === 0 ? 2 : 1,
+            0,
+            0.94
+          );
+        }
+      }
 
       // Helper to spawn a spell layer (allows rich random companion combinations!)
       const emitPhenomenon = (kind, px, py, pal, scaleFactor = 1.0) => {
@@ -536,19 +653,23 @@
     }
 
     spawnTrailAt(x, y, vx = 0, vy = 0) {
-      const palette = PALETTES[(this.lastPaletteIndex >= 0 ? this.lastPaletteIndex : 0) % PALETTES.length];
-      for (let i = 0; i < 2; i += 1) {
+      const curPal = this._getCursorPalette();
+      const speed = Math.hypot(vx, vy);
+      const count = speed > 380 ? 4 : 2;
+      for (let i = 0; i < count; i += 1) {
+        const isStreak = speed > 280 && i % 2 === 0;
+        const col = curPal[Math.floor(Math.random() * curPal.length)];
         this._spawnDust(
           x + rand(-5, 5),
           y + rand(-5, 5),
-          vx * 0.14 + rand(-22, 22),
-          vy * 0.14 + rand(-22, 22),
-          rand(1.3, 3.0),
-          rand(0.45, 0.95),
-          i === 0 ? palette.primary : palette.secondary,
-          i,
-          rand(-4, 8),
-          0.95
+          vx * (isStreak ? 0.24 : 0.12) + rand(-34, 34),
+          vy * (isStreak ? 0.24 : 0.12) + rand(-34, 34),
+          rand(1.3, isStreak ? 2.8 : 2.6),
+          rand(0.42, 0.95),
+          col,
+          isStreak ? 2 : 1,
+          rand(-4, 10),
+          isStreak ? 0.93 : 0.955
         );
       }
     }
@@ -589,12 +710,24 @@
       this.spellCount = 0;
       this.clearFlash = 0;
       this.lastCastInfo = null;
+      this.cursorTrail.length = 0;
       if (!withWave && this.ctx && this.canvas) {
         this.ctx.save();
         this.ctx.setTransform(1, 0, 0, 1, 0, 0);
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.ctx.restore();
       }
+    }
+
+    getCursorStats() {
+      return {
+        active: Boolean(this.lastPointer.active),
+        x: Math.round(this.lastPointer.headX),
+        y: Math.round(this.lastPointer.headY),
+        speed: Math.round(this.lastPointer.smoothSpeed),
+        trailLength: this.cursorTrail.length,
+        themeId: this.themeId,
+      };
     }
 
     getStats() {
@@ -1287,7 +1420,22 @@
         const alpha = clamp((p.life / p.maxLife) * (0.85 + treble * 0.15), 0, 1);
         const sz = p.size * (1 + bass * 0.22);
 
-        if (p.kind === 1) {
+        if (p.kind === 2) {
+          // Velocity-aligned shooting-star needle streak
+          const tailX = p.x - clamp(p.vx * 0.045, -36, 36);
+          const tailY = p.y - clamp(p.vy * 0.045, -36, 36);
+          const sg = ctx.createLinearGradient(tailX, tailY, p.x, p.y);
+          sg.addColorStop(0, hexToRgba(p.color, 0));
+          sg.addColorStop(0.65, hexToRgba(p.color, alpha * 0.78));
+          sg.addColorStop(1, hexToRgba("#ffffff", alpha));
+          ctx.strokeStyle = sg;
+          ctx.lineWidth = Math.max(1.1, sz * 1.15);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(tailX, tailY);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        } else if (p.kind === 1) {
           // 4-point starlight sparkle
           ctx.save();
           ctx.translate(p.x, p.y);
@@ -1314,6 +1462,161 @@
           ctx.fill();
         }
       }
+    }
+
+    _updateAndDrawCursor(ctx, dt, tSec, bass, mid, treble) {
+      const p = this.lastPointer;
+      const nowReal = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
+      const curPal = this._getCursorPalette();
+      const maxTrailAge = 0.48 + clamp(p.smoothSpeed / 2400, 0, 0.25) + bass * 0.14;
+
+      // Age out old trail points even if pointer left canvas cleanly
+      while (this.cursorTrail.length > 0 && nowReal - this.cursorTrail[0].t > maxTrailAge) {
+        this.cursorTrail.shift();
+      }
+
+      this._cursorClickFlash = Math.max(0, this._cursorClickFlash - dt * 2.8);
+
+      // Draw fluid multicolored shooting-star ribbon trail
+      const tLen = this.cursorTrail.length;
+      if (tLen >= 2) {
+        for (let i = 1; i < tLen; i += 1) {
+          const pt0 = this.cursorTrail[i - 1];
+          const pt1 = this.cursorTrail[i];
+          const ageFrac = clamp(1 - (nowReal - pt1.t) / maxTrailAge, 0, 1);
+          const posFrac = i / tLen;
+          const weight = ageFrac * posFrac;
+          if (weight <= 0.015) continue;
+
+          const colIdx = Math.floor((1 - posFrac) * (curPal.length - 0.01));
+          const col = curPal[clamp(colIdx, 0, curPal.length - 1)];
+          const speedBoost = clamp(pt1.speed / 900, 0, 1.35);
+
+          // Outer chromatic bloom ribbon
+          ctx.strokeStyle = hexToRgba(col, weight * (0.34 + speedBoost * 0.24 + treble * 0.15));
+          ctx.lineWidth = (5 + posFrac * 12 + bass * 4 + speedBoost * 5) * ageFrac;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(pt0.x, pt0.y);
+          ctx.lineTo(pt1.x, pt1.y);
+          ctx.stroke();
+
+          // Luminous inner starlight thread
+          ctx.strokeStyle = hexToRgba(i > tLen - 5 ? "#ffffff" : col, weight * (0.72 + treble * 0.22));
+          ctx.lineWidth = (1.3 + posFrac * 3.2 + speedBoost * 1.4) * ageFrac;
+          ctx.beginPath();
+          ctx.moveTo(pt0.x, pt0.y);
+          ctx.lineTo(pt1.x, pt1.y);
+          ctx.stroke();
+        }
+      }
+
+      if (!p.active) return;
+
+      // Zero-lag responsive chase for crisp glowing star head
+      const followGain = clamp(1 - Math.exp(-dt * 44), 0.35, 1);
+      p.headX = lerp(p.headX, p.x, followGain);
+      p.headY = lerp(p.headY, p.y, followGain);
+      p.smoothSpeed = Math.max(0, lerp(p.smoothSpeed, 0, dt * 7.5));
+
+      const speedFactor = clamp(p.smoothSpeed / 650, 0, 1.6);
+
+      // Gentle ambient resting sparkles when cursor slows or pauses
+      const isResting = p.smoothSpeed < 65;
+      this._idleSparkTimer -= dt * (1 + treble * 1.4 + mid * 0.8 + (isResting ? 0.5 : 0));
+      if (this._idleSparkTimer <= 0) {
+        this._idleSparkTimer = isResting ? 0.09 : 0.05;
+        const ang = rand(0, Math.PI * 2);
+        const rad = isResting ? rand(8, 28) : rand(2, 10);
+        const col = curPal[Math.floor(Math.random() * curPal.length)];
+        this._spawnDust(
+          p.headX + Math.cos(ang) * rad,
+          p.headY + Math.sin(ang) * rad,
+          Math.cos(ang) * (isResting ? rand(6, 20) : rand(14, 42)),
+          Math.sin(ang) * (isResting ? rand(6, 20) : rand(14, 42)) - (isResting ? 12 : 0),
+          rand(1.1, 2.3),
+          isResting ? rand(0.55, 1.15) : rand(0.35, 0.75),
+          col,
+          Math.random() > 0.3 ? 1 : 0,
+          isResting ? -8 : 0,
+          0.95
+        );
+      }
+
+      const cx = p.headX;
+      const cy = p.headY;
+
+      // Fast shooting-star directional flare cone
+      if (speedFactor > 0.25) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(p.angle);
+        const tailLen = 36 + speedFactor * 92 + bass * 22;
+        const coneGrad = ctx.createLinearGradient(0, 0, -tailLen, 0);
+        coneGrad.addColorStop(0, hexToRgba("#ffffff", clamp(0.75 * speedFactor, 0, 0.85)));
+        coneGrad.addColorStop(0.28, hexToRgba(curPal[1], clamp(0.55 * speedFactor, 0, 0.75)));
+        coneGrad.addColorStop(0.65, hexToRgba(curPal[2], clamp(0.28 * speedFactor, 0, 0.5)));
+        coneGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = coneGrad;
+        ctx.beginPath();
+        ctx.moveTo(4, 0);
+        ctx.lineTo(-tailLen, -3.5 - speedFactor * 6);
+        ctx.lineTo(-tailLen * 0.72, 0);
+        ctx.lineTo(-tailLen, 3.5 + speedFactor * 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Soft multi-layered cosmic bloom around star head
+      const bloomR = 24 + bass * 18 + this._cursorClickFlash * 18 + speedFactor * 10;
+      const bloomGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, bloomR);
+      bloomGrad.addColorStop(0, hexToRgba("#ffffff", 0.96));
+      bloomGrad.addColorStop(0.22, hexToRgba(curPal[0], 0.78));
+      bloomGrad.addColorStop(0.55, hexToRgba(curPal[1], 0.34));
+      bloomGrad.addColorStop(0.82, hexToRgba(curPal[2], 0.14));
+      bloomGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = bloomGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, bloomR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Twinkling orbital ring around cursor star
+      const ringR = 11 + bass * 6 + Math.sin(tSec * 3.4) * 1.4;
+      ctx.strokeStyle = hexToRgba(curPal[2], 0.32 + treble * 0.25 + this._cursorClickFlash * 0.35);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Primary 4-point + diagonal celestial star spikes
+      const armMain = 14 + treble * 9 + bass * 5 + speedFactor * 5 + this._cursorClickFlash * 8;
+      const armDiag = armMain * 0.56;
+      const waist = 1.65 + bass * 0.8;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(tSec * 0.65);
+
+      const drawCross = (armLen, waistW, color, alpha) => {
+        ctx.fillStyle = hexToRgba(color, alpha);
+        ctx.beginPath();
+        ctx.moveTo(0, -armLen);
+        ctx.lineTo(waistW, -waistW);
+        ctx.lineTo(armLen, 0);
+        ctx.lineTo(waistW, waistW);
+        ctx.lineTo(0, armLen);
+        ctx.lineTo(-waistW, waistW);
+        ctx.lineTo(-armLen, 0);
+        ctx.lineTo(-waistW, -waistW);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      drawCross(armMain, waist, "#ffffff", 0.95);
+      ctx.rotate(Math.PI / 4);
+      drawCross(armDiag, waist * 0.75, curPal[1], 0.78);
+      ctx.restore();
     }
 
     render(tNowSec, dtSec, audioFrame) {
@@ -1359,6 +1662,7 @@
       this._updateAndDrawComets(ctx, dt, mid, treble);
       this._updateAndDrawFireflies(ctx, dt, tNowSec, bass, mid, treble);
       this._updateAndDrawDust(ctx, dt, bass, treble);
+      this._updateAndDrawCursor(ctx, dt, tNowSec, bass, mid, treble);
 
       ctx.restore();
 
