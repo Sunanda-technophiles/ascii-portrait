@@ -8,12 +8,14 @@ Never downloads audio files or extracts third-party media streams.
 from __future__ import annotations
 
 import base64
+import html as html_lib
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import socket
+import ssl
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
@@ -125,6 +127,28 @@ def _is_safe_public_http_url(raw_url: str) -> Tuple[bool, str]:
     return True, ""
 
 
+_SSL_CTX = None
+
+
+def _get_ssl_context() -> ssl.SSLContext:
+    """Return an SSL context honoring system CA certs when the venv lacks default CAs."""
+    global _SSL_CTX
+    if _SSL_CTX is not None:
+        return _SSL_CTX
+    ca_candidates = (
+        os.environ.get("SSL_CERT_FILE", ""),
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    )
+    for ca in ca_candidates:
+        if ca and Path(ca).is_file():
+            _SSL_CTX = ssl.create_default_context(cafile=ca)
+            return _SSL_CTX
+    _SSL_CTX = ssl.create_default_context()
+    return _SSL_CTX
+
+
 def _http_json(
     url: str,
     headers: Optional[Dict[str, str]] = None,
@@ -135,7 +159,7 @@ def _http_json(
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, data=data, headers=req_headers, method="POST" if data is not None else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_get_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -157,6 +181,10 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
             "embed_url": f"https://open.spotify.com/embed/{kind}/{item_id}?utm_source=generator&theme=0",
         }
 
+    # Normalize bare domain links such as youtube.com/... or open.spotify.com/...
+    if "://" not in text and re.match(r"^(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com)(/|$)", text, re.I):
+        text = "https://" + text
+
     try:
         parsed = urllib.parse.urlparse(text)
     except Exception:
@@ -166,40 +194,61 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
         return None
     host = (parsed.hostname or "").lower()
     qs = urllib.parse.parse_qs(parsed.query)
+    path_clean = (parsed.path or "").rstrip("/")
 
-    # 2. YouTube links (watch, youtu.be, embed, shorts, music.youtube, playlist)
+    # 2. YouTube links (watch, youtu.be, embed, live, shorts, music.youtube, playlist)
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtube-nocookie.com"):
         video_id = ""
-        list_id = (qs.get("list") or [""])[0]
+        list_id = (qs.get("list") or [""])[0].strip()
         if host == "youtu.be":
-            video_id = parsed.path.lstrip("/").split("/")[0]
-        elif parsed.path == "/watch":
-            video_id = (qs.get("v") or [""])[0]
-        elif parsed.path.startswith("/embed/") or parsed.path.startswith("/shorts/") or parsed.path.startswith("/live/"):
+            video_id = parsed.path.lstrip("/").split("/")[0].strip()
+        elif path_clean == "/watch":
+            video_id = (qs.get("v") or [""])[0].strip()
+        elif path_clean.startswith("/embed/") or path_clean.startswith("/shorts/") or path_clean.startswith("/live/"):
             parts = [p for p in parsed.path.split("/") if p]
             if len(parts) >= 2:
-                video_id = parts[1]
+                video_id = parts[1].strip()
+
+        valid_list = list_id if re.match(r"^[A-Za-z0-9_-]{6,80}$", list_id) else ""
+
+        if path_clean == "/playlist" and valid_list:
+            return {
+                "provider": "youtube",
+                "kind": "playlist",
+                "media_id": valid_list,
+                "playlist_id": valid_list,
+                "canonical_url": f"https://www.youtube.com/playlist?list={valid_list}",
+                "embed_url": f"https://www.youtube.com/embed/videoseries?list={valid_list}&enablejsapi=1",
+                "thumbnail": "",
+            }
 
         if video_id and re.match(r"^[A-Za-z0-9_-]{6,20}$", video_id):
+            embed = f"https://www.youtube.com/embed/{video_id}?enablejsapi=1"
+            if valid_list:
+                embed += f"&list={valid_list}"
             return {
                 "provider": "youtube",
                 "kind": "video",
                 "media_id": video_id,
-                "playlist_id": list_id if re.match(r"^[A-Za-z0-9_-]{8,64}$", list_id) else "",
-                "canonical_url": f"https://www.youtube.com/watch?v={video_id}",
-                "embed_url": f"https://www.youtube.com/embed/{video_id}?enablejsapi=1",
+                "playlist_id": valid_list,
+                "canonical_url": f"https://www.youtube.com/watch?v={video_id}" + (f"&list={valid_list}" if valid_list else ""),
+                "embed_url": embed,
                 "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
             }
-        if parsed.path == "/playlist" and list_id and re.match(r"^[A-Za-z0-9_-]{8,64}$", list_id):
+
+        # Fallback: watch URL containing a valid list= even without v=
+        if valid_list:
             return {
                 "provider": "youtube",
                 "kind": "playlist",
-                "media_id": list_id,
-                "canonical_url": f"https://www.youtube.com/playlist?list={list_id}",
-                "embed_url": f"https://www.youtube.com/embed/videoseries?list={list_id}&enablejsapi=1",
+                "media_id": valid_list,
+                "playlist_id": valid_list,
+                "canonical_url": f"https://www.youtube.com/playlist?list={valid_list}",
+                "embed_url": f"https://www.youtube.com/embed/videoseries?list={valid_list}&enablejsapi=1",
                 "thumbnail": "",
             }
-        return None
+
+        raise ValueError("Invalid YouTube URL. Include a valid video ID (v=...) or playlist ID (list=...).")
 
     # 3. Spotify Web links: open.spotify.com/(intl-xx/)?(track|album|playlist)/<id>
     if host == "open.spotify.com":
@@ -216,7 +265,7 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
                     "canonical_url": f"https://open.spotify.com/{kind}/{item_id}",
                     "embed_url": f"https://open.spotify.com/embed/{kind}/{item_id}?utm_source=generator&theme=0",
                 }
-        return None
+        raise ValueError("Invalid Spotify link. Supported: track, album, or playlist URLs.")
 
     # 4. Direct Audio stream URLs (.mp3, .wav, .ogg or explicitly resolved as direct audio)
     ext = Path(parsed.path).suffix.lower()
@@ -287,11 +336,12 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
         track: Dict[str, Any] = {
             "id": f"yt_{info['kind']}_{info['media_id']}",
             "provider": "youtube",
-            "sourceLabel": "YouTube IFrame",
+            "sourceLabel": "YouTube Playlist" if info["kind"] == "playlist" else "YouTube IFrame",
             "kind": info["kind"],
             "mediaId": info["media_id"],
+            "playlistId": info.get("playlist_id", ""),
             "title": "YouTube Track" if info["kind"] == "video" else "YouTube Playlist",
-            "artist": "YouTube",
+            "artist": "YouTube Playlist" if info["kind"] == "playlist" else "YouTube",
             "album": "YouTube Stream",
             "thumbnail": info.get("thumbnail", ""),
             "externalUrl": canonical,
@@ -303,18 +353,50 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
         try:
             oembed_url = "https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": canonical, "format": "json"})
             oem = _http_json(oembed_url, timeout=5.0)
-            track["title"] = oem.get("title") or track["title"]
+            oem_title = (oem.get("title") or "").strip()
+            if not oem_title and isinstance(oem.get("html"), str):
+                m_t = re.search(r'\btitle="([^"]+)"', oem["html"])
+                if m_t:
+                    oem_title = html_lib.unescape(m_t.group(1)).strip()
+            track["title"] = oem_title or track["title"]
             track["artist"] = oem.get("author_name") or track["artist"]
             if oem.get("thumbnail_url"):
                 track["thumbnail"] = oem["thumbnail_url"]
         except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403, 404):
+            # Playlists / mixes sometimes return 400/404 from oEmbed even when YT IFrame plays them.
+            # Only fail fast for individual videos returning 401/403 (private/disabled) or 404.
+            if info["kind"] == "video" and exc.code in (401, 403, 404):
                 track["available"] = False
-                track["restrictedReason"] = f"YouTube returned HTTP {exc.code} (private or embedding disabled)"
+                track["restrictedReason"] = (
+                    "Video not found or private on YouTube (HTTP 404)"
+                    if exc.code == 404
+                    else f"Embedding disabled or video private (HTTP {exc.code})"
+                )
         except Exception:
             pass
 
         yt_key = get_secret("YOUTUBE_API_KEY")
+        if yt_key and info["kind"] == "playlist":
+            try:
+                pl_url = "https://www.googleapis.com/youtube/v3/playlists?" + urllib.parse.urlencode({
+                    "part": "snippet",
+                    "id": info["media_id"],
+                    "key": yt_key,
+                })
+                pl_res = _http_json(pl_url, timeout=6.0)
+                items = pl_res.get("items") or []
+                if items:
+                    snip = items[0].get("snippet") or {}
+                    track["title"] = snip.get("title") or track["title"]
+                    track["artist"] = snip.get("channelTitle") or track["artist"]
+                    thumbs = snip.get("thumbnails") or {}
+                    for tk in ("high", "medium", "default"):
+                        if thumbs.get(tk, {}).get("url"):
+                            track["thumbnail"] = thumbs[tk]["url"]
+                            break
+            except Exception:
+                pass
+
         if yt_key and info["kind"] == "video":
             try:
                 api_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode({
@@ -433,25 +515,43 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
     available = True
     restricted = ""
     detected_mime = ""
-    try:
-        req = urllib.request.Request(canonical, headers={"User-Agent": "TrueColorAsciiMusicStudio/1.0"}, method="HEAD")
-        with urllib.request.urlopen(req, timeout=4.5) as resp:
-            ctype = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-            detected_mime = ctype
-            if provider == "direct_probe" and ctype not in ALLOWED_AUDIO_MIMES and not ctype.startswith("audio/"):
-                raise ValueError(f"URL returned '{ctype or 'unknown'}' rather than an MP3/WAV/OGG audio stream")
-    except ValueError:
-        raise
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403, 404, 410, 451):
-            available = False
-            restricted = f"Stream returned HTTP {exc.code}"
-    except Exception:
-        if provider == "direct_probe":
+    if provider == "direct_probe":
+        ssl_ctx = _get_ssl_context()
+        try:
+            req = urllib.request.Request(canonical, headers={"User-Agent": "TrueColorAsciiMusicStudio/1.0"}, method="HEAD")
+            with urllib.request.urlopen(req, timeout=3.0, context=ssl_ctx) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                detected_mime = ctype
+                if ctype not in ALLOWED_AUDIO_MIMES and not ctype.startswith("audio/"):
+                    raise ValueError(f"URL returned '{ctype or 'unknown'}' rather than an MP3/WAV/OGG audio stream")
+        except ValueError:
+            raise
+        except urllib.error.HTTPError as exc:
+            if exc.code in (405, 501):
+                # Some audio CDNs reject HEAD; verify headers only with 1-byte Range request.
+                try:
+                    greq = urllib.request.Request(
+                        canonical,
+                        headers={"User-Agent": "TrueColorAsciiMusicStudio/1.0", "Range": "bytes=0-0"},
+                        method="GET",
+                    )
+                    with urllib.request.urlopen(greq, timeout=3.0, context=ssl_ctx) as gresp:
+                        ctype = (gresp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                        detected_mime = ctype
+                        if ctype not in ALLOWED_AUDIO_MIMES and not ctype.startswith("audio/"):
+                            raise ValueError(f"URL returned '{ctype or 'unknown'}' rather than an MP3/WAV/OGG audio stream")
+                except ValueError:
+                    raise
+                except Exception:
+                    raise ValueError("Could not verify direct MP3/WAV/OGG audio stream at this URL")
+            elif exc.code in (401, 403, 404, 410, 451):
+                available = False
+                restricted = f"Stream returned HTTP {exc.code}"
+        except Exception:
             raise ValueError("Could not verify direct MP3/WAV/OGG audio stream at this URL")
 
-    if provider == "direct_probe" and ext not in ALLOWED_DIRECT_EXTS and not detected_mime.startswith("audio/") and detected_mime != "application/ogg":
-        raise ValueError("Unsupported custom URL. Paste a YouTube link, Spotify link, or direct MP3/WAV/OGG stream.")
+        if ext not in ALLOWED_DIRECT_EXTS and not detected_mime.startswith("audio/") and detected_mime != "application/ogg":
+            raise ValueError("Unsupported custom URL. Paste a YouTube link, Spotify link, or direct MP3/WAV/OGG stream.")
 
     fmt_label = (ext.lstrip(".") or detected_mime.split("/")[-1] or "AUDIO").upper()
     return {

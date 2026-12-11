@@ -213,6 +213,16 @@
   background: #6c7596;
 }
 
+.ms-live-pill.loading {
+  border-color: rgba(255, 214, 130, 0.45);
+  color: #fff2d6;
+}
+
+.ms-live-pill.loading .ms-live-dot {
+  background: #ffd682;
+  box-shadow: 0 0 9px #ffd682;
+}
+
 .ms-live-pill.playing {
   border-color: rgba(168, 138, 255, 0.45);
   color: #f0f2ff;
@@ -221,6 +231,26 @@
 .ms-live-pill.playing .ms-live-dot {
   background: #b59bff;
   box-shadow: 0 0 9px #b59bff;
+}
+
+.ms-live-pill.paused {
+  border-color: rgba(196, 206, 255, 0.34);
+  color: #d9e0f8;
+}
+
+.ms-live-pill.paused .ms-live-dot {
+  background: #9fb0e0;
+}
+
+.ms-live-pill.error {
+  border-color: rgba(255, 118, 146, 0.55);
+  background: rgba(88, 16, 36, 0.55);
+  color: #ffd0da;
+}
+
+.ms-live-pill.error .ms-live-dot {
+  background: #ff6b8b;
+  box-shadow: 0 0 9px #ff6b8b;
 }
 
 .ms-head-btn {
@@ -935,7 +965,7 @@
 .ms-embed-frame-wrap.ms-spotify-wrap {
   height: auto;
   min-height: 152px;
-  max-height: 356px;
+  max-height: 360px;
 }
 
 .ms-spotify-iframe {
@@ -944,7 +974,7 @@
   border-radius: 14px;
 }
 
-/* Keep overlay visibility isolated offscreen when minimized while embed plays cleanly */
+/* Keep overlay visibility isolated offscreen when minimized while embed persists */
 .ms-overlay.ms-minimized-embed {
   visibility: visible;
   opacity: 0.001;
@@ -952,7 +982,7 @@
   left: -9999px;
   right: auto;
   width: 320px;
-  height: 200px;
+  height: 220px;
 }
 
 .ms-restricted-banner {
@@ -970,6 +1000,12 @@
 
 .ms-restricted-banner.visible {
   display: flex;
+}
+
+.ms-restricted-banner.is-info {
+  background: rgba(138, 108, 255, 0.14);
+  border-color: rgba(176, 152, 255, 0.34);
+  color: #e4dcff;
 }
 
 .ms-restricted-banner a,
@@ -1065,6 +1101,35 @@
 
 .ms-url-btn:hover {
   background: rgba(164, 134, 255, 0.36);
+}
+
+.ms-url-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ms-url-feedback {
+  display: none;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.ms-url-feedback.visible {
+  display: block;
+}
+
+.ms-url-feedback.error {
+  background: rgba(255, 86, 122, 0.14);
+  border: 1px solid rgba(255, 118, 146, 0.36);
+  color: #ffd0da;
+}
+
+.ms-url-feedback.info {
+  background: rgba(142, 116, 255, 0.14);
+  border: 1px solid rgba(182, 160, 255, 0.34);
+  color: #e4dcff;
 }
 
 .ms-provider-status {

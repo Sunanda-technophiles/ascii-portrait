@@ -88,6 +88,7 @@
 
   /**
    * Official YouTube IFrame Player API Adapter (https://www.youtube.com/iframe_api)
+   * Supports individual videos (watch, youtu.be, embed, live, shorts) & playlists (playlist?list=...).
    */
   class YouTubeSourceAdapter extends BaseSourceAdapter {
     constructor() {
@@ -99,11 +100,24 @@
       this.pendingTrack = null;
       this.pendingVol = { vol: 0.72, muted: false };
       this._apiPromise = null;
+      this._creatingPromise = null;
+      this._bootTrackKey = "";
+      this._bootKind = "";
+      this._autoplayCheckTimer = null;
       this._playing = false;
+      this._activeTrack = null;
+      this._loadedTrackId = null;
     }
 
     canHandleUrl(url) {
       return /(youtube\.com|youtu\.be|music\.youtube\.com)/i.test(url || "");
+    }
+
+    _clearAutoplayCheck() {
+      if (this._autoplayCheckTimer) {
+        clearTimeout(this._autoplayCheckTimer);
+        this._autoplayCheckTimer = null;
+      }
     }
 
     _loadOfficialApi() {
@@ -113,16 +127,54 @@
       if (this._apiPromise) return this._apiPromise;
 
       this._apiPromise = new Promise((resolve) => {
+        let settled = false;
+        const finish = (yt) => {
+          if (settled) return;
+          settled = true;
+          resolve(yt || null);
+        };
+
+        const timeoutId = setTimeout(() => {
+          if (global.YT && typeof global.YT.Player === "function") {
+            finish(global.YT);
+          } else {
+            this._apiPromise = null;
+            finish(null);
+          }
+        }, 8500);
+
         const prevReady = global.onYouTubeIframeAPIReady;
         global.onYouTubeIframeAPIReady = () => {
-          if (typeof prevReady === "function") prevReady();
-          resolve(global.YT);
+          clearTimeout(timeoutId);
+          if (typeof prevReady === "function") {
+            try {
+              prevReady();
+            } catch (_) {}
+          }
+          finish(global.YT);
         };
+
+        // Poll briefly in case YouTube API already finished initializing before hookup
+        const pollId = setInterval(() => {
+          if (global.YT && typeof global.YT.Player === "function") {
+            clearInterval(pollId);
+            clearTimeout(timeoutId);
+            finish(global.YT);
+          } else if (settled) {
+            clearInterval(pollId);
+          }
+        }, 120);
+
         if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
           const tag = document.createElement("script");
           tag.src = "https://www.youtube.com/iframe_api";
           tag.async = true;
-          tag.onerror = () => resolve(null);
+          tag.onerror = () => {
+            clearInterval(pollId);
+            clearTimeout(timeoutId);
+            this._apiPromise = null;
+            finish(null);
+          };
           document.head.appendChild(tag);
         }
       });
@@ -134,102 +186,278 @@
       this.hostEl = document.createElement("div");
       this.hostEl.id = "msYtPlayerMount";
       this.hostEl.className = "ms-embed-frame-wrap";
-      const inner = document.createElement("div");
-      inner.id = "msYtInnerTarget";
-      this.hostEl.appendChild(inner);
+      this._resetInnerTarget();
       container.appendChild(this.hostEl);
     }
 
+    _resetInnerTarget() {
+      if (!this.hostEl) return;
+      this.hostEl.innerHTML = "";
+      const inner = document.createElement("div");
+      inner.id = "msYtInnerTarget";
+      this.hostEl.appendChild(inner);
+    }
+
+    _destroyPlayer() {
+      this._clearAutoplayCheck();
+      this.ready = false;
+      this._playing = false;
+      this._bootTrackKey = "";
+      if (this.player && typeof this.player.destroy === "function") {
+        try {
+          this.player.destroy();
+        } catch (_) {}
+      }
+      this.player = null;
+      this._creatingPromise = null;
+      this._resetInnerTarget();
+    }
+
+    _syncLiveVideoMetadata() {
+      if (!this.player || !this.ready || !this._activeTrack) return;
+      try {
+        const vd = typeof this.player.getVideoData === "function" ? this.player.getVideoData() : null;
+        const dur = typeof this.player.getDuration === "function" ? Number(this.player.getDuration()) || 0 : 0;
+        const idx = typeof this.player.getPlaylistIndex === "function" ? Number(this.player.getPlaylistIndex()) : -1;
+        const list = typeof this.player.getPlaylist === "function" ? this.player.getPlaylist() : null;
+        if (vd && (vd.title || vd.video_id)) {
+          const curVid = vd.video_id || "";
+          const countTag = Array.isArray(list) && list.length > 0 && idx >= 0 ? ` (${idx + 1}/${list.length})` : "";
+          const patch = {
+            title: vd.title || this._activeTrack.title,
+            artist: (vd.author || this._activeTrack.artist || "YouTube") + countTag,
+            thumbnail: curVid ? `https://i.ytimg.com/vi/${curVid}/hqdefault.jpg` : this._activeTrack.thumbnail,
+            duration: dur > 0 ? dur : this._activeTrack.duration || 0,
+            currentVideoId: curVid,
+            playlistCount: Array.isArray(list) ? list.length : 0,
+            playlistIndex: idx,
+          };
+          if (this.callbacks.onTrackInfoUpdate) {
+            this.callbacks.onTrackInfoUpdate(this._activeTrack, patch);
+          }
+        } else if (dur > 0 && this.callbacks.onTrackInfoUpdate) {
+          this.callbacks.onTrackInfoUpdate(this._activeTrack, { duration: dur });
+        }
+      } catch (_) {}
+    }
+
+    _scheduleAutoplayCheck(track) {
+      this._clearAutoplayCheck();
+      this._autoplayCheckTimer = setTimeout(() => {
+        if (!this.player || !this.ready || !this._activeTrack || this._activeTrack.id !== track.id) return;
+        try {
+          const st = typeof this.player.getPlayerState === "function" ? this.player.getPlayerState() : -1;
+          if (st === -1 || st === 5) {
+            this._playing = false;
+            if (this.callbacks.onPlaybackState) {
+              this.callbacks.onPlaybackState(
+                "paused",
+                "Press ▶ inside the YouTube player or Play again if browser autoplay paused playback."
+              );
+            }
+          }
+        } catch (_) {}
+      }, 2800);
+    }
+
     _ensurePlayer(track, volume, muted) {
-      return this._loadOfficialApi().then((YT) => {
+      if (this.player && this.ready) return Promise.resolve(this.player);
+      if (this._creatingPromise) return this._creatingPromise;
+
+      this._creatingPromise = this._loadOfficialApi().then((YT) => {
         if (!YT || typeof YT.Player !== "function") {
+          this._creatingPromise = null;
           if (this.callbacks.onRestricted) {
-            this.callbacks.onRestricted(track, "YouTube IFrame Player API could not be loaded (network or CSP blocked).");
+            this.callbacks.onRestricted(
+              track,
+              "YouTube IFrame Player API could not be loaded (check internet access or ad-blocker)."
+            );
           }
           return null;
         }
-        if (this.player && this.ready) return this.player;
-        if (this.player) return null;
+
+        if (!document.getElementById("msYtInnerTarget")) {
+          this._resetInnerTarget();
+        }
 
         return new Promise((resolve) => {
+          const isPlaylist = track.kind === "playlist";
           const vars = {
             autoplay: 1,
             controls: 1,
             rel: 0,
             modestbranding: 1,
             playsinline: 1,
-            origin: global.location.origin,
+            enablejsapi: 1,
           };
-          if (track.kind === "playlist") {
+          if (global.location && global.location.origin && global.location.origin !== "null") {
+            vars.origin = global.location.origin;
+          }
+          if (isPlaylist) {
             vars.listType = "playlist";
             vars.list = track.mediaId;
           }
-          this.player = new YT.Player("msYtInnerTarget", {
-            width: "100%",
-            height: "100%",
-            videoId: track.kind === "playlist" ? undefined : track.mediaId,
-            playerVars: vars,
-            events: {
-              onReady: () => {
-                this.ready = true;
-                this.setVolume(this.pendingVol.vol, this.pendingVol.muted);
-                if (this.pendingTrack) {
-                  const pt = this.pendingTrack;
-                  this.pendingTrack = null;
-                  this._cueOrPlay(pt, pt._startSec || 0);
-                }
-                resolve(this.player);
-              },
-              onStateChange: (ev) => {
-                const state = ev.data;
-                if (state === YT.PlayerState.PLAYING) {
-                  this._playing = true;
-                  if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
-                } else if (state === YT.PlayerState.PAUSED) {
-                  this._playing = false;
-                  if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
-                } else if (state === YT.PlayerState.ENDED) {
-                  this._playing = false;
-                  if (this.callbacks.onEnded) this.callbacks.onEnded();
-                }
-              },
-              onError: (ev) => {
-                this._playing = false;
-                const reasons = {
-                  2: "Invalid YouTube video or playlist ID.",
-                  5: "YouTube HTML5 player could not render this video.",
-                  100: "Video was removed or marked private on YouTube.",
-                  101: "Video owner disabled embedded playback outside YouTube.",
-                  150: "Video is restricted from embedded or regional playback.",
-                };
-                const msg = reasons[ev.data] || `YouTube playback error (code ${ev.data}).`;
-                if (this.callbacks.onRestricted) {
-                  this.callbacks.onRestricted(this._activeTrack || track, msg);
-                }
-              },
-            },
-          });
+
+          this._bootTrackKey = `${track.kind}:${track.mediaId}`;
+          this._bootKind = track.kind || "video";
           this.pendingVol = { vol: volume, muted };
+
+          const initFailTimer = setTimeout(() => {
+            if (!this.ready) {
+              const targetTrack = this._activeTrack || track;
+              this._destroyPlayer();
+              if (this.callbacks.onRestricted) {
+                this.callbacks.onRestricted(
+                  targetTrack,
+                  "YouTube player timed out initializing. Check network or try another public YouTube link."
+                );
+              }
+              resolve(null);
+            }
+          }, 10000);
+
+          try {
+            const playerOpts = {
+              width: "100%",
+              height: "100%",
+              playerVars: vars,
+              events: {
+                onReady: () => {
+                  clearTimeout(initFailTimer);
+                  this.ready = true;
+                  this._creatingPromise = null;
+                  this.setVolume(this.pendingVol.vol, this.pendingVol.muted);
+                  if (this.pendingTrack) {
+                    const pt = this.pendingTrack;
+                    this.pendingTrack = null;
+                    const ptKey = `${pt.kind}:${pt.mediaId}`;
+                    if (ptKey === this._bootTrackKey) {
+                      try {
+                        this.player.playVideo();
+                      } catch (_) {}
+                      this._scheduleAutoplayCheck(pt);
+                    } else {
+                      this._cueOrPlay(pt, pt._startSec || 0);
+                    }
+                  }
+                  resolve(this.player);
+                },
+                onStateChange: (ev) => {
+                  const state = ev.data;
+                  if (state === YT.PlayerState.PLAYING) {
+                    this._clearAutoplayCheck();
+                    this._playing = true;
+                    this._syncLiveVideoMetadata();
+                    if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+                    else if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
+                  } else if (state === YT.PlayerState.PAUSED) {
+                    this._clearAutoplayCheck();
+                    this._playing = false;
+                    if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("paused");
+                    else if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
+                  } else if (state === YT.PlayerState.BUFFERING) {
+                    this._clearAutoplayCheck();
+                    if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+                  } else if (state === YT.PlayerState.CUED) {
+                    this._playing = false;
+                    this._syncLiveVideoMetadata();
+                    if (this._pendingForcePlay && this.player && typeof this.player.playVideo === "function") {
+                      this._pendingForcePlay = false;
+                      try {
+                        this.player.playVideo();
+                        return;
+                      } catch (_) {}
+                    }
+                    if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("paused");
+                  } else if (state === YT.PlayerState.ENDED) {
+                    this._clearAutoplayCheck();
+                    const cur = this._activeTrack;
+                    if (cur && cur.kind === "playlist") {
+                      let list = null;
+                      let idx = -1;
+                      try {
+                        list = typeof this.player.getPlaylist === "function" ? this.player.getPlaylist() : null;
+                        idx = typeof this.player.getPlaylistIndex === "function" ? Number(this.player.getPlaylistIndex()) : -1;
+                      } catch (_) {}
+                      // YouTube advances internal playlist items automatically until last index
+                      if (Array.isArray(list) && list.length > 1 && idx >= 0 && idx < list.length - 1) {
+                        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+                        return;
+                      }
+                    }
+                    this._playing = false;
+                    if (this.callbacks.onEnded) this.callbacks.onEnded();
+                  }
+                },
+                onError: (ev) => {
+                  clearTimeout(initFailTimer);
+                  this._clearAutoplayCheck();
+                  this._playing = false;
+                  const reasons = {
+                    2: "Invalid YouTube video or playlist ID.",
+                    5: "YouTube HTML5 player encountered a rendering error.",
+                    100: "Video or playlist was removed or marked private on YouTube.",
+                    101: "Owner disabled embedded playback outside YouTube.",
+                    150: "Video is restricted from embedded or regional playback.",
+                  };
+                  const msg = reasons[ev.data] || `YouTube playback error (code ${ev.data}).`;
+                  if (this.callbacks.onRestricted) {
+                    this.callbacks.onRestricted(this._activeTrack || track, msg);
+                  }
+                },
+              },
+            };
+            if (!isPlaylist) {
+              playerOpts.videoId = track.mediaId;
+            }
+            this.player = new YT.Player("msYtInnerTarget", playerOpts);
+          } catch (err) {
+            clearTimeout(initFailTimer);
+            this._destroyPlayer();
+            if (this.callbacks.onRestricted) {
+              this.callbacks.onRestricted(track, err.message || "Could not initialize YouTube player.");
+            }
+            resolve(null);
+          }
         });
       });
+
+      return this._creatingPromise;
     }
 
     _cueOrPlay(track, startSec) {
       if (!this.player || !this.ready) return;
       this._activeTrack = track;
-      if (track.kind === "playlist") {
-        this.player.loadPlaylist({ list: track.mediaId, listType: "playlist", index: 0, startSeconds: startSec || 0 });
-      } else {
-        this.player.loadVideoById({ videoId: track.mediaId, startSeconds: startSec || 0 });
+      this._pendingForcePlay = true;
+      try {
+        if (track.kind === "playlist") {
+          this.player.loadPlaylist({ list: track.mediaId, listType: "playlist", index: 0, startSeconds: startSec || 0 });
+        } else {
+          this.player.loadVideoById({ videoId: track.mediaId, startSeconds: startSec || 0 });
+        }
+        if (typeof this.player.playVideo === "function") {
+          this.player.playVideo();
+        }
+        this._scheduleAutoplayCheck(track);
+      } catch (err) {
+        if (this.callbacks.onRestricted) {
+          this.callbacks.onRestricted(track, err.message || "Failed to load YouTube stream.");
+        }
       }
-      this._playing = true;
     }
 
     async play(track, startSec = 0, opts = {}) {
       this._activeTrack = track;
       this._loadedTrackId = track.id;
+      this._pendingForcePlay = true;
       this.pendingVol = { vol: opts.volume ?? 0.72, muted: Boolean(opts.muted) };
       if (this.hostEl) this.hostEl.classList.add("active");
+      if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+      // Recreate YT.Player when loading a playlist or switching between video <-> playlist
+      // so YouTube IFrame API switches cleanly instead of keeping the previous embed.
+      if (this.player && (track.kind === "playlist" || this._bootKind !== (track.kind || "video"))) {
+        this._destroyPlayer();
+      }
       if (!this.player || !this.ready) {
         this.pendingTrack = { ...track, _startSec: startSec };
         await this._ensurePlayer(track, this.pendingVol.vol, this.pendingVol.muted);
@@ -239,7 +467,52 @@
       this.setVolume(this.pendingVol.vol, this.pendingVol.muted);
     }
 
+    hasInternalPlaylist() {
+      if (!this.player || !this.ready || !this._activeTrack || this._activeTrack.kind !== "playlist") return false;
+      try {
+        const list = typeof this.player.getPlaylist === "function" ? this.player.getPlaylist() : null;
+        return Array.isArray(list) && list.length > 1;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    nextInPlaylist() {
+      if (!this.hasInternalPlaylist()) return false;
+      try {
+        const list = this.player.getPlaylist();
+        const idx = Number(this.player.getPlaylistIndex());
+        if (idx >= list.length - 1) {
+          this.player.playVideoAt(0);
+        } else {
+          this.player.nextVideo();
+        }
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    prevInPlaylist() {
+      if (!this.hasInternalPlaylist()) return false;
+      try {
+        const idx = Number(this.player.getPlaylistIndex());
+        const list = this.player.getPlaylist();
+        if (idx <= 0) {
+          this.player.playVideoAt(list.length - 1);
+        } else {
+          this.player.previousVideo();
+        }
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     pause() {
+      this._clearAutoplayCheck();
       this._playing = false;
       if (this.player && this.ready && typeof this.player.pauseVideo === "function") {
         this.player.pauseVideo();
@@ -248,12 +521,14 @@
 
     resume() {
       if (this.player && this.ready && typeof this.player.playVideo === "function") {
+        this._pendingForcePlay = true;
         this.player.playVideo();
-        this._playing = true;
+        if (this._activeTrack) this._scheduleAutoplayCheck(this._activeTrack);
       }
     }
 
     stop() {
+      this._clearAutoplayCheck();
       this._playing = false;
       this.pendingTrack = null;
       if (this.hostEl) this.hostEl.classList.remove("active");
@@ -342,15 +617,17 @@
     constructor() {
       super("spotify", "Spotify Embed");
       this.hostEl = null;
-      this.iframeEl = null;
       this.callbacks = {};
       this.controller = null;
+      this.controllerHeight = "";
       this.apiReady = false;
       this._apiPromise = null;
       this._playing = false;
       this._pos = 0;
       this._dur = 0;
       this._currentUri = "";
+      this._activeTrack = null;
+      this._loadedTrackId = null;
     }
 
     canHandleUrl(url) {
@@ -403,29 +680,39 @@
       this._loadedTrackId = track.id;
       this.hostEl.classList.add("active");
       const kind = track.kind || "track";
+      const desiredHeight = kind === "track" ? "152" : "352";
       const uri = `spotify:${kind}:${track.mediaId}`;
       this._currentUri = uri;
       this._pos = 0;
       this._dur = Number(track.duration) || 0;
+      if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
 
       const IFrameAPI = await this._loadSpotifyIframeApi();
       if (IFrameAPI && typeof IFrameAPI.createController === "function") {
-        if (this.controller) {
+        if (this.controller && this.controllerHeight === desiredHeight) {
           try {
             this.controller.loadUri(uri);
             this.controller.play();
+            if (this.callbacks.onPlaybackState) {
+              this.callbacks.onPlaybackState(
+                "paused",
+                "Spotify Embed loaded. Click ▶ inside the player (logged-in Spotify plays full tracks; guests get previews)."
+              );
+            }
             return;
           } catch (_) {}
         }
         const target = document.getElementById("msSpotifyTarget");
         if (target) {
           target.innerHTML = "";
+          this.controller = null;
+          this.controllerHeight = desiredHeight;
           IFrameAPI.createController(
             target,
             {
               uri,
               width: "100%",
-              height: kind === "track" ? "152" : "352",
+              height: desiredHeight,
             },
             (EmbedController) => {
               this.controller = EmbedController;
@@ -435,24 +722,40 @@
                 this._playing = !d.isPaused;
                 this._pos = (Number(d.position) || 0) / 1000;
                 this._dur = (Number(d.duration) || 0) / 1000;
-                if (this.callbacks.onStateChange) this.callbacks.onStateChange(this._playing);
+                if (this.callbacks.onPlaybackState) {
+                  this.callbacks.onPlaybackState(this._playing ? "playing" : "paused");
+                } else if (this.callbacks.onStateChange) {
+                  this.callbacks.onStateChange(this._playing);
+                }
               });
               try {
                 EmbedController.play();
               } catch (_) {}
+              if (this.callbacks.onPlaybackState) {
+                this.callbacks.onPlaybackState(
+                  this._playing ? "playing" : "paused",
+                  "Spotify Embed ready — click ▶ inside the Spotify frame if preview or account login is required."
+                );
+              }
             }
           );
           return;
         }
       }
 
-      // Permitted official oEmbed / Embed iframe fallback (handles auth/regional UI natively)
+      // Permitted official Spotify Embed iframe fallback (handles auth/regional UI natively)
       const target = document.getElementById("msSpotifyTarget");
       if (target) {
         const embedUrl = track.embedUrl || `https://open.spotify.com/embed/${kind}/${track.mediaId}?utm_source=generator&theme=0`;
-        target.innerHTML = `<iframe class="ms-spotify-iframe" src="${escapeHtml(embedUrl)}" width="100%" height="${kind === "track" ? 152 : 352}" frameBorder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
+        target.innerHTML = `<iframe class="ms-spotify-iframe" src="${escapeHtml(embedUrl)}" width="100%" height="${desiredHeight}" frameBorder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
       }
       this._playing = false;
+      if (this.callbacks.onPlaybackState) {
+        this.callbacks.onPlaybackState(
+          "paused",
+          "Spotify Embed ready — click ▶ inside the embedded Spotify player (browser restricts remote autoplay without Spotify login)."
+        );
+      }
     }
 
     pause() {
@@ -503,67 +806,141 @@
 
   /**
    * Direct Public Audio Stream Adapter (MP3, WAV, OGG)
+   * Keeps same-origin/CORS audio on a Web Audio element while non-CORS streams use a clean
+   * HTMLAudioElement synchronously on click so neither CORS nor user-gesture timing breaks playback.
    */
   class DirectAudioAdapter extends BaseSourceAdapter {
     constructor(audioEngine = null) {
       super("direct", "Direct Audio Stream");
       this.audioEngine = audioEngine;
-      this.audio = document.createElement("audio");
-      this.audio.preload = "metadata";
+      this.plainAudio = document.createElement("audio");
+      this.plainAudio.preload = "metadata";
+      this.corsAudio = document.createElement("audio");
+      this.corsAudio.preload = "metadata";
+      this.audio = this.plainAudio;
       this.callbacks = {};
       this._activeTrack = null;
+      this._loadedTrackId = null;
       this._playing = false;
+      this._corsCache = new Map();
     }
 
     canHandleUrl(url) {
       return /^https?:\/\/.+\.(mp3|wav|ogg)(\?.*)?$/i.test(url || "");
     }
 
-    mount(_container, callbacks) {
-      this.callbacks = callbacks || {};
-      this.audio.addEventListener("loadedmetadata", () => {
-        if (this._activeTrack && Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
-          this._activeTrack.duration = this.audio.duration;
+    _wireAudioEvents(el) {
+      el.addEventListener("loadstart", () => {
+        if (el !== this.audio) return;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+      });
+      el.addEventListener("waiting", () => {
+        if (el !== this.audio || el.paused) return;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+      });
+      el.addEventListener("canplay", () => {
+        if (el !== this.audio || el.paused || el.ended) return;
+        this._playing = true;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+      });
+      el.addEventListener("loadedmetadata", () => {
+        if (el !== this.audio) return;
+        if (this._activeTrack && Number.isFinite(el.duration) && el.duration > 0) {
+          this._activeTrack.duration = el.duration;
           if (this.callbacks.onMetadata) this.callbacks.onMetadata(this._activeTrack);
         }
       });
-      this.audio.addEventListener("play", () => {
+      el.addEventListener("playing", () => {
+        if (el !== this.audio) return;
         this._playing = true;
-        if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+        else if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
       });
-      this.audio.addEventListener("pause", () => {
+      el.addEventListener("pause", () => {
+        if (el !== this.audio) return;
         this._playing = false;
-        if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
+        if (el.ended) return;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("paused");
+        else if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
       });
-      this.audio.addEventListener("ended", () => {
+      el.addEventListener("ended", () => {
+        if (el !== this.audio) return;
         this._playing = false;
         if (this.callbacks.onEnded) this.callbacks.onEnded();
       });
-      this.audio.addEventListener("error", () => {
+      el.addEventListener("error", () => {
+        if (el !== this.audio) return;
         this._playing = false;
+        const code = el.error ? el.error.code : 0;
+        const msgMap = {
+          1: "Audio loading was aborted.",
+          2: "Network error while streaming audio URL.",
+          3: "Audio stream decoding failed or file is corrupted.",
+          4: "Audio format unsupported or stream URL unreachable (HTTP 403/404).",
+        };
+        const msg = msgMap[code] || "Direct audio stream failed to load or format is unsupported.";
         if (this._activeTrack && this.callbacks.onRestricted) {
-          this.callbacks.onRestricted(
-            this._activeTrack,
-            "Stream failed to load or is blocked by remote server / unsupported format."
-          );
+          this.callbacks.onRestricted(this._activeTrack, msg);
         }
       });
+    }
+
+    mount(_container, callbacks) {
+      this.callbacks = callbacks || {};
+      this._wireAudioEvents(this.plainAudio);
+      this._wireAudioEvents(this.corsAudio);
+    }
+
+    _isSameOriginUrl(url) {
+      try {
+        if (url.startsWith("blob:") || url.startsWith("data:") || url.startsWith("/")) return true;
+        return new URL(url, global.location.href).origin === global.location.origin;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    _probeCorsInBackground(url) {
+      if (this._corsCache.has(url)) return;
+      this._corsCache.set(url, false);
+      fetch(url, { method: "HEAD", mode: "cors" })
+        .then((res) => {
+          this._corsCache.set(url, Boolean(res && res.ok));
+        })
+        .catch(() => {
+          this._corsCache.set(url, false);
+        });
     }
 
     async play(track, startSec = 0, opts = {}) {
       this._activeTrack = track;
       const streamUrl = track.embedUrl || track.externalUrl || track.mediaId;
+      const sameOrigin = this._isSameOriginUrl(streamUrl);
+      const cachedCors = sameOrigin || this._corsCache.get(streamUrl) === true;
+
       if (this.audioEngine) {
         this.audioEngine.resumeContext();
       }
-      if (this.audio.dataset.trackId !== track.id) {
-        if (this.audioEngine) {
-          await this.audioEngine.prepareDirectAudioElement(this.audio, streamUrl);
-        }
+
+      // Stop whichever audio element isn't active for this track
+      const nextEl = cachedCors && this.audioEngine ? this.corsAudio : this.plainAudio;
+      const prevEl = nextEl === this.corsAudio ? this.plainAudio : this.corsAudio;
+      prevEl.pause();
+      if (nextEl === this.corsAudio && this.audioEngine) {
+        this.corsAudio.crossOrigin = "anonymous";
+        this.audioEngine.corsSupported = this.audioEngine._ensureGraphForAudio(this.corsAudio);
+      } else if (this.audioEngine) {
+        this.audioEngine.corsSupported = false;
+        this._probeCorsInBackground(streamUrl);
+      }
+      this.audio = nextEl;
+
+      if (this.audio.dataset.trackId !== track.id || this.audio.src !== streamUrl) {
         this.audio.dataset.trackId = track.id;
         this._loadedTrackId = track.id;
         this.audio.src = streamUrl;
       }
+
       this._cancelFade();
       this.setVolume(opts.volume ?? 0.72, Boolean(opts.muted));
       if (startSec > 0 && Number.isFinite(startSec)) {
@@ -571,15 +948,23 @@
           this.audio.currentTime = startSec;
         } catch (_) {}
       }
+
+      if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
       try {
         await this.audio.play();
         this._playing = true;
       } catch (err) {
         this._playing = false;
+        if (err && err.name === "NotAllowedError") {
+          if (this.callbacks.onPlaybackState) {
+            this.callbacks.onPlaybackState("paused", "Browser blocked autoplay — click ▶ Play to start the audio.");
+          }
+          return;
+        }
         if (this.callbacks.onRestricted) {
           this.callbacks.onRestricted(
             track,
-            "Playback blocked by browser autoplay or remote server stream restrictions."
+            err && err.message ? err.message : "Could not play direct MP3/WAV/OGG stream."
           );
         }
       }
@@ -594,13 +979,18 @@
     resume() {
       this._cancelFade();
       if (this.audioEngine) this.audioEngine.resumeContext();
-      this.audio.play().catch(() => {});
+      this.audio.play().catch((err) => {
+        if (err && err.name === "NotAllowedError" && this.callbacks.onPlaybackState) {
+          this.callbacks.onPlaybackState("paused", "Browser blocked playback — click ▶ Play to start.");
+        }
+      });
     }
 
     stop() {
       this._cancelFade();
       this._playing = false;
-      this.audio.pause();
+      this.plainAudio.pause();
+      this.corsAudio.pause();
       try {
         this.audio.currentTime = 0;
       } catch (_) {}
@@ -649,8 +1039,11 @@
     }
 
     setVolume(vol, muted) {
-      this.audio.volume = Math.max(0, Math.min(1, Number(vol)));
-      this.audio.muted = Boolean(muted);
+      const clamped = Math.max(0, Math.min(1, Number(vol)));
+      this.plainAudio.volume = clamped;
+      this.plainAudio.muted = Boolean(muted);
+      this.corsAudio.volume = clamped;
+      this.corsAudio.muted = Boolean(muted);
     }
 
     getState() {
@@ -757,6 +1150,8 @@
       this.searchQuery = "";
       this.currentTrackId = this.recentIds[0] || this.playlists[0].trackIds[0] || null;
       this.isPlaying = false;
+      this.playbackState = "standby"; // standby | loading | playing | paused | error
+      this.playbackNotice = "";
       this.isExpanded = false;
       this.miniVisible = true;
       this.diskExpanded = Boolean(saved.diskExpanded);
@@ -853,13 +1248,35 @@
 
     _mountAdapters() {
       const callbacks = {
+        onPlaybackState: (state, notice = "") => {
+          const nextState = ["standby", "loading", "playing", "paused", "error"].includes(state)
+            ? state
+            : (this.isPlaying ? "playing" : "paused");
+          this.playbackState = nextState;
+          this.isPlaying = nextState === "playing";
+          if (notice) {
+            this.playbackNotice = notice;
+            this.onStatus(notice);
+          } else if (nextState === "playing" || nextState === "standby") {
+            this.playbackNotice = "";
+          }
+          this._renderTrackInfo();
+          this._syncTransportUI();
+          this._renderTrackList();
+          if (this.isPlaying || this.playbackState === "loading") {
+            this._ensureTickerRunning();
+          }
+        },
         onStateChange: (playing) => {
           this.isPlaying = Boolean(playing);
+          this.playbackState = this.isPlaying ? "playing" : (this.currentTrackId ? "paused" : "standby");
+          if (this.isPlaying) this.playbackNotice = "";
           this._syncTransportUI();
           this._renderTrackList();
         },
         onEnded: () => {
           this.isPlaying = false;
+          this.playbackState = "paused";
           if (this.repeatMode === "one") {
             this.seek(0);
             this.playCurrentTrack();
@@ -875,6 +1292,27 @@
             this._renderTrackList();
           }
         },
+        onTrackInfoUpdate: (track, patch) => {
+          if (!track || !track.id || !patch) return;
+          const stored = this.trackRefs[track.id] || track;
+          if (track.kind === "playlist") {
+            // Preserve playlist base label while surfacing currently playing video title
+            if (!stored.playlistTitle) stored.playlistTitle = stored.title;
+            stored.title = patch.title ? `${patch.title}` : stored.title;
+            stored.artist = patch.artist || stored.artist;
+          } else {
+            if (patch.title) stored.title = patch.title;
+            if (patch.artist) stored.artist = patch.artist;
+          }
+          if (patch.thumbnail) stored.thumbnail = patch.thumbnail;
+          if (patch.duration > 0) stored.duration = patch.duration;
+          this.trackRefs[track.id] = stored;
+          this._saveState();
+          if (this.currentTrackId === track.id) {
+            this._renderTrackInfo();
+          }
+          this._renderTrackList();
+        },
         onRestricted: (track, msg) => {
           if (track && track.id && this.trackRefs[track.id]) {
             this.trackRefs[track.id].available = false;
@@ -882,6 +1320,9 @@
             this._saveState();
           }
           this.isPlaying = false;
+          this.playbackState = "error";
+          this.playbackNotice = msg;
+          this._setUrlFeedback(msg, "error");
           this._renderTrackInfo();
           this._renderTrackList();
           this._syncTransportUI();
@@ -1261,9 +1702,10 @@
 
               <div class="ms-url-bar">
                 <input type="url" id="msUrlInput" placeholder="Paste YouTube, Spotify Track/Album/Playlist, or MP3/WAV/OGG URL..." aria-label="Paste music URL" />
-                <button type="button" class="ms-url-btn" id="msUrlPlayBtn" title="Resolve and play URL">Play Link</button>
+                <button type="button" class="ms-url-btn" id="msUrlPlayBtn" title="Resolve, add to playlist, and play URL">Play Link</button>
                 <button type="button" class="ms-url-btn secondary" id="msUrlAddPlBtn" title="Resolve and add to active playlist">+ Playlist</button>
               </div>
+              <div class="ms-url-feedback" id="msUrlFeedback" role="status" aria-live="polite"></div>
 
               <div class="ms-mood-strip" id="msMoodBar" role="group" aria-label="Discover Music Moods">
                 ${MUSIC_MOODS.map((m) => `<button type="button" class="ms-mood-chip" data-mood="${m.id}" title="Discover ${escapeHtml(m.label)} music">${escapeHtml(m.label)}</button>`).join("")}
@@ -1450,6 +1892,7 @@
         urlInput: document.getElementById("msUrlInput"),
         urlPlayBtn: document.getElementById("msUrlPlayBtn"),
         urlAddPlBtn: document.getElementById("msUrlAddPlBtn"),
+        urlFeedback: document.getElementById("msUrlFeedback"),
         providerStatusBar: document.getElementById("msProviderStatusBar"),
         playlistManager: document.getElementById("msPlaylistManager"),
         playlistSelect: document.getElementById("msPlaylistSelect"),
@@ -2075,7 +2518,7 @@
       });
 
       // Custom URL paste & resolve
-      this.dom.urlPlayBtn.addEventListener("click", () => this.resolveCustomUrl(true, false));
+      this.dom.urlPlayBtn.addEventListener("click", () => this.resolveCustomUrl(true, true));
       this.dom.urlAddPlBtn.addEventListener("click", () => this.resolveCustomUrl(false, true));
       this.dom.urlInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -2390,7 +2833,11 @@
       const isEmbed = Boolean(cur && (cur.provider === "youtube" || cur.provider === "spotify") && cur.available !== false);
       this.dom.artworkStage.style.display = isEmbed ? "none" : "grid";
       this.dom.embedStage.style.display = isEmbed ? "block" : "none";
-      this.overlay.classList.toggle("ms-minimized-embed", !this.isExpanded && isEmbed && this.isPlaying);
+      const keepMiniEmbedAlive =
+        !this.isExpanded &&
+        isEmbed &&
+        (this.isPlaying || this.playbackState === "loading" || cur.provider === "spotify");
+      this.overlay.classList.toggle("ms-minimized-embed", keepMiniEmbedAlive);
     }
 
     getCurrentTrack() {
@@ -2433,22 +2880,76 @@
       }
     }
 
-    async resolveCustomUrl(autoPlay = true, addToActivePlaylist = false) {
-      const rawUrl = this.dom.urlInput.value.trim();
-      if (!rawUrl) {
-        this.onStatus("Paste a YouTube, Spotify, or direct MP3/WAV/OGG link");
+    _setUrlFeedback(msg = "", kind = "info") {
+      if (!this.dom || !this.dom.urlFeedback) return;
+      if (!msg) {
+        this.dom.urlFeedback.textContent = "";
+        this.dom.urlFeedback.className = "ms-url-feedback";
         return;
       }
+      this.dom.urlFeedback.textContent = msg;
+      this.dom.urlFeedback.className = `ms-url-feedback visible ${kind === "error" ? "error" : "info"}`;
+    }
+
+    _normalizeExternalUrl(raw) {
+      let text = String(raw || "").trim();
+      if (!text) return "";
+      if (/^spotify:(track|album|playlist):[A-Za-z0-9]{10,40}$/i.test(text)) {
+        return text;
+      }
+      if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(text)) {
+        if (/^(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com)(\/|$)/i.test(text)) {
+          text = "https://" + text;
+        }
+      }
+      return text;
+    }
+
+    async resolveCustomUrl(autoPlay = true, addToActivePlaylist = true) {
+      const normalized = this._normalizeExternalUrl(this.dom.urlInput.value);
+      if (!normalized) {
+        const msg = "Paste a valid YouTube, Spotify, or direct MP3/WAV/OGG link.";
+        this._setUrlFeedback(msg, "error");
+        this.onStatus(msg);
+        return;
+      }
+      if (!/^https?:\/\//i.test(normalized) && !/^spotify:/i.test(normalized)) {
+        const msg = "Invalid URL. Enter a full HTTP/HTTPS YouTube, Spotify, or direct MP3/WAV/OGG link.";
+        this.playbackState = "error";
+        this.playbackNotice = msg;
+        this._setUrlFeedback(msg, "error");
+        this._syncTransportUI();
+        this.onStatus(msg);
+        return;
+      }
+
       this.dom.urlPlayBtn.disabled = true;
+      this.dom.urlAddPlBtn.disabled = true;
+      if (autoPlay) {
+        this.playbackState = "loading";
+        this.isPlaying = false;
+        this._syncTransportUI();
+      }
+      this._setUrlFeedback("Resolving external link...", "info");
+
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const reqTimer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
       try {
         const res = await fetch("/api/music/resolve", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: rawUrl }),
+          body: JSON.stringify({ url: normalized }),
+          signal: ctrl ? ctrl.signal : undefined,
         });
-        const data = await res.json();
+        if (reqTimer) clearTimeout(reqTimer);
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (_) {
+          data = {};
+        }
         if (!res.ok || !data.track) {
-          throw new Error(data.error || "Could not recognize external music link");
+          throw new Error(data.error || "Could not recognize external music link.");
         }
         const track = data.track;
         this.trackRefs[track.id] = track;
@@ -2458,6 +2959,12 @@
           this._saveState();
         }
         this.dom.urlInput.value = "";
+        this._setUrlFeedback(
+          track.available === false
+            ? (track.restrictedReason || "Track unavailable")
+            : `Loaded "${track.title}" (${track.sourceLabel})`,
+          track.available === false ? "error" : "info"
+        );
         if (autoPlay) {
           this.playTrack(track);
         } else {
@@ -2465,9 +2972,17 @@
           this.onStatus(`Added "${track.title}" (${track.sourceLabel})`);
         }
       } catch (err) {
-        this.onStatus(err.message || "Unsupported or unreachable music URL");
+        const msg = err.message || "Unsupported or unreachable music URL.";
+        this.isPlaying = false;
+        this.playbackState = "error";
+        this.playbackNotice = msg;
+        this._setUrlFeedback(msg, "error");
+        this._renderTrackInfo();
+        this._syncTransportUI();
+        this.onStatus(msg);
       } finally {
         this.dom.urlPlayBtn.disabled = false;
+        this.dom.urlAddPlBtn.disabled = false;
       }
     }
 
@@ -2608,10 +3123,14 @@
       if (!track || !track.id) return;
       this.userHasInteracted = true;
       this._fadeOutLock = false;
+      this.playbackNotice = "";
       this.trackRefs[track.id] = track;
       const adapter = this.registry.get(track.provider);
       if (!adapter) {
-        this.onStatus(`No playback adapter for provider "${track.provider}"`);
+        this.playbackState = "error";
+        this.playbackNotice = `No playback adapter for provider "${track.provider}"`;
+        this._syncTransportUI();
+        this.onStatus(this.playbackNotice);
         return;
       }
 
@@ -2623,18 +3142,27 @@
       this.miniVisible = true;
       this._recordRecent(track.id);
       this._saveState();
-      this._renderTrackInfo();
-      this._renderTrackList();
-      this._syncEmbedStagePosition();
 
       if (track.available === false) {
         this.isPlaying = false;
+        this.playbackState = "error";
+        this.playbackNotice = track.restrictedReason || "Track unavailable";
+        this._renderTrackInfo();
+        this._renderTrackList();
+        this._syncEmbedStagePosition();
         this._syncTransportUI();
-        this.onStatus(track.restrictedReason || "Track unavailable");
+        this.onStatus(this.playbackNotice);
         return;
       }
 
-      this.isPlaying = track.provider !== "spotify";
+      this.isPlaying = false;
+      this.playbackState = "loading";
+      this._renderTrackInfo();
+      this._renderTrackList();
+      this._syncEmbedStagePosition();
+      this._syncTransportUI();
+      this._ensureTickerRunning();
+
       const useFadeIn = (opts.fadeIn !== undefined ? opts.fadeIn : this.introMusicConfig.fadeIn) && !this.muted;
       if (useFadeIn && typeof adapter.fadeTo === "function") {
         adapter.play(track, 0, { volume: 0.02, muted: this.muted });
@@ -2642,8 +3170,6 @@
       } else {
         adapter.play(track, 0, { volume: this.volume, muted: this.muted });
       }
-      this._syncTransportUI();
-      this._ensureTickerRunning();
     }
 
     playCurrentTrack() {
@@ -2654,6 +3180,8 @@
     stopAll() {
       this._fadeOutLock = false;
       this.isPlaying = false;
+      this.playbackState = this.currentTrackId ? "paused" : "standby";
+      this.playbackNotice = "";
       for (const adapter of this.registry.list()) {
         adapter.stop();
       }
@@ -2672,10 +3200,11 @@
       }
       const adapter = this._getActiveAdapter();
       if (!adapter) return;
-      if (this.isPlaying) {
+      if (this.isPlaying || Boolean(adapter.getState().playing)) {
         if (this.introMusicConfig.fadeOut && !this.muted && typeof adapter.fadeTo === "function" && !this._fadeOutLock) {
           this._fadeOutLock = true;
           this.isPlaying = false;
+          this.playbackState = "paused";
           this._syncTransportUI();
           adapter.fadeTo(this.volume, 0.0, 520, false, () => {
             this._fadeOutLock = false;
@@ -2687,10 +3216,14 @@
         } else {
           adapter.pause();
           this.isPlaying = false;
+          this.playbackState = "paused";
         }
       } else {
         if (cur.available === false) {
-          this.onStatus(cur.restrictedReason || "Track restricted or unavailable");
+          this.playbackState = "error";
+          this.playbackNotice = cur.restrictedReason || "Track restricted or unavailable";
+          this._syncTransportUI();
+          this.onStatus(this.playbackNotice);
           return;
         }
         const loadedId = typeof adapter.getLoadedTrackId === "function" ? adapter.getLoadedTrackId() : cur.id;
@@ -2699,13 +3232,13 @@
           return;
         }
         this._fadeOutLock = false;
+        this.playbackState = "loading";
         adapter.resume();
         if (this.introMusicConfig.fadeIn && !this.muted && typeof adapter.fadeTo === "function") {
           adapter.fadeTo(0.05, this.volume, 900, this.muted);
         } else {
           adapter.setVolume(this.volume, this.muted);
         }
-        this.isPlaying = true;
         this._ensureTickerRunning();
       }
       this._syncTransportUI();
@@ -2729,6 +3262,10 @@
     }
 
     next(fromEnded = false) {
+      const adapter = this._getActiveAdapter();
+      if (!fromEnded && adapter && typeof adapter.hasInternalPlaylist === "function" && adapter.hasInternalPlaylist()) {
+        if (adapter.nextInPlaylist()) return;
+      }
       const queue = this._getPlaybackQueue();
       if (queue.length === 0) return;
       const curIdx = queue.findIndex((t) => t.id === this.currentTrackId);
@@ -2753,14 +3290,17 @@
     }
 
     prev() {
-      const queue = this._getPlaybackQueue();
-      if (queue.length === 0) return;
       const adapter = this._getActiveAdapter();
       const curSec = adapter ? adapter.getState().currentTime : 0;
       if (curSec > 4) {
         this.seek(0);
         return;
       }
+      if (adapter && typeof adapter.hasInternalPlaylist === "function" && adapter.hasInternalPlaylist()) {
+        if (adapter.prevInPlaylist()) return;
+      }
+      const queue = this._getPlaybackQueue();
+      if (queue.length === 0) return;
       const curIdx = queue.findIndex((t) => t.id === this.currentTrackId);
       const prevIdx = (curIdx <= 0 ? queue.length - 1 : curIdx - 1);
       this.playTrack(queue[prevIdx]);
@@ -2867,9 +3407,16 @@
         this.dom.restrictedMsg.textContent = cur.restrictedReason || "Track restricted or unavailable.";
         this.dom.restrictedExtLink.href = cur.externalUrl || "#";
         this.dom.restrictedExtLink.style.display = cur.externalUrl ? "inline-flex" : "none";
+        this.dom.restrictedBanner.classList.remove("is-info");
+        this.dom.restrictedBanner.classList.add("visible");
+      } else if (this.playbackNotice) {
+        this.dom.restrictedMsg.textContent = this.playbackNotice;
+        this.dom.restrictedExtLink.href = cur.externalUrl || "#";
+        this.dom.restrictedExtLink.style.display = cur.externalUrl ? "inline-flex" : "none";
+        this.dom.restrictedBanner.classList.toggle("is-info", this.playbackState !== "error");
         this.dom.restrictedBanner.classList.add("visible");
       } else {
-        this.dom.restrictedBanner.classList.remove("visible");
+        this.dom.restrictedBanner.classList.remove("visible", "is-info");
       }
 
       this.dom.mainFavBtn.textContent = isFav ? "♥" : "♡";
@@ -3070,9 +3617,20 @@
       this.dom.miniPlayBtn.innerHTML = this.isPlaying
         ? `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>`
         : `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+      const st = this.playbackState || (this.isPlaying ? "playing" : (this.currentTrackId ? "paused" : "standby"));
+      const stateTextMap = {
+        standby: "Standby",
+        loading: "Loading",
+        playing: "Playing",
+        paused: "Paused",
+        error: "Error",
+      };
       this.dom.artworkFrame.classList.toggle("playing", this.isPlaying);
-      this.dom.playStateBadge.classList.toggle("playing", this.isPlaying);
-      this.dom.stateBadgeText.textContent = this.isPlaying ? "Playing" : "Standby";
+      this.dom.playStateBadge.classList.remove("playing", "loading", "paused", "error");
+      if (st !== "standby") {
+        this.dom.playStateBadge.classList.add(st);
+      }
+      this.dom.stateBadgeText.textContent = stateTextMap[st] || "Standby";
 
       this.dom.shuffleBtn.classList.toggle("active", this.shuffle);
       this.dom.repeatBtn.classList.toggle("active", this.repeatMode !== "off");
@@ -3100,7 +3658,14 @@
       this.miniPlayer.classList.toggle("playing", this.isPlaying);
       this.miniPlayer.classList.toggle("expanded", this.diskExpanded);
       if (this.dom.diskStatusBadge) {
-        this.dom.diskStatusBadge.textContent = this.isPlaying ? "NOW PLAYING" : (this.currentTrackId ? "PAUSED" : "STANDBY");
+        const diskBadgeMap = {
+          standby: "STANDBY",
+          loading: "LOADING",
+          playing: "NOW PLAYING",
+          paused: "PAUSED",
+          error: "ERROR",
+        };
+        this.dom.diskStatusBadge.textContent = diskBadgeMap[st] || "STANDBY";
       }
       if (this.dom.diskExpandControlsBtn) {
         this.dom.diskExpandControlsBtn.innerHTML = this.diskExpanded
