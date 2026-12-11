@@ -9,6 +9,7 @@
 </head>
 <body>
   <main class="stage" id="stage">
+    <canvas id="cosmicPortraitBgCanvas" class="cosmic-portrait-bg"></canvas>
     <canvas id="asciiCanvas"></canvas>
     <div id="overlayTitle" class="typography-overlay pos-bottom">LOVE</div>
   </main>
@@ -452,6 +453,111 @@
       </div>
     </section>
 
+    <section class="section" id="cosmicBackgroundSection">
+      <div class="section-title">Cosmic Universe Background</div>
+
+      <div class="toggle-grid">
+        <label class="toggle-chip" style="grid-column: span 2;">
+          <span>Enable Cosmic Universe Behind Portrait</span>
+          <input id="cosmicBgToggle" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicEnvSelect">Universe Scene</label>
+        </div>
+        <select id="cosmicEnvSelect">
+          <option value="moon" selected>Moon Universe</option>
+          <option value="deep_space">Deep Space</option>
+          <option value="galaxy">Galaxy</option>
+          <option value="saturn">Saturn Orbit</option>
+          <option value="earth">Earth from Space</option>
+          <option value="purple_nebula">Purple Nebula</option>
+          <option value="golden_cosmic">Golden Cosmic Universe</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicPosSelect">Planet / Core Framing</label>
+        </div>
+        <select id="cosmicPosSelect">
+          <option value="edge" selected>Horizon Arc (Cinematic Edge)</option>
+          <option value="right">Right Orbit</option>
+          <option value="left">Left Orbit</option>
+          <option value="center">Center Halo</option>
+          <option value="bottom">Low Horizon</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicBrightnessInput">Background Brightness</label>
+          <span class="field-val" id="cosmicBrightnessVal">1.00x</span>
+        </div>
+        <input id="cosmicBrightnessInput" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicParticlesInput">Particle Density</label>
+          <span class="field-val" id="cosmicParticlesVal">1.00x</span>
+        </div>
+        <input id="cosmicParticlesInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicMovementInput">Planet Movement</label>
+          <span class="field-val" id="cosmicMovementVal">1.00x</span>
+        </div>
+        <input id="cosmicMovementInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicNebulaInput">Nebula Intensity</label>
+          <span class="field-val" id="cosmicNebulaVal">1.00x</span>
+        </div>
+        <input id="cosmicNebulaInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicSpeedInput">Animation Speed</label>
+          <span class="field-val" id="cosmicSpeedVal">1.00x</span>
+        </div>
+        <input id="cosmicSpeedInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicReactiveInput">Audio-Reactive Intensity</label>
+          <span class="field-val" id="cosmicReactiveVal">1.00x</span>
+        </div>
+        <input id="cosmicReactiveInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicPlanetSizeInput">Planet Scale</label>
+          <span class="field-val" id="cosmicPlanetSizeVal">1.15x</span>
+        </div>
+        <input id="cosmicPlanetSizeInput" type="range" min="0.4" max="1.8" step="0.05" value="1.15" />
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="cosmicFrameAlphaInput">Portrait Backing Contrast</label>
+          <span class="field-val" id="cosmicFrameAlphaVal">56%</span>
+        </div>
+        <input id="cosmicFrameAlphaInput" type="range" min="0.15" max="0.92" step="0.02" value="0.56" />
+      </div>
+
+      <button class="action-btn" id="cosmicBgResetBtn" type="button" style="width:100%;margin-top:4px;">Reset Universe Background</button>
+    </section>
+
     <section class="section">
       <div class="section-title">Typography Overlay</div>
 
@@ -512,6 +618,7 @@
   <script>
     (function () {
       const stage = document.getElementById("stage");
+      const cosmicBgCanvas = document.getElementById("cosmicPortraitBgCanvas");
       const canvas = document.getElementById("asciiCanvas");
       const overlayTitle = document.getElementById("overlayTitle");
       const drawer = document.getElementById("controlDrawer");
@@ -1373,6 +1480,102 @@
       let animator = null;
       let overlayGate = 1.0;
 
+      // Dedicated Cosmic Portrait Background Engine & persistent state
+      const COSMIC_BG_KEY = "ascii_cosmic_bg_v1";
+      const COSMIC_THEME_MAP = {
+        moon: "206, 218, 255",
+        deep_space: "146, 168, 255",
+        galaxy: "178, 132, 255",
+        saturn: "245, 206, 146",
+        earth: "96, 188, 255",
+        purple_nebula: "188, 118, 255",
+        golden_cosmic: "255, 204, 110",
+      };
+      const DEFAULT_COSMIC_BG = {
+        enabled: true,
+        environment: "moon",
+        planetPosition: "edge",
+        planetSize: 1.15,
+        bgBrightness: 1.0,
+        particleDensity: 1.0,
+        planetMovement: 1.0,
+        nebulaIntensity: 1.0,
+        animationSpeed: 1.0,
+        audioReactiveIntensity: 1.0,
+        frameAlpha: 0.56,
+      };
+      function loadCosmicBgState() {
+        try {
+          const raw = localStorage.getItem(COSMIC_BG_KEY);
+          if (raw) return { ...DEFAULT_COSMIC_BG, ...JSON.parse(raw) };
+        } catch (_) {}
+        return { ...DEFAULT_COSMIC_BG };
+      }
+      let cosmicBgState = loadCosmicBgState();
+      const cosmicBgControls = {
+        enabled: document.getElementById("cosmicBgToggle"),
+        env: document.getElementById("cosmicEnvSelect"),
+        pos: document.getElementById("cosmicPosSelect"),
+        brightness: document.getElementById("cosmicBrightnessInput"),
+        brightnessVal: document.getElementById("cosmicBrightnessVal"),
+        particles: document.getElementById("cosmicParticlesInput"),
+        particlesVal: document.getElementById("cosmicParticlesVal"),
+        movement: document.getElementById("cosmicMovementInput"),
+        movementVal: document.getElementById("cosmicMovementVal"),
+        nebula: document.getElementById("cosmicNebulaInput"),
+        nebulaVal: document.getElementById("cosmicNebulaVal"),
+        speed: document.getElementById("cosmicSpeedInput"),
+        speedVal: document.getElementById("cosmicSpeedVal"),
+        reactive: document.getElementById("cosmicReactiveInput"),
+        reactiveVal: document.getElementById("cosmicReactiveVal"),
+        size: document.getElementById("cosmicPlanetSizeInput"),
+        sizeVal: document.getElementById("cosmicPlanetSizeVal"),
+        frameAlpha: document.getElementById("cosmicFrameAlphaInput"),
+        frameAlphaVal: document.getElementById("cosmicFrameAlphaVal"),
+        resetBtn: document.getElementById("cosmicBgResetBtn"),
+      };
+      const cosmicBgRenderer = window.SpaceEnvironmentRenderer && cosmicBgCanvas
+        ? new window.SpaceEnvironmentRenderer(cosmicBgCanvas, cosmicBgState)
+        : null;
+
+      function syncCosmicBgUI() {
+        if (cosmicBgControls.enabled) cosmicBgControls.enabled.checked = Boolean(cosmicBgState.enabled);
+        if (cosmicBgControls.env) cosmicBgControls.env.value = cosmicBgState.environment || "moon";
+        if (cosmicBgControls.pos) cosmicBgControls.pos.value = cosmicBgState.planetPosition || "edge";
+        const setR = (el, vEl, v, suffix = "x") => {
+          if (el) el.value = Number(v).toFixed(2);
+          if (vEl) vEl.textContent = suffix === "%" ? Math.round(Number(v) * 100) + "%" : Number(v).toFixed(2) + suffix;
+        };
+        setR(cosmicBgControls.brightness, cosmicBgControls.brightnessVal, cosmicBgState.bgBrightness);
+        setR(cosmicBgControls.particles, cosmicBgControls.particlesVal, cosmicBgState.particleDensity);
+        setR(cosmicBgControls.movement, cosmicBgControls.movementVal, cosmicBgState.planetMovement);
+        setR(cosmicBgControls.nebula, cosmicBgControls.nebulaVal, cosmicBgState.nebulaIntensity);
+        setR(cosmicBgControls.speed, cosmicBgControls.speedVal, cosmicBgState.animationSpeed);
+        setR(cosmicBgControls.reactive, cosmicBgControls.reactiveVal, cosmicBgState.audioReactiveIntensity);
+        setR(cosmicBgControls.size, cosmicBgControls.sizeVal, cosmicBgState.planetSize);
+        setR(cosmicBgControls.frameAlpha, cosmicBgControls.frameAlphaVal, cosmicBgState.frameAlpha, "%");
+        if (cosmicBgCanvas) {
+          cosmicBgCanvas.style.display = cosmicBgState.enabled ? "block" : "none";
+        }
+        if (animator) {
+          animator.setCosmicBackgroundConfig(
+            Boolean(cosmicBgState.enabled),
+            cosmicBgState.frameAlpha,
+            COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.moon
+          );
+        }
+      }
+
+      function saveAndApplyCosmicBg() {
+        try {
+          localStorage.setItem(COSMIC_BG_KEY, JSON.stringify(cosmicBgState));
+        } catch (_) {}
+        if (cosmicBgRenderer) {
+          cosmicBgRenderer.setConfig(cosmicBgState);
+        }
+        syncCosmicBgUI();
+      }
+
       function applyOverlay() {
         const cfg = getOverlayConfig();
         overlayTitle.textContent = cfg.text;
@@ -1386,6 +1589,24 @@
       let firstPortraitBoot = true;
       animator = new AsciiPortraitAnimator(canvas, {
         ...getAnimConfig(),
+        cosmic_bg_enabled: Boolean(cosmicBgState.enabled),
+        cosmic_frame_alpha: cosmicBgState.frameAlpha,
+        cosmic_theme_rgb: COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.moon,
+        onRenderCosmicBg: (nowMs, _dtSec, backdropAlpha, _isLive, ptr) => {
+          if (!cosmicBgState.enabled || !cosmicBgRenderer) return;
+          // Pause background redraws only while fullscreen Music Studio overlay completely covers it
+          if (window.musicStudio && window.musicStudio.isExpanded) return;
+          if (ptr && ptr.active) {
+            cosmicBgRenderer.setPointer((ptr.nx - 0.5) * 2, (ptr.ny - 0.5) * 2);
+          } else {
+            cosmicBgRenderer.setPointer(Math.sin(nowMs * 0.00025) * 0.16, Math.cos(nowMs * 0.0002) * 0.12);
+          }
+          const audioFrame =
+            window.musicStudio && typeof window.musicStudio.sampleAudioFrame === "function"
+              ? window.musicStudio.sampleAudioFrame(nowMs * 0.001)
+              : 0.12;
+          cosmicBgRenderer.render(nowMs, audioFrame);
+        },
         onShouldAutoPlayIntro: (cfg) => {
           if (!cfg || !cfg.enabled) return false;
           if (cfg.frequency === "manual") return false;
@@ -1671,6 +1892,46 @@
       });
 
       updateValueReadouts();
+      syncCosmicBgUI();
+      [
+        cosmicBgControls.enabled,
+        cosmicBgControls.env,
+        cosmicBgControls.pos,
+        cosmicBgControls.brightness,
+        cosmicBgControls.particles,
+        cosmicBgControls.movement,
+        cosmicBgControls.nebula,
+        cosmicBgControls.speed,
+        cosmicBgControls.reactive,
+        cosmicBgControls.size,
+        cosmicBgControls.frameAlpha,
+      ].forEach((el) => {
+        if (!el) return;
+        const handler = () => {
+          cosmicBgState.enabled = cosmicBgControls.enabled ? cosmicBgControls.enabled.checked : true;
+          cosmicBgState.environment = cosmicBgControls.env ? cosmicBgControls.env.value : "moon";
+          cosmicBgState.planetPosition = cosmicBgControls.pos ? cosmicBgControls.pos.value : "edge";
+          cosmicBgState.bgBrightness = cosmicBgControls.brightness ? parseFloat(cosmicBgControls.brightness.value) : 1.0;
+          cosmicBgState.particleDensity = cosmicBgControls.particles ? parseFloat(cosmicBgControls.particles.value) : 1.0;
+          cosmicBgState.planetMovement = cosmicBgControls.movement ? parseFloat(cosmicBgControls.movement.value) : 1.0;
+          cosmicBgState.nebulaIntensity = cosmicBgControls.nebula ? parseFloat(cosmicBgControls.nebula.value) : 1.0;
+          cosmicBgState.animationSpeed = cosmicBgControls.speed ? parseFloat(cosmicBgControls.speed.value) : 1.0;
+          cosmicBgState.audioReactiveIntensity = cosmicBgControls.reactive ? parseFloat(cosmicBgControls.reactive.value) : 1.0;
+          cosmicBgState.planetSize = cosmicBgControls.size ? parseFloat(cosmicBgControls.size.value) : 1.15;
+          cosmicBgState.frameAlpha = cosmicBgControls.frameAlpha ? parseFloat(cosmicBgControls.frameAlpha.value) : 0.56;
+          saveAndApplyCosmicBg();
+        };
+        el.addEventListener("input", handler);
+        el.addEventListener("change", handler);
+      });
+      if (cosmicBgControls.resetBtn) {
+        cosmicBgControls.resetBtn.addEventListener("click", () => {
+          cosmicBgState = { ...DEFAULT_COSMIC_BG };
+          saveAndApplyCosmicBg();
+          showToast("Cosmic portrait background reset to defaults");
+        });
+      }
+
       syncModeUI(controls.colorMode.value);
       syncLiveUI(liveMode);
       applyOverlay();

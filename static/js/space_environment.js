@@ -10,11 +10,13 @@
   "use strict";
 
   const ENVIRONMENTS = [
-    { id: "moon", label: "Moon", subtitle: "Craters & Silver Limb" },
-    { id: "earth", label: "Earth", subtitle: "Oceans, Clouds & Aurora" },
-    { id: "saturn", label: "Saturn", subtitle: "3D Rings & Golden Bands" },
+    { id: "moon", label: "Moon Universe", subtitle: "Craters & Silver Limb" },
     { id: "deep_space", label: "Deep Space", subtitle: "Infinite Void & Meteors" },
     { id: "galaxy", label: "Galaxy", subtitle: "Spiral Core & Nebulae" },
+    { id: "saturn", label: "Saturn Orbit", subtitle: "3D Rings & Golden Bands" },
+    { id: "earth", label: "Earth from Space", subtitle: "Oceans, Clouds & Aurora" },
+    { id: "purple_nebula", label: "Purple Nebula", subtitle: "Violet Clouds & Pulsars" },
+    { id: "golden_cosmic", label: "Golden Cosmic Universe", subtitle: "Celestial Amber & Solaris" },
   ];
 
   const PLANET_POSITIONS = [
@@ -33,8 +35,11 @@
     starDensity: 1.0,
     particleDensity: 1.0,
     rotationSpeed: 1.0,
+    planetMovement: 1.0,
+    animationSpeed: 1.0,
     nebulaIntensity: 1.0,
     glowIntensity: 1.0,
+    audioReactiveIntensity: 1.0,
   };
 
   function clamp(v, lo, hi) {
@@ -219,6 +224,10 @@
           return "245, 206, 146";
         case "galaxy":
           return "178, 132, 255";
+        case "purple_nebula":
+          return "192, 118, 255";
+        case "golden_cosmic":
+          return "255, 206, 112";
         case "deep_space":
           return "162, 184, 255";
         case "moon":
@@ -791,6 +800,16 @@
           { x: 0.34, y: 0.38, r: 0.48, c: "68, 158, 245", a: 0.2 },
           { x: 0.68, y: 0.62, r: 0.46, c: "242, 135, 192", a: 0.16 },
         ],
+        purple_nebula: [
+          { x: 0.24, y: 0.32, r: 0.58, c: "146, 68, 238", a: 0.32 },
+          { x: 0.78, y: 0.64, r: 0.6, c: "92, 108, 248", a: 0.24 },
+          { x: 0.52, y: 0.22, r: 0.45, c: "212, 92, 228", a: 0.18 },
+        ],
+        golden_cosmic: [
+          { x: 0.22, y: 0.28, r: 0.56, c: "242, 174, 72", a: 0.28 },
+          { x: 0.78, y: 0.68, r: 0.58, c: "255, 214, 128", a: 0.22 },
+          { x: 0.5, y: 0.55, r: 0.48, c: "136, 98, 212", a: 0.12 },
+        ],
       };
 
       const clouds = palettes[envId] || palettes.moon;
@@ -807,7 +826,7 @@
         const cy = cl.y * h + driftY + py;
         const rad = Math.max(w, h) * cl.r;
         const grad = ctx.createRadialGradient(cx, cy, rad * 0.04, cx, cy, rad);
-        const effA = clamp(cl.a * nebInt * alpha * (0.9 + energy * 0.35), 0, 0.55);
+        const effA = clamp(cl.a * nebInt * alpha * (0.85 + energy * 0.55), 0, 0.68);
         grad.addColorStop(0, `rgba(${cl.c}, ${effA})`);
         grad.addColorStop(0.5, `rgba(${cl.c}, ${effA * 0.42})`);
         grad.addColorStop(1, `rgba(${cl.c}, 0)`);
@@ -991,6 +1010,33 @@
         this._drawGalaxyEnvironment(ctx, w, h, alpha, tNow, energy, glowIntensity, vibState);
       } else if (envId === "deep_space") {
         this._drawDeepSpaceAccents(ctx, w, h, alpha, dt, tNow, glowIntensity);
+      } else if (envId === "purple_nebula") {
+        const { cx, cy, r } = this._getPlanetCenterAndRadius("purple_nebula", w, h);
+        this._drawSphericalPlanet(ctx, {
+          cx,
+          cy,
+          r: r * 0.62 * vibRadiusBoost,
+          texCanvas: this._textures.moon,
+          rotOffset: this.planetAngle * 0.45 + vibAngleJitter,
+          rimColor: "188, 118, 255",
+          rimStrength: 0.92,
+          glowIntensity,
+          alpha: alpha * 0.9,
+        });
+        this._drawDeepSpaceAccents(ctx, w, h, alpha * 0.75, dt, tNow, glowIntensity);
+      } else if (envId === "golden_cosmic") {
+        const { cx, cy, r } = this._getPlanetCenterAndRadius("golden_cosmic", w, h);
+        this._drawSphericalPlanet(ctx, {
+          cx,
+          cy,
+          r: r * 0.74 * vibRadiusBoost,
+          texCanvas: this._textures.saturn,
+          rotOffset: this.planetAngle * 0.65 + vibAngleJitter,
+          rimColor: "255, 206, 116",
+          rimStrength: 0.95,
+          glowIntensity,
+          alpha,
+        });
       }
     }
 
@@ -1324,12 +1370,16 @@
 
       const w = this.width;
       const h = this.height;
+      const animSpeed = clamp(Number(this.config.animationSpeed) ?? 1.0, 0.05, 3.0);
       const tNow = (tNowMs || performance.now()) * 0.001;
-      const dt = this.lastTime > 0 ? clamp(tNow - this.lastTime, 0.001, 0.06) : 0.016;
+      const rawDt = this.lastTime > 0 ? clamp(tNow - this.lastTime, 0.001, 0.06) : 0.016;
       this.lastTime = tNow;
+      const dt = rawDt * animSpeed;
+
+      const reactScale = clamp(Number(this.config.audioReactiveIntensity) ?? 1.0, 0.0, 2.2);
 
       // Normalize backward-compatible numeric energy OR full AudioVisualizerEngine snapshot
-      const audio =
+      const baseAudio =
         typeof audioInput === "object" && audioInput !== null
           ? audioInput
           : {
@@ -1343,34 +1393,47 @@
               bins: new Float32Array(48).fill(0.08),
             };
 
+      // Scale reactive components cleanly by audioReactiveIntensity while keeping serene idle drift
+      const scaledAudio = {
+        ...baseAudio,
+        bass: baseAudio.playing ? clamp(0.08 + baseAudio.bass * reactScale, 0, 1.5) : 0.06,
+        mid: baseAudio.playing ? clamp(0.08 + baseAudio.mid * reactScale, 0, 1.5) : 0.06,
+        treble: baseAudio.playing ? clamp(0.06 + baseAudio.treble * reactScale, 0, 1.5) : 0.05,
+        energy: baseAudio.playing ? clamp(0.08 + baseAudio.energy * reactScale, 0, 1.5) : 0.08,
+        beat: Boolean(baseAudio.playing && baseAudio.beat && reactScale > 0.08),
+        beatPulse: baseAudio.playing ? clamp((baseAudio.beatPulse || 0) * reactScale, 0, 1.8) : 0,
+      };
+      const audio = scaledAudio;
+
       const vibCfg = this._getViz("galaxyVibration");
       const pulseCfg = this._getViz("cosmicPulse");
-      const energy = clamp(Number(audio.energy) || 0.14, 0, 1.5);
+      const energy = clamp(Number(audio.energy) || 0.12, 0, 1.5);
 
       if (vibCfg.enabled) {
         this.galaxyVibPhase += dt * vibCfg.speed * (1.2 + energy * 3.0);
       }
 
       // Smooth pointer parallax easing
-      this.pointer.x += (this.pointerTarget.x - this.pointer.x) * Math.min(1, dt * 4.5);
-      this.pointer.y += (this.pointerTarget.y - this.pointer.y) * Math.min(1, dt * 4.5);
+      this.pointer.x += (this.pointerTarget.x - this.pointer.x) * Math.min(1, rawDt * 4.5);
+      this.pointer.y += (this.pointerTarget.y - this.pointer.y) * Math.min(1, rawDt * 4.5);
 
       const rotSpeed = clamp(Number(this.config.rotationSpeed) ?? 1.0, 0, 3.0);
+      const planetMove = clamp(Number(this.config.planetMovement) ?? 1.0, 0, 3.0);
       const bgBright = clamp(Number(this.config.bgBrightness) ?? 1.0, 0.2, 2.0);
       const starDensity = clamp(Number(this.config.starDensity) ?? 1.0, 0.15, 2.5);
       const particleDensity = clamp(Number(this.config.particleDensity) ?? 1.0, 0.05, 2.5);
       const baseGlow = clamp(Number(this.config.glowIntensity) ?? 1.0, 0, 2.2);
       const pulseGlowLift = pulseCfg.enabled
-        ? 1.0 + (audio.bass * 0.45 + audio.beatPulse * 0.35) * pulseCfg.intensity * pulseCfg.glow
+        ? 1.0 + (audio.bass * 0.52 + audio.beatPulse * 0.42) * pulseCfg.intensity * pulseCfg.glow
         : 1.0;
       const glowIntensity = baseGlow * pulseGlowLift;
 
-      // Advance planet & cloud rotation (alive even when paused; gently boosted during music)
+      // Advance planet & cloud rotation
       const vibSpinBoost = vibCfg.enabled ? energy * 0.55 * vibCfg.speed * vibCfg.intensity : 0;
-      const musicSpinBoost = 1.0 + energy * 0.32 + vibSpinBoost;
-      this.planetAngle += dt * 0.009 * rotSpeed * musicSpinBoost;
-      this.cloudAngle += dt * 0.013 * rotSpeed * musicSpinBoost;
-      this.galaxyAngle += dt * 0.045 * rotSpeed * musicSpinBoost;
+      const musicSpinBoost = 1.0 + energy * 0.35 + vibSpinBoost;
+      this.planetAngle += dt * 0.009 * rotSpeed * planetMove * musicSpinBoost;
+      this.cloudAngle += dt * 0.013 * rotSpeed * planetMove * musicSpinBoost;
+      this.galaxyAngle += dt * 0.045 * rotSpeed * planetMove * musicSpinBoost;
 
       const vibState = vibCfg.enabled
         ? {
@@ -1428,21 +1491,22 @@
         const py = s.y * h - this.pointer.y * 20 * s.depth;
 
         const twinkle =
-          0.62 + 0.38 * Math.sin(tNow * s.twinkleSpeed + s.twinklePhase);
+          0.62 + 0.38 * Math.sin(tNow * animSpeed * s.twinkleSpeed + s.twinklePhase);
+        const beatStarBoost = 1.0 + audio.beatPulse * 0.45 + audio.treble * 0.22;
         const alpha = clamp(
-          s.alpha * twinkle * (0.7 + 0.3 * bgBright) * (0.88 + energy * 0.28),
+          s.alpha * twinkle * (0.7 + 0.3 * bgBright) * (0.84 + energy * 0.36) * beatStarBoost,
           0.04,
-          0.98
+          0.99
         );
 
         ctx.fillStyle = `rgba(${s.color}, ${alpha})`;
         ctx.beginPath();
-        ctx.arc(px, py, s.size, 0, Math.PI * 2);
+        ctx.arc(px, py, s.size * (1 + audio.beatPulse * 0.22), 0, Math.PI * 2);
         ctx.fill();
 
-        // Subtle 4-point diffraction cross on hero stars
+        // Subtle 4-point diffraction cross on hero stars (pulses with beat)
         if (s.isBrightHero && s.size > 1.25 && glowIntensity > 0.3) {
-          const spike = s.size * (3.6 + glowIntensity * 2.2) * twinkle;
+          const spike = s.size * (3.6 + glowIntensity * 2.2 + audio.beatPulse * 2.8) * twinkle;
           ctx.strokeStyle = `rgba(${s.color}, ${alpha * 0.35})`;
           ctx.lineWidth = 0.7;
           ctx.beginPath();
@@ -1522,11 +1586,11 @@
           const pulse = 0.6 + 0.4 * Math.sin(tNow * 1.8 + p.phase);
           const pa = clamp(p.alpha * pulse * (0.7 + 0.45 * glowIntensity), 0, 0.85);
           const col =
-            this.targetEnv === "saturn"
-              ? "255, 218, 162"
+            this.targetEnv === "saturn" || this.targetEnv === "golden_cosmic"
+              ? "255, 218, 152"
               : this.targetEnv === "earth"
                 ? "138, 206, 255"
-                : this.targetEnv === "galaxy"
+                : this.targetEnv === "galaxy" || this.targetEnv === "purple_nebula"
                   ? "204, 152, 255"
                   : "220, 232, 255";
 

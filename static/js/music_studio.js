@@ -754,7 +754,10 @@
       this.currentTrackId = this.recentIds[0] || this.playlists[0].trackIds[0] || null;
       this.isPlaying = false;
       this.isExpanded = false;
-      this.miniVisible = Boolean(this.currentTrackId);
+      this.miniVisible = true;
+      this.floatingLibOpen = false;
+      this._lastAudioSampleSec = -1;
+      this._lastAudioFrame = null;
       this.specPeaks = new Float32Array(48);
       this.rafId = null;
 
@@ -880,11 +883,11 @@
         this.navBtn.type = "button";
         this.navBtn.id = "musicStudioNavBtn";
         this.navBtn.className = "pill-btn ms-nav-btn";
-        this.navBtn.title = "Open Music Studio (U)";
+        this.navBtn.title = "Toggle Floating Music Panel (U)";
         this.navBtn.innerHTML = `
           <span class="ms-nav-dot" aria-hidden="true"></span>
           <span class="ms-nav-eq" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span>Music Studio</span>
+          <span>Music</span>
         `;
         const drawerBtn = document.getElementById("drawerToggleBtn");
         floatingBar.insertBefore(this.navBtn, drawerBtn || null);
@@ -911,10 +914,12 @@
             <div class="ms-header-actions">
               <div class="ms-env-quick-bar" id="msEnvQuickBar" role="group" aria-label="Space Environment">
                 <button type="button" class="ms-env-pill" data-env="moon">Moon</button>
-                <button type="button" class="ms-env-pill" data-env="earth">Earth</button>
-                <button type="button" class="ms-env-pill" data-env="saturn">Saturn</button>
                 <button type="button" class="ms-env-pill" data-env="deep_space">Deep Space</button>
                 <button type="button" class="ms-env-pill" data-env="galaxy">Galaxy</button>
+                <button type="button" class="ms-env-pill" data-env="saturn">Saturn</button>
+                <button type="button" class="ms-env-pill" data-env="earth">Earth</button>
+                <button type="button" class="ms-env-pill" data-env="purple_nebula">Purple</button>
+                <button type="button" class="ms-env-pill" data-env="golden_cosmic">Golden</button>
               </div>
               <button type="button" class="ms-head-btn ms-env-toggle" id="msEnvToggleBtn" title="Customize Space Environment">
                 ✦ Universe
@@ -949,11 +954,13 @@
             </div>
 
             <div class="ms-env-selector-grid" id="msEnvPanelPills">
-              <button type="button" class="ms-env-card-btn" data-env="moon"><span>Moon</span><small>Craters & Silver Limb</small></button>
-              <button type="button" class="ms-env-card-btn" data-env="earth"><span>Earth</span><small>Clouds & Aurora</small></button>
-              <button type="button" class="ms-env-card-btn" data-env="saturn"><span>Saturn</span><small>3D Rings & Bands</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="moon"><span>Moon Universe</span><small>Craters & Silver Limb</small></button>
               <button type="button" class="ms-env-card-btn" data-env="deep_space"><span>Deep Space</span><small>Abyss & Meteors</small></button>
               <button type="button" class="ms-env-card-btn" data-env="galaxy"><span>Galaxy</span><small>Spiral Core & Dust</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="saturn"><span>Saturn Orbit</span><small>3D Rings & Bands</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="earth"><span>Earth from Space</span><small>Clouds & Aurora</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="purple_nebula"><span>Purple Nebula</span><small>Violet Clouds & Pulsars</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="golden_cosmic"><span>Golden Cosmic Universe</span><small>Celestial Amber & Solaris</small></button>
             </div>
 
             <div class="ms-env-controls-grid">
@@ -1274,20 +1281,46 @@
       this.miniPlayer = document.createElement("aside");
       this.miniPlayer.id = "msMiniPlayer";
       this.miniPlayer.className = "ms-mini-player";
-      this.miniPlayer.setAttribute("aria-label", "Mini Music Player");
+      this.miniPlayer.setAttribute("aria-label", "Floating Music Control Panel");
       this.miniPlayer.innerHTML = `
+        <div class="ms-float-lib-drawer" id="msFloatLibDrawer" aria-hidden="true">
+          <div class="ms-float-lib-head">
+            <span>Floating Music Panel</span>
+            <span class="ms-float-telemetry" id="msFloatTelemetry">○ Standby</span>
+          </div>
+          <div class="ms-float-search-row">
+            <input type="text" id="msFloatSearchInput" placeholder="Search YouTube / Spotify or filter..." aria-label="Search music" />
+            <button type="button" class="ms-pl-btn" id="msFloatSearchGoBtn">Search</button>
+          </div>
+          <div class="ms-float-search-row">
+            <input type="url" id="msFloatUrlInput" placeholder="Paste YouTube, Spotify, or MP3/WAV/OGG link..." aria-label="Paste music URL" />
+            <button type="button" class="ms-pl-btn" id="msFloatUrlGoBtn" title="Play & Add to Playlist">Play</button>
+          </div>
+          <div class="ms-float-mood-row" id="msFloatMoodBar">
+            ${MUSIC_MOODS.map((m) => `<button type="button" class="ms-mood-chip" data-float-mood="${m.id}">${escapeHtml(m.label)}</button>`).join("")}
+          </div>
+          <div class="ms-float-tabs">
+            <button type="button" class="ms-filter-pill" data-float-tab="search">Search</button>
+            <button type="button" class="ms-filter-pill active" data-float-tab="playlists">Playlists</button>
+            <button type="button" class="ms-filter-pill" data-float-tab="recent">Recent</button>
+            <button type="button" class="ms-filter-pill" data-float-tab="favorites">Favorites</button>
+            <select id="msFloatPlaylistSelect" class="ms-pl-select ms-float-pl-sel" aria-label="Floating Playlist"></select>
+          </div>
+          <div class="ms-float-list" id="msFloatTrackList"></div>
+        </div>
+
         <div class="ms-mini-progress-bar">
           <div class="ms-mini-progress-fill" id="msMiniFill"></div>
           <input class="ms-mini-seek" id="msMiniSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Mini player progress" />
         </div>
         <div class="ms-mini-body">
-          <button type="button" class="ms-mini-art-btn" id="msMiniExpandArtBtn" title="Open Expanded Music Studio">
+          <button type="button" class="ms-mini-art-btn" id="msMiniExpandArtBtn" title="Toggle Search & Playlists">
             <img id="msMiniArtwork" src="${FALLBACK_ART_SVG}" alt="Track artwork" />
             <span class="ms-mini-eq"><i></i><i></i><i></i></span>
           </button>
-          <div class="ms-mini-info" id="msMiniInfoClick" title="Open Expanded Music Studio">
-            <div class="ms-mini-title" id="msMiniTitle">No Track Selected</div>
-            <div class="ms-mini-artist" id="msMiniArtist">Music Studio · External</div>
+          <div class="ms-mini-info" id="msMiniInfoClick" title="Toggle Search & Playlists">
+            <div class="ms-mini-title" id="msMiniTitle">Music Studio</div>
+            <div class="ms-mini-artist" id="msMiniArtist">Search · Playlists · Moods</div>
           </div>
           <div class="ms-mini-controls">
             <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous">⏮</button>
@@ -1297,8 +1330,9 @@
           <div class="ms-mini-right">
             <button type="button" class="ms-mini-btn ms-mini-vol-icon" id="msMiniMuteBtn" title="Mute / Unmute">🔊</button>
             <input class="ms-mini-vol" id="msMiniVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Mini volume" />
-            <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Expand Music Studio">⤢</button>
-            <button type="button" class="ms-mini-btn" id="msMiniCloseBtn" title="Close Mini Player & Stop">✕</button>
+            <button type="button" class="ms-mini-btn" id="msMiniLibBtn" title="Search & Playlists">☰</button>
+            <button type="button" class="ms-mini-btn" id="msMiniExpandBtn" title="Open Fullscreen Music Studio">⤢</button>
+            <button type="button" class="ms-mini-btn" id="msMiniCloseBtn" title="Hide Floating Music Panel">✕</button>
           </div>
         </div>
       `;
@@ -1406,7 +1440,32 @@
         settingsSfxVolVal: document.getElementById("msSettingsSfxVolVal"),
         resetPrefsBtn: document.getElementById("msResetPrefsBtn"),
         resetAllBtn: document.getElementById("msResetAllBtn"),
+        miniLibBtn: document.getElementById("msMiniLibBtn"),
+        floatLibDrawer: document.getElementById("msFloatLibDrawer"),
+        floatTelemetry: document.getElementById("msFloatTelemetry"),
+        floatSearchInput: document.getElementById("msFloatSearchInput"),
+        floatSearchGoBtn: document.getElementById("msFloatSearchGoBtn"),
+        floatUrlInput: document.getElementById("msFloatUrlInput"),
+        floatUrlGoBtn: document.getElementById("msFloatUrlGoBtn"),
+        floatMoodBar: document.getElementById("msFloatMoodBar"),
+        floatPlSelect: document.getElementById("msFloatPlaylistSelect"),
+        floatTrackList: document.getElementById("msFloatTrackList"),
       };
+    }
+
+    toggleFloatingLibrary(forceState = null) {
+      this.floatingLibOpen = forceState !== null ? Boolean(forceState) : !this.floatingLibOpen;
+      if (this.floatingLibOpen) {
+        this.miniVisible = true;
+      }
+      if (this.dom.floatLibDrawer) {
+        this.dom.floatLibDrawer.classList.toggle("open", this.floatingLibOpen);
+        this.dom.floatLibDrawer.setAttribute("aria-hidden", this.floatingLibOpen ? "false" : "true");
+      }
+      if (this.dom.miniLibBtn) {
+        this.dom.miniLibBtn.classList.toggle("active", this.floatingLibOpen);
+      }
+      this._syncTransportUI();
     }
 
     syncSfxVolume(vol, enabled) {
@@ -1631,18 +1690,84 @@
 
     _bindDOMEvents() {
       if (this.navBtn) {
-        this.navBtn.addEventListener("click", () => this.toggleOverlay());
+        this.navBtn.addEventListener("click", () => {
+          if (this.isExpanded) {
+            this.minimizeToPortrait();
+          } else if (!this.miniVisible) {
+            this.miniVisible = true;
+            this.toggleFloatingLibrary(true);
+          } else {
+            this.toggleFloatingLibrary();
+          }
+        });
       }
       document.getElementById("msMinimizeBtn").addEventListener("click", () => this.minimizeToPortrait());
       document.getElementById("msCloseBtn").addEventListener("click", () => this.minimizeToPortrait());
       document.getElementById("msMiniExpandBtn").addEventListener("click", () => this.openOverlay());
-      document.getElementById("msMiniExpandArtBtn").addEventListener("click", () => this.openOverlay());
-      document.getElementById("msMiniInfoClick").addEventListener("click", () => this.openOverlay());
+      if (this.dom.miniLibBtn) {
+        this.dom.miniLibBtn.addEventListener("click", () => this.toggleFloatingLibrary());
+      }
+      document.getElementById("msMiniExpandArtBtn").addEventListener("click", () => this.toggleFloatingLibrary());
+      document.getElementById("msMiniInfoClick").addEventListener("click", () => this.toggleFloatingLibrary());
       document.getElementById("msMiniCloseBtn").addEventListener("click", () => {
-        this.stopAll();
+        this.floatingLibOpen = false;
+        if (this.dom.floatLibDrawer) this.dom.floatLibDrawer.classList.remove("open");
         this.miniVisible = false;
         this._syncTransportUI();
       });
+
+      // Floating Music Panel search, URL paste, moods, tabs & playlist controls
+      if (this.dom.floatSearchGoBtn) {
+        this.dom.floatSearchGoBtn.addEventListener("click", () => {
+          this.dom.searchInput.value = this.dom.floatSearchInput.value;
+          this.performExternalSearch();
+        });
+      }
+      if (this.dom.floatSearchInput) {
+        this.dom.floatSearchInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            this.dom.searchInput.value = this.dom.floatSearchInput.value;
+            this.performExternalSearch();
+          }
+        });
+      }
+      if (this.dom.floatUrlGoBtn) {
+        this.dom.floatUrlGoBtn.addEventListener("click", () => {
+          this.dom.urlInput.value = this.dom.floatUrlInput.value;
+          this.dom.floatUrlInput.value = "";
+          this.resolveCustomUrl(true, true);
+        });
+      }
+      if (this.dom.floatUrlInput) {
+        this.dom.floatUrlInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            this.dom.urlInput.value = this.dom.floatUrlInput.value;
+            this.dom.floatUrlInput.value = "";
+            this.resolveCustomUrl(true, true);
+          }
+        });
+      }
+      if (this.dom.floatMoodBar) {
+        this.dom.floatMoodBar.querySelectorAll("[data-float-mood]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            this.selectMood(btn.getAttribute("data-float-mood"));
+          });
+        });
+      }
+      this.miniPlayer.querySelectorAll("[data-float-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.switchTab(btn.getAttribute("data-float-tab") || "playlists");
+        });
+      });
+      if (this.dom.floatPlSelect) {
+        this.dom.floatPlSelect.addEventListener("change", () => {
+          this.activePlaylistId = this.dom.floatPlSelect.value;
+          this._saveState();
+          this._renderTrackList();
+        });
+      }
 
       this.dom.mainPlayBtn.addEventListener("click", () => this.togglePlay());
       this.dom.miniPlayBtn.addEventListener("click", () => this.togglePlay());
@@ -1990,6 +2115,11 @@
       this.overlay.querySelectorAll(".ms-filter-pill[data-tab]").forEach((b) => {
         b.classList.toggle("active", b.getAttribute("data-tab") === tabName);
       });
+      if (this.miniPlayer) {
+        this.miniPlayer.querySelectorAll("[data-float-tab]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-float-tab") === tabName);
+        });
+      }
       this.dom.playlistManager.style.display = tabName === "playlists" ? "flex" : "none";
       this._renderProviderBanner();
       this._renderTrackList();
@@ -2442,10 +2572,11 @@
     }
 
     _renderPlaylistBar() {
-      const sel = this.dom.playlistSelect;
-      sel.innerHTML = this.playlists
+      const html = this.playlists
         .map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === this.activePlaylistId ? "selected" : ""}>${escapeHtml(p.name)} (${p.trackIds.length})</option>`)
         .join("");
+      this.dom.playlistSelect.innerHTML = html;
+      if (this.dom.floatPlSelect) this.dom.floatPlSelect.innerHTML = html;
       this.dom.deletePlBtn.disabled = this.playlists.length <= 1;
     }
 
@@ -2586,6 +2717,41 @@
           }
         });
       });
+
+      this._renderFloatingTrackList(tracks);
+    }
+
+    _renderFloatingTrackList(tracks) {
+      const fl = this.dom.floatTrackList;
+      if (!fl) return;
+      if (this.dom.floatMoodBar) {
+        this.dom.floatMoodBar.querySelectorAll("[data-float-mood]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-float-mood") === this.selectedMood);
+        });
+      }
+      if (!tracks || tracks.length === 0) {
+        fl.innerHTML = `<div class="ms-float-empty">No tracks here — pick a Mood, Search, or paste a URL above.</div>`;
+        return;
+      }
+      fl.innerHTML = tracks
+        .slice(0, 20)
+        .map((t) => {
+          const isActive = t.id === this.currentTrackId;
+          return `
+            <button type="button" class="ms-float-item ${isActive ? "active" : ""}" data-ftid="${escapeHtml(t.id)}">
+              <span class="ms-float-title">${escapeHtml(t.title)}</span>
+              <span class="ms-float-sub">${escapeHtml(t.artist || t.sourceLabel || "External")}</span>
+            </button>
+          `;
+        })
+        .join("");
+      fl.querySelectorAll("[data-ftid]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tid = btn.getAttribute("data-ftid");
+          if (tid === this.currentTrackId) this.togglePlay();
+          else if (this.trackRefs[tid]) this.playTrack(this.trackRefs[tid]);
+        });
+      });
     }
 
     _syncTransportUI() {
@@ -2635,13 +2801,15 @@
       this.dom.timeTotal.textContent = dur > 0 ? formatTime(dur) : "--:--";
     }
 
-    _renderVisualizers(tNow) {
-      if (!this.isExpanded) return;
-
+    sampleAudioFrame(tNowSec) {
+      if (this._lastAudioFrame && Math.abs(tNowSec - this._lastAudioSampleSec) < 0.006) {
+        return this._lastAudioFrame;
+      }
+      this._lastAudioSampleSec = tNowSec;
       const cur = this.getCurrentTrack();
       const provider = cur ? cur.provider : "none";
-      const audioFrame = this.audioEngine
-        ? this.audioEngine.sample(tNow, this.isPlaying, provider)
+      const frame = this.audioEngine
+        ? this.audioEngine.sample(tNowSec, this.isPlaying, provider)
         : {
             playing: this.isPlaying,
             mode: "standby",
@@ -2654,6 +2822,27 @@
             beatPulse: 0,
             bins: this.specPeaks,
           };
+      this._lastAudioFrame = frame;
+      if (this.dom && this.dom.floatTelemetry) {
+        const prefix = frame.mode === "live_fft" ? "●" : frame.mode === "fallback" ? "◐" : "○";
+        const shortLabel =
+          frame.mode === "live_fft"
+            ? `${prefix} Live Web Audio FFT`
+            : frame.mode === "fallback"
+              ? `${prefix} Ambient Sync Fallback`
+              : `${prefix} Standby`;
+        if (this.dom.floatTelemetry.textContent !== shortLabel) {
+          this.dom.floatTelemetry.textContent = shortLabel;
+          this.dom.floatTelemetry.className = `ms-float-telemetry m-${frame.mode}`;
+        }
+      }
+      return frame;
+    }
+
+    _renderVisualizers(tNow) {
+      if (!this.isExpanded) return;
+
+      const audioFrame = this.sampleAudioFrame(tNow);
 
       const bins = audioFrame.bins.length;
       for (let i = 0; i < bins; i++) {

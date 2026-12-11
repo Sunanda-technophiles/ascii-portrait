@@ -298,7 +298,7 @@
   class AsciiPortraitAnimator {
     constructor(canvas, config = {}) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext("2d", { alpha: false });
+      this.ctx = canvas.getContext("2d", { alpha: true });
 
       this.faceBuffer = document.createElement("canvas");
       this.faceCtx = this.faceBuffer.getContext("2d");
@@ -335,7 +335,11 @@
           shimmer: true,
           cursor_magicka: true,
           live_mode: false,
+          cosmic_bg_enabled: true,
+          cosmic_frame_alpha: 0.56,
+          cosmic_theme_rgb: "166, 144, 248",
           onRevealProgress: null,
+          onRenderCosmicBg: null,
         },
         config
       );
@@ -545,6 +549,20 @@
     setIntroConfig(rawConfig) {
       this.config.intro_config = cloneIntroConfig(rawConfig);
       this._rebuildIntroTimeline();
+    }
+
+    setCosmicBackgroundConfig(enabled, frameAlpha = 0.56, themeRgb = "166, 144, 248") {
+      const wasEnabled = Boolean(this.config.cosmic_bg_enabled);
+      this.config.cosmic_bg_enabled = Boolean(enabled);
+      if (Number.isFinite(Number(frameAlpha))) {
+        this.config.cosmic_frame_alpha = Math.max(0.15, Math.min(0.95, Number(frameAlpha)));
+      }
+      if (themeRgb) {
+        this.config.cosmic_theme_rgb = String(themeRgb);
+      }
+      if (wasEnabled !== this.config.cosmic_bg_enabled && this.layout && this.layout.width > 0) {
+        this._bakeAmbientBackdrop();
+      }
     }
 
     setOrbitalHoldPreview(enabled) {
@@ -1258,8 +1276,12 @@
       const { width, height, dpr, originX, originY, gridW, gridH } = layout;
 
       ambientCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ambientCtx.fillStyle = "#020205";
-      ambientCtx.fillRect(0, 0, width, height);
+      if (this.config.cosmic_bg_enabled) {
+        ambientCtx.clearRect(0, 0, width, height);
+      } else {
+        ambientCtx.fillStyle = "#020205";
+        ambientCtx.fillRect(0, 0, width, height);
+      }
 
       // Left-flank soft purple-violet ambient glow.
       const leftX = Math.max(width * 0.14, originX * 0.48);
@@ -1798,10 +1820,24 @@
       // Advance natural human eye-blink cycle when Living Portrait is active.
       this._updateBlinkState(dtSec, isLive && livingFade > 0.15 && (this.allSettled || globalProgress >= 0.45), livingSpeed);
 
-      // Start completely pitch black (or selected intro background atmosphere) during intro opening.
+      // Render live Cosmic Universe background synced cleanly with pointer & frame loop
+      if (typeof config.onRenderCosmicBg === "function") {
+        config.onRenderCosmicBg(now, dtSec, backdropAlpha, isLive, pointer);
+      }
+
+      // Clear foreground canvas transparently when Cosmic Background is active (dark veil fades open during intro reveal)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, width, height);
+      if (config.cosmic_bg_enabled) {
+        ctx.clearRect(0, 0, width, height);
+        const veilAlpha = Math.max(0, 1.0 - backdropAlpha * 0.96);
+        if (veilAlpha > 0.01) {
+          ctx.fillStyle = `rgba(0, 0, 0, ${veilAlpha.toFixed(3)})`;
+          ctx.fillRect(0, 0, width, height);
+        }
+      } else {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, width, height);
+      }
 
       if (isFireflyMode && (this._orbitalHold || introState.active || backdropAlpha < 0.99)) {
         this._renderIntroAtmosphere(ctx, tNow, backdropAlpha, width, height, introCfg);
@@ -4069,24 +4105,32 @@
       const pulse = 0.85 + 0.15 * Math.sin(now * 0.0014 * pulseSpeed);
 
       ctx.save();
-      // Soft multi-depth drop shadow lifting the portrait off the ambient side backdrop.
+      // Soft multi-depth drop shadow lifting the portrait off the ambient cosmic backdrop.
       ctx.shadowColor = "rgba(0, 0, 0, 0.90)";
       ctx.shadowBlur = 34;
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 10;
-      ctx.fillStyle = "#010103";
+      if (this.config.cosmic_bg_enabled) {
+        const fa = Math.max(0.15, Math.min(0.95, Number(this.config.cosmic_frame_alpha) || 0.56));
+        ctx.fillStyle = `rgba(2, 4, 12, ${fa.toFixed(2)})`;
+      } else {
+        ctx.fillStyle = "#010103";
+      }
       this._roundRectPath(ctx, frameX, frameY, frameW, frameH, radius);
       ctx.fill();
       ctx.restore();
 
-      // Delicate purple-blue glowing border hairline.
+      // Delicate universe-harmonized glowing border hairline.
       ctx.save();
+      const themeRgb = this.config.cosmic_bg_enabled && this.config.cosmic_theme_rgb
+        ? this.config.cosmic_theme_rgb
+        : "166, 144, 248";
       const borderGrad = ctx.createLinearGradient(frameX, frameY, frameX + frameW, frameY + frameH);
-      borderGrad.addColorStop(0, `rgba(166, 144, 248, ${(0.26 * pulse).toFixed(3)})`);
-      borderGrad.addColorStop(0.5, `rgba(104, 158, 244, ${(0.20 * pulse).toFixed(3)})`);
-      borderGrad.addColorStop(1, `rgba(166, 144, 248, ${(0.26 * pulse).toFixed(3)})`);
+      borderGrad.addColorStop(0, `rgba(${themeRgb}, ${(0.28 * pulse).toFixed(3)})`);
+      borderGrad.addColorStop(0.5, `rgba(104, 158, 244, ${(0.22 * pulse).toFixed(3)})`);
+      borderGrad.addColorStop(1, `rgba(${themeRgb}, ${(0.28 * pulse).toFixed(3)})`);
 
-      ctx.shadowColor = `rgba(128, 114, 232, ${(0.26 * pulse * Math.min(1.6, outlineStrength)).toFixed(3)})`;
+      ctx.shadowColor = `rgba(${themeRgb}, ${(0.26 * pulse * Math.min(1.6, outlineStrength)).toFixed(3)})`;
       ctx.shadowBlur = 14 * Math.min(1.8, 0.65 + 0.35 * outlineStrength);
       ctx.strokeStyle = borderGrad;
       ctx.lineWidth = 1;

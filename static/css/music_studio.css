@@ -1164,16 +1164,16 @@
   left: 18px;
   bottom: 18px;
   z-index: 26;
-  width: 380px;
+  width: 416px;
   max-width: calc(100vw - 36px);
   border-radius: 16px;
-  background: linear-gradient(155deg, rgba(10, 14, 30, 0.88) 0%, rgba(5, 7, 16, 0.92) 100%);
-  border: 1px solid rgba(196, 206, 255, 0.18);
+  background: linear-gradient(155deg, rgba(8, 12, 26, 0.72) 0%, rgba(4, 6, 15, 0.82) 100%);
+  border: 1px solid rgba(206, 216, 255, 0.2);
   box-shadow:
-    0 16px 42px rgba(0, 0, 0, 0.65),
-    0 0 24px rgba(132, 102, 255, 0.16);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+    0 18px 46px rgba(0, 0, 0, 0.65),
+    0 0 26px rgba(132, 102, 255, 0.16);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
   overflow: hidden;
   transform: translateY(20px);
   opacity: 0;
@@ -1946,4 +1946,165 @@
   font-size: 11px;
   line-height: 1.45;
   color: #939ec4;
+}
+
+/* --------------------------------------------------------------------------
+   Floating Music Control Panel Drawer (Over Cosmic Portrait Stage)
+   -------------------------------------------------------------------------- */
+.ms-float-lib-drawer {
+  display: none;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid rgba(196, 206, 255, 0.14);
+}
+
+.ms-float-lib-drawer.open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-float-lib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #c2cbe8;
+}
+
+.ms-float-telemetry {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: #8f9ac0;
+}
+
+.ms-float-telemetry.m-live_fft {
+  color: #7df2c8;
+}
+
+.ms-float-telemetry.m-fallback {
+  color: #ffd79a;
+}
+
+.ms-float-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-float-search-row input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(5, 8, 18, 0.72);
+  border: 1px solid rgba(196, 206, 255, 0.16);
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-size: 11px;
+  color: #eef0ff;
+  outline: none;
+}
+
+.ms-float-search-row input:focus {
+  border-color: rgba(176, 150, 255, 0.56);
+}
+
+.ms-float-mood-row {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ms-float-mood-row .ms-mood-chip {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  font-size: 9px;
+}
+
+.ms-float-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ms-float-tabs .ms-filter-pill {
+  padding: 3px 8px;
+  font-size: 10px;
+}
+
+.ms-float-pl-sel {
+  margin-left: auto;
+  max-width: 118px;
+  padding: 3px 6px;
+  font-size: 10px;
+}
+
+.ms-float-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.ms-float-item {
+  appearance: none;
+  text-align: left;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(196, 206, 255, 0.1);
+  border-radius: 9px;
+  padding: 6px 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ms-float-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(206, 214, 255, 0.24);
+}
+
+.ms-float-item.active {
+  background: rgba(146, 114, 255, 0.22);
+  border-color: rgba(192, 174, 255, 0.45);
+}
+
+.ms-float-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f4f6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-float-sub {
+  font-size: 10px;
+  color: #8f9ac0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-float-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 11px;
+  color: #8892b6;
+}
+
+.ms-mini-btn.active {
+  background: rgba(146, 114, 255, 0.34);
+  border-color: rgba(206, 212, 255, 0.46);
+  color: #ffffff;
 }
