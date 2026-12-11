@@ -1484,6 +1484,9 @@
       };
       this.spacePanelOpen = false;
       this.spaceRenderer = null;
+      this.magicMode = false;
+      this.magicCanvas = null;
+      this._magicLastPtr = null;
 
       const defaultViz = global.AudioVisualizerEngine
         ? global.AudioVisualizerEngine.DEFAULT_VIZ_CONFIG
@@ -1566,6 +1569,9 @@
         if (typeof this.spaceRenderer.setVizStyle === "function") {
           this.spaceRenderer.setVizStyle(this.vizStyle);
         }
+      }
+      if (global.MagicUniverseEngine && this.dom.magicCanvas) {
+        this.magicCanvas = new global.MagicUniverseEngine(this.dom.magicCanvas);
       }
       this._syncSpaceControlsUI();
       this._renderVizControlsList();
@@ -1823,6 +1829,9 @@
               </div>
               <button type="button" class="ms-head-btn ms-env-toggle" id="msEnvToggleBtn" title="Customize Space Environment">
                 ✦ Universe
+              </button>
+              <button type="button" class="ms-head-btn ms-magic-btn" id="msMagicModeBtn" title="Enter Enchanted Interactive Magic Mode">
+                ✧ Magic
               </button>
               <button type="button" class="ms-head-btn ms-viz-toggle" id="msVizToggleBtn" title="Customize Audio Visualizers">
                 ⚡ Visualizers
@@ -2197,6 +2206,8 @@
             </div>
           </div>
         </div>
+
+        <canvas class="ms-magic-canvas" id="msMagicCanvas" aria-label="Interactive Enchanted Magic Canvas"></canvas>
       `;
       document.body.appendChild(this.overlay);
 
@@ -2381,6 +2392,8 @@
         miniVolume: document.getElementById("msMiniVolume"),
         envQuickBar: document.getElementById("msEnvQuickBar"),
         envToggleBtn: document.getElementById("msEnvToggleBtn"),
+        magicModeBtn: document.getElementById("msMagicModeBtn"),
+        magicCanvas: document.getElementById("msMagicCanvas"),
         envPanel: document.getElementById("msEnvPanel"),
         envCloseBtn: document.getElementById("msEnvCloseBtn"),
         spacePosition: document.getElementById("msSpacePosition"),
@@ -3289,6 +3302,47 @@
         this.dom.resetAllBtn.addEventListener("click", () => this.resetSettings(true));
       }
 
+      // Enchanted Interactive Magic Mode
+      if (this.dom.magicModeBtn) {
+        this.dom.magicModeBtn.addEventListener("click", () => this.toggleMagicMode());
+      }
+      if (this.dom.magicCanvas) {
+        const toCanvasXY = (ev) => {
+          const rect = this.dom.magicCanvas.getBoundingClientRect();
+          return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+        };
+        this.dom.magicCanvas.addEventListener("pointerdown", (ev) => {
+          if (!this.magicMode || !this.magicCanvas) return;
+          const pt = toCanvasXY(ev);
+          this._magicLastPtr = { x: pt.x, y: pt.y, down: true };
+          this.magicCanvas.setPointer(pt.x, pt.y, true);
+          this.magicCanvas.castAt(pt.x, pt.y);
+        });
+        this.dom.magicCanvas.addEventListener("pointermove", (ev) => {
+          if (!this.magicMode || !this.magicCanvas) return;
+          const pt = toCanvasXY(ev);
+          this.magicCanvas.setPointer(pt.x, pt.y, true);
+          if (this._magicLastPtr) {
+            const vx = (pt.x - this._magicLastPtr.x) * 18;
+            const vy = (pt.y - this._magicLastPtr.y) * 18;
+            if (Math.hypot(pt.x - this._magicLastPtr.x, pt.y - this._magicLastPtr.y) > 4) {
+              this.magicCanvas.spawnTrailAt(pt.x, pt.y, vx, vy);
+              this._magicLastPtr.x = pt.x;
+              this._magicLastPtr.y = pt.y;
+            }
+          } else {
+            this._magicLastPtr = { x: pt.x, y: pt.y, down: false };
+          }
+        });
+        const stopPtr = () => {
+          this._magicLastPtr = null;
+          if (this.magicCanvas) this.magicCanvas.setPointer(-9999, -9999, false);
+        };
+        this.dom.magicCanvas.addEventListener("pointerup", stopPtr);
+        this.dom.magicCanvas.addEventListener("pointerleave", stopPtr);
+        this.dom.magicCanvas.addEventListener("pointercancel", stopPtr);
+      }
+
       document.addEventListener("keydown", (e) => {
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -3304,7 +3358,9 @@
           }
         } else if (e.key === "Escape") {
           if (this.isExpanded) {
-            if (this.spacePanelOpen) {
+            if (this.magicMode) {
+              this.toggleMagicMode(false);
+            } else if (this.spacePanelOpen) {
               this._toggleSpacePanel(false);
             } else if (this.vizPanelOpen) {
               this._toggleVizPanel(false);
@@ -4847,7 +4903,9 @@
       this.dom.miniArtwork.onerror = () => { this.dom.miniArtwork.src = FALLBACK_ART_SVG; };
       this._renderDiskQueuePreview();
 
-      this.dom.mainTitle.textContent = cur.title || "Untitled Track";
+      if (this.dom.mainTitle) {
+        this.dom.mainTitle.textContent = cur.title || "Untitled Track";
+      }
       this.dom.miniTitle.textContent = cur.title || "Untitled Track";
       this.dom.mainArtist.textContent = `${cur.artist || "External Artist"}${cur.album ? " · " + cur.album : ""}`;
       this.dom.miniArtist.textContent = cur.artist || "External Artist";
@@ -5541,6 +5599,42 @@
         const actx = ac.getContext("2d");
         actx.clearRect(0, 0, aw, ah);
       }
+      if (this.magicMode && this.magicCanvas) {
+        this.magicCanvas.render(tNow, dt, audioFrame);
+      }
+    }
+
+    toggleMagicMode(force) {
+      const next = typeof force === "boolean" ? force : !this.magicMode;
+      this.magicMode = next;
+      if (this.overlay) {
+        this.overlay.classList.toggle("ms-magic-active", next);
+      }
+      if (this.dom.magicModeBtn) {
+        this.dom.magicModeBtn.classList.toggle("active", next);
+      }
+      if (next) {
+        this._toggleSpacePanel(false);
+        this._toggleVizPanel(false);
+        this._toggleSettingsPanel(false);
+        if (this.magicCanvas) {
+          this.magicCanvas.resize();
+          if (this.magicCanvas.spellCount === 0) {
+            const w = this.magicCanvas.width || global.innerWidth || 1280;
+            const h = this.magicCanvas.height || global.innerHeight || 720;
+            this.magicCanvas.castAt(w * 0.5, h * 0.45);
+          }
+        }
+        this._ensureTickerRunning();
+        this.onStatus("Enchanted Magic Mode active — click Magic again to clear & exit");
+      } else {
+        if (this.magicCanvas) {
+          this.magicCanvas.clear(false);
+        }
+        this._magicLastPtr = null;
+        this.onStatus("Magic Mode turned off & cleared");
+      }
+      return this.magicMode;
     }
 
     _ensureTickerRunning() {

@@ -1113,3 +1113,54 @@ select:focus {
     width: auto;
   }
 }
+
+/* Main Portrait Stage Interactive Magic Mode */
+.main-magic-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.38s ease;
+  display: block;
+}
+
+body.main-magic-active .main-magic-canvas {
+  opacity: 1;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.pill-btn.magic-pill-btn {
+  border-color: rgba(255, 214, 138, 0.34);
+  color: #fff0cc;
+  background: linear-gradient(135deg, rgba(164, 118, 255, 0.24), rgba(255, 198, 108, 0.16));
+}
+
+.pill-btn.magic-pill-btn:hover {
+  border-color: rgba(255, 224, 152, 0.64);
+  box-shadow: 0 0 16px rgba(255, 206, 122, 0.28);
+}
+
+.pill-btn.magic-pill-btn.active {
+  background: linear-gradient(135deg, rgba(255, 208, 122, 0.36), rgba(168, 122, 255, 0.38));
+  border-color: rgba(255, 228, 168, 0.78);
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(255, 206, 118, 0.36);
+}
+
+/* Auto-hide floating UI controls after 15s of inactivity */
+body.ui-idle .floating-bar,
+body.ui-idle .control-drawer,
+body.ui-idle .status-toast {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.65s ease !important;
+}
+
+body.ui-idle #asciiCanvas,
+body.ui-idle .main-magic-canvas {
+  cursor: none !important;
+}

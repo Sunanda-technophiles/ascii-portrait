@@ -12,6 +12,7 @@
   <main class="stage" id="stage">
     <canvas id="cosmicPortraitBgCanvas" class="cosmic-portrait-bg"></canvas>
     <canvas id="asciiCanvas"></canvas>
+    <canvas id="mainMagicCanvas" class="main-magic-canvas" aria-label="Interactive Portrait Magic Canvas"></canvas>
     <div id="overlayTitle" class="typography-overlay pos-bottom">LOVE</div>
   </main>
 
@@ -19,6 +20,7 @@
     <button class="pill-btn skip-pill hidden-skip" id="floatingSkipIntroBtn" title="Skip intro to finished portrait">Skip Intro</button>
     <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
     <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
+    <button class="pill-btn magic-pill-btn" id="mainMagicModeBtn" title="Enchanted Magic Mode">✧ Magic</button>
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
   </div>
 
@@ -615,6 +617,7 @@
   <script src="/static/js/animation.js"></script>
   <script src="/static/js/audio_visualizer.js"></script>
   <script src="/static/js/space_environment.js"></script>
+  <script src="/static/js/magic_canvas.js"></script>
   <script src="/static/js/music_studio.js"></script>
   <script>
     (function () {
@@ -1539,6 +1542,80 @@
         ? new window.SpaceEnvironmentRenderer(cosmicBgCanvas, cosmicBgState)
         : null;
 
+      // Main Portrait Stage Interactive Magic Mode
+      const mainMagicCanvasEl = document.getElementById("mainMagicCanvas");
+      const mainMagicModeBtn = document.getElementById("mainMagicModeBtn");
+      let mainMagicActive = false;
+      let mainMagicLastPtr = null;
+      const mainMagicEngine = window.MagicUniverseEngine && mainMagicCanvasEl
+        ? new window.MagicUniverseEngine(mainMagicCanvasEl)
+        : null;
+      window.mainMagicEngine = mainMagicEngine;
+
+      function toggleMainMagicMode(force) {
+        const next = typeof force === "boolean" ? force : !mainMagicActive;
+        mainMagicActive = next;
+        window.mainMagicActive = next;
+        document.body.classList.toggle("main-magic-active", next);
+        if (mainMagicModeBtn) mainMagicModeBtn.classList.toggle("active", next);
+        if (next && mainMagicEngine) {
+          mainMagicEngine.resize();
+          if (mainMagicEngine.spellCount === 0) {
+            const w = mainMagicEngine.width || window.innerWidth || 1280;
+            const h = mainMagicEngine.height || window.innerHeight || 720;
+            mainMagicEngine.castAt(w * 0.24, h * 0.42);
+            mainMagicEngine.castAt(w * 0.78, h * 0.56);
+          }
+          showToast("Magic Mode active — click anywhere (click Magic again to turn off & clear)");
+        } else if (!next && mainMagicEngine) {
+          mainMagicEngine.clear(false);
+          mainMagicLastPtr = null;
+          showToast("Magic Mode turned off & cleared");
+        }
+        return mainMagicActive;
+      }
+      window.toggleMainMagicMode = toggleMainMagicMode;
+
+      if (mainMagicModeBtn) {
+        mainMagicModeBtn.addEventListener("click", () => toggleMainMagicMode());
+      }
+      if (mainMagicCanvasEl && mainMagicEngine) {
+        const toStageXY = (ev) => {
+          const rect = mainMagicCanvasEl.getBoundingClientRect();
+          return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+        };
+        mainMagicCanvasEl.addEventListener("pointerdown", (ev) => {
+          if (!mainMagicActive) return;
+          const pt = toStageXY(ev);
+          mainMagicLastPtr = { x: pt.x, y: pt.y };
+          mainMagicEngine.setPointer(pt.x, pt.y, true);
+          mainMagicEngine.castAt(pt.x, pt.y);
+        });
+        mainMagicCanvasEl.addEventListener("pointermove", (ev) => {
+          if (!mainMagicActive) return;
+          const pt = toStageXY(ev);
+          mainMagicEngine.setPointer(pt.x, pt.y, true);
+          if (mainMagicLastPtr) {
+            const dx = pt.x - mainMagicLastPtr.x;
+            const dy = pt.y - mainMagicLastPtr.y;
+            if (Math.hypot(dx, dy) > 4) {
+              mainMagicEngine.spawnTrailAt(pt.x, pt.y, dx * 18, dy * 18);
+              mainMagicLastPtr.x = pt.x;
+              mainMagicLastPtr.y = pt.y;
+            }
+          } else {
+            mainMagicLastPtr = { x: pt.x, y: pt.y };
+          }
+        });
+        const stopStagePtr = () => {
+          mainMagicLastPtr = null;
+          mainMagicEngine.setPointer(-9999, -9999, false);
+        };
+        mainMagicCanvasEl.addEventListener("pointerup", stopStagePtr);
+        mainMagicCanvasEl.addEventListener("pointerleave", stopStagePtr);
+        mainMagicCanvasEl.addEventListener("pointercancel", stopStagePtr);
+      }
+
       function syncCosmicBgUI() {
         if (cosmicBgControls.enabled) cosmicBgControls.enabled.checked = Boolean(cosmicBgState.enabled);
         if (cosmicBgControls.env) cosmicBgControls.env.value = cosmicBgState.environment || "moon";
@@ -1596,20 +1673,24 @@
         cosmic_bg_enabled: Boolean(cosmicBgState.enabled),
         cosmic_frame_alpha: cosmicBgState.frameAlpha,
         cosmic_theme_rgb: COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.moon,
-        onRenderCosmicBg: (nowMs, _dtSec, backdropAlpha, _isLive, ptr) => {
-          if (!cosmicBgState.enabled || !cosmicBgRenderer) return;
-          // Pause background redraws only while fullscreen Music Studio overlay completely covers it
+        onRenderCosmicBg: (nowMs, dtSec, backdropAlpha, _isLive, ptr) => {
+          // Pause main page background & magic redraws when fullscreen Music Studio overlay covers it
           if (window.musicStudio && window.musicStudio.isExpanded) return;
-          if (ptr && ptr.active) {
-            cosmicBgRenderer.setPointer((ptr.nx - 0.5) * 2, (ptr.ny - 0.5) * 2);
-          } else {
-            cosmicBgRenderer.setPointer(Math.sin(nowMs * 0.00025) * 0.16, Math.cos(nowMs * 0.0002) * 0.12);
-          }
           const audioFrame =
             window.musicStudio && typeof window.musicStudio.sampleAudioFrame === "function"
               ? window.musicStudio.sampleAudioFrame(nowMs * 0.001)
-              : 0.12;
-          cosmicBgRenderer.render(nowMs, audioFrame);
+              : null;
+          if (cosmicBgState.enabled && cosmicBgRenderer) {
+            if (ptr && ptr.active) {
+              cosmicBgRenderer.setPointer((ptr.nx - 0.5) * 2, (ptr.ny - 0.5) * 2);
+            } else {
+              cosmicBgRenderer.setPointer(Math.sin(nowMs * 0.00025) * 0.16, Math.cos(nowMs * 0.0002) * 0.12);
+            }
+            cosmicBgRenderer.render(nowMs, audioFrame !== null ? audioFrame : 0.12);
+          }
+          if (mainMagicActive && mainMagicEngine) {
+            mainMagicEngine.render(nowMs * 0.001, dtSec, audioFrame);
+          }
         },
         onShouldAutoPlayIntro: (cfg) => {
           if (!cfg || !cfg.enabled) return false;
@@ -1893,6 +1974,9 @@
         if (e.key === "l" || e.key === "L") {
           switchLiveMode(!liveMode);
         }
+        if (e.key === "Escape" && mainMagicActive && !(window.musicStudio && window.musicStudio.isExpanded)) {
+          toggleMainMagicMode(false);
+        }
       });
 
       updateValueReadouts();
@@ -2001,6 +2085,39 @@
           cosmicBgRenderer.setVizStyle(window.musicStudio.vizStyle);
         }
       }
+
+      // Automatic UI auto-hide after 15 seconds of inactivity (keeps portrait, magic & music running)
+      const UI_IDLE_TIMEOUT_MS = 15000;
+      window.UI_IDLE_TIMEOUT_MS = UI_IDLE_TIMEOUT_MS;
+      let uiIdleTimer = null;
+      function isTypingInField() {
+        const el = document.activeElement;
+        if (!el) return false;
+        const tag = el.tagName;
+        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      }
+      function setUiIdle(idle) {
+        document.body.classList.toggle("ui-idle", Boolean(idle));
+      }
+      function scheduleUiIdle(delayMs = UI_IDLE_TIMEOUT_MS) {
+        clearTimeout(uiIdleTimer);
+        setUiIdle(false);
+        uiIdleTimer = setTimeout(() => {
+          if (isTypingInField()) {
+            scheduleUiIdle(delayMs);
+            return;
+          }
+          setUiIdle(true);
+        }, delayMs);
+      }
+      window.setUiIdle = setUiIdle;
+      window.bumpUiActivity = () => scheduleUiIdle(UI_IDLE_TIMEOUT_MS);
+
+      ["pointermove", "pointerdown", "mousedown", "touchstart", "wheel", "keydown"].forEach((evt) => {
+        window.addEventListener(evt, window.bumpUiActivity, { passive: true });
+      });
+      document.addEventListener("focusout", () => scheduleUiIdle(UI_IDLE_TIMEOUT_MS), true);
+      scheduleUiIdle(UI_IDLE_TIMEOUT_MS);
     })();
   </script>
 </body>

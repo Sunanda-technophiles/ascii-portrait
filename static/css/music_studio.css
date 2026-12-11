@@ -3022,3 +3022,74 @@
   border-color: rgba(206, 212, 255, 0.46);
   color: #ffffff;
 }
+
+/* ===========================
+   Enchanted Interactive Magic Mode
+   =========================== */
+.ms-magic-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.ms-overlay.ms-magic-active .ms-magic-canvas {
+  opacity: 1;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ms-workspace {
+  transition: opacity 0.36s ease, transform 0.36s ease;
+}
+
+.ms-overlay.ms-magic-active .ms-shell {
+  z-index: 6;
+  pointer-events: none;
+}
+
+.ms-overlay.ms-magic-active .ms-header {
+  pointer-events: auto;
+}
+
+.ms-overlay.ms-magic-active .ms-workspace {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.982);
+}
+
+.ms-head-btn.ms-magic-btn {
+  border-color: rgba(255, 212, 134, 0.32);
+  color: #ffeec8;
+  background: linear-gradient(135deg, rgba(164, 118, 255, 0.2), rgba(255, 198, 108, 0.14));
+}
+
+.ms-head-btn.ms-magic-btn:hover {
+  border-color: rgba(255, 224, 152, 0.62);
+  box-shadow: 0 0 18px rgba(255, 206, 122, 0.28);
+}
+
+.ms-head-btn.ms-magic-btn.active {
+  background: linear-gradient(135deg, rgba(255, 208, 122, 0.34), rgba(168, 122, 255, 0.36));
+  border-color: rgba(255, 228, 168, 0.72);
+  color: #ffffff;
+  box-shadow:
+    0 0 24px rgba(255, 206, 118, 0.36),
+    inset 0 0 12px rgba(255, 240, 200, 0.22);
+}
+
+/* Auto-hide Music Studio header after 15s inactivity (Moon disk stays permanent) */
+body.ui-idle .ms-overlay.ms-magic-active .ms-header,
+body.ui-idle .ms-overlay .ms-header {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.65s ease !important;
+}
+
+body.ui-idle .ms-magic-canvas {
+  cursor: none !important;
+}
