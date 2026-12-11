@@ -444,8 +444,9 @@
    * Direct Public Audio Stream Adapter (MP3, WAV, OGG)
    */
   class DirectAudioAdapter extends BaseSourceAdapter {
-    constructor() {
+    constructor(audioEngine = null) {
       super("direct", "Direct Audio Stream");
+      this.audioEngine = audioEngine;
       this.audio = document.createElement("audio");
       this.audio.preload = "metadata";
       this.callbacks = {};
@@ -491,7 +492,13 @@
     async play(track, startSec = 0, opts = {}) {
       this._activeTrack = track;
       const streamUrl = track.embedUrl || track.externalUrl || track.mediaId;
+      if (this.audioEngine) {
+        this.audioEngine.resumeContext();
+      }
       if (this.audio.dataset.trackId !== track.id) {
+        if (this.audioEngine) {
+          await this.audioEngine.prepareDirectAudioElement(this.audio, streamUrl);
+        }
         this.audio.dataset.trackId = track.id;
         this.audio.src = streamUrl;
       }
@@ -521,6 +528,7 @@
     }
 
     resume() {
+      if (this.audioEngine) this.audioEngine.resumeContext();
       this.audio.play().catch(() => {});
     }
 
@@ -619,6 +627,17 @@
       this.spacePanelOpen = false;
       this.spaceRenderer = null;
 
+      const defaultViz = global.AudioVisualizerEngine
+        ? global.AudioVisualizerEngine.DEFAULT_VIZ_CONFIG
+        : {};
+      this.vizConfig = {};
+      const savedViz = saved.vizConfig && typeof saved.vizConfig === "object" ? saved.vizConfig : {};
+      for (const [k, defVal] of Object.entries(defaultViz)) {
+        this.vizConfig[k] = { ...defVal, ...(savedViz[k] && typeof savedViz[k] === "object" ? savedViz[k] : {}) };
+      }
+      this.vizPanelOpen = false;
+      this.audioEngine = global.AudioVisualizerEngine ? new global.AudioVisualizerEngine() : null;
+
       this.searchResults = [];
       this.searchWarnings = [];
       this.providerCaps = { youtube_search: false, spotify_search: false, youtube_embed: true, spotify_embed: true, direct_audio: true };
@@ -636,13 +655,15 @@
       this.registry = new SourceAdapterRegistry();
       this.registry.register(new YouTubeSourceAdapter());
       this.registry.register(new SpotifySourceAdapter());
-      this.registry.register(new DirectAudioAdapter());
+      this.registry.register(new DirectAudioAdapter(this.audioEngine));
 
       this._buildDOM();
       if (global.SpaceEnvironmentRenderer && this.dom.ambientCanvas) {
         this.spaceRenderer = new global.SpaceEnvironmentRenderer(this.dom.ambientCanvas, this.spaceConfig);
+        this.spaceRenderer.setVizConfig(this.vizConfig);
       }
       this._syncSpaceControlsUI();
+      this._renderVizControlsList();
       this._mountAdapters();
       this._bindDOMEvents();
       this._fetchProviderCaps();
@@ -682,6 +703,7 @@
             shuffle: this.shuffle,
             repeatMode: this.repeatMode,
             spaceConfig: this.spaceConfig,
+            vizConfig: this.vizConfig,
           })
         );
       } catch (_) {}
@@ -787,6 +809,9 @@
               <button type="button" class="ms-head-btn ms-env-toggle" id="msEnvToggleBtn" title="Customize Space Environment">
                 ✦ Universe
               </button>
+              <button type="button" class="ms-head-btn ms-viz-toggle" id="msVizToggleBtn" title="Customize Audio Visualizers">
+                ⚡ Visualizers
+              </button>
               <div class="ms-live-pill" id="msPlayStateBadge">
                 <span class="ms-live-dot"></span>
                 <span id="msStateBadgeText">Standby</span>
@@ -871,6 +896,45 @@
             </div>
           </aside>
 
+          <!-- Floating Audio-Reactive Visualizer Studio Drawer -->
+          <aside class="ms-env-panel ms-viz-panel glass-card" id="msVizPanel" aria-label="Audio Visualizer Controls" aria-hidden="true">
+            <div class="ms-env-panel-head">
+              <div>
+                <h3>Audio Visualizers</h3>
+                <p>Synchronize space effects with real-time music</p>
+              </div>
+              <button type="button" class="ms-icon-btn ms-env-close" id="msVizCloseBtn" title="Close Visualizer Studio">✕</button>
+            </div>
+
+            <div class="ms-viz-telemetry">
+              <div class="ms-telemetry-row">
+                <span class="ms-telemetry-badge" id="msAudioAnalysisBadge">○ Standby — Idle Ambient</span>
+              </div>
+              <div class="ms-viz-meters" aria-hidden="true">
+                <div class="ms-meter-col">
+                  <span>BASS</span>
+                  <div class="ms-meter-track"><i id="msMeterBass"></i></div>
+                </div>
+                <div class="ms-meter-col">
+                  <span>MID</span>
+                  <div class="ms-meter-track"><i id="msMeterMid"></i></div>
+                </div>
+                <div class="ms-meter-col">
+                  <span>TREBLE</span>
+                  <div class="ms-meter-track"><i id="msMeterTreble"></i></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ms-viz-list" id="msVizList"></div>
+
+            <div class="ms-env-panel-foot ms-viz-foot">
+              <button type="button" class="ms-pl-btn" id="msVizAllOnBtn">All On</button>
+              <button type="button" class="ms-pl-btn" id="msVizChillBtn">Chill Flow</button>
+              <button type="button" class="ms-pl-btn" id="msVizResetBtn">Reset Defaults</button>
+            </div>
+          </aside>
+
           <div class="ms-workspace">
             <!-- Left Showcase: Artwork / Official Embed Player / Transport -->
             <div class="ms-showcase glass-card">
@@ -890,7 +954,10 @@
                 <a id="msRestrictedExtLink" href="#" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
               </div>
 
-              <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="520" height="58"></canvas>
+              <div class="ms-viz-stage-wrap">
+                <div class="ms-showcase-telemetry" id="msShowcaseTelemetry">○ Standby</div>
+                <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="520" height="58"></canvas>
+              </div>
 
               <div class="ms-track-meta">
                 <div class="ms-track-titles">
@@ -1108,7 +1175,101 @@
         spaceBrightness: document.getElementById("msSpaceBrightness"),
         spaceBrightnessVal: document.getElementById("msSpaceBrightnessVal"),
         spaceResetBtn: document.getElementById("msSpaceResetBtn"),
+        vizToggleBtn: document.getElementById("msVizToggleBtn"),
+        vizPanel: document.getElementById("msVizPanel"),
+        vizCloseBtn: document.getElementById("msVizCloseBtn"),
+        vizList: document.getElementById("msVizList"),
+        vizAllOnBtn: document.getElementById("msVizAllOnBtn"),
+        vizChillBtn: document.getElementById("msVizChillBtn"),
+        vizResetBtn: document.getElementById("msVizResetBtn"),
+        audioAnalysisBadge: document.getElementById("msAudioAnalysisBadge"),
+        showcaseTelemetry: document.getElementById("msShowcaseTelemetry"),
+        meterBass: document.getElementById("msMeterBass"),
+        meterMid: document.getElementById("msMeterMid"),
+        meterTreble: document.getElementById("msMeterTreble"),
       };
+    }
+
+    _renderVizControlsList() {
+      if (!this.dom || !this.dom.vizList || !global.AudioVisualizerEngine) return;
+      const meta = global.AudioVisualizerEngine.VISUALIZER_META;
+      this.dom.vizList.innerHTML = meta
+        .map((item) => {
+          const cfg = this.vizConfig[item.id] || { enabled: true, intensity: 1.0, speed: 1.0, glow: 1.0 };
+          return `
+            <div class="ms-viz-card ${cfg.enabled ? "enabled" : ""}" data-viz-card="${item.id}">
+              <div class="ms-viz-card-head">
+                <div class="ms-viz-card-info">
+                  <strong>${escapeHtml(item.name)}</strong>
+                  <span>${escapeHtml(item.desc)}</span>
+                </div>
+                <label class="ms-switch" title="Toggle ${escapeHtml(item.name)}">
+                  <input type="checkbox" data-viz-toggle="${item.id}" ${cfg.enabled ? "checked" : ""} />
+                  <span class="ms-switch-slider"></span>
+                </label>
+              </div>
+              <div class="ms-viz-sliders">
+                <label class="ms-viz-slider-col">
+                  <div><span>Intensity</span><i data-viz-val="${item.id}:intensity">${Number(cfg.intensity).toFixed(2)}x</i></div>
+                  <input class="ms-range" type="range" min="0.1" max="2.0" step="0.05" value="${Number(cfg.intensity).toFixed(2)}" data-viz-range="${item.id}:intensity" />
+                </label>
+                <label class="ms-viz-slider-col">
+                  <div><span>Speed</span><i data-viz-val="${item.id}:speed">${Number(cfg.speed).toFixed(2)}x</i></div>
+                  <input class="ms-range" type="range" min="0.2" max="2.5" step="0.05" value="${Number(cfg.speed).toFixed(2)}" data-viz-range="${item.id}:speed" />
+                </label>
+                <label class="ms-viz-slider-col">
+                  <div><span>Glow</span><i data-viz-val="${item.id}:glow">${Number(cfg.glow).toFixed(2)}x</i></div>
+                  <input class="ms-range" type="range" min="0.0" max="2.0" step="0.05" value="${Number(cfg.glow).toFixed(2)}" data-viz-range="${item.id}:glow" />
+                </label>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      this.dom.vizList.querySelectorAll("[data-viz-toggle]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const id = cb.getAttribute("data-viz-toggle");
+          this._updateVizEffect(id, { enabled: cb.checked });
+          const card = this.dom.vizList.querySelector(`[data-viz-card="${id}"]`);
+          if (card) card.classList.toggle("enabled", cb.checked);
+        });
+      });
+
+      this.dom.vizList.querySelectorAll("[data-viz-range]").forEach((rng) => {
+        rng.addEventListener("input", () => {
+          const [id, prop] = rng.getAttribute("data-viz-range").split(":");
+          const val = parseFloat(rng.value);
+          this._updateVizEffect(id, { [prop]: val });
+          const valEl = this.dom.vizList.querySelector(`[data-viz-val="${id}:${prop}"]`);
+          if (valEl) valEl.textContent = val.toFixed(2) + "x";
+        });
+      });
+    }
+
+    _updateVizEffect(id, partial) {
+      if (!this.vizConfig[id]) {
+        this.vizConfig[id] = { enabled: true, intensity: 1.0, speed: 1.0, glow: 1.0 };
+      }
+      this.vizConfig[id] = { ...this.vizConfig[id], ...partial };
+      if (this.spaceRenderer) {
+        this.spaceRenderer.setVizConfig(this.vizConfig);
+      }
+      this._saveState();
+    }
+
+    _toggleVizPanel(forceState = null) {
+      this.vizPanelOpen = forceState !== null ? Boolean(forceState) : !this.vizPanelOpen;
+      if (this.vizPanelOpen && this.spacePanelOpen) {
+        this._toggleSpacePanel(false);
+      }
+      if (this.dom.vizPanel) {
+        this.dom.vizPanel.classList.toggle("open", this.vizPanelOpen);
+        this.dom.vizPanel.setAttribute("aria-hidden", this.vizPanelOpen ? "false" : "true");
+      }
+      if (this.dom.vizToggleBtn) {
+        this.dom.vizToggleBtn.classList.toggle("active", this.vizPanelOpen);
+      }
     }
 
     _syncSpaceControlsUI() {
@@ -1144,6 +1305,9 @@
 
     _toggleSpacePanel(forceState = null) {
       this.spacePanelOpen = forceState !== null ? Boolean(forceState) : !this.spacePanelOpen;
+      if (this.spacePanelOpen && this.vizPanelOpen) {
+        this._toggleVizPanel(false);
+      }
       if (this.dom.envPanel) {
         this.dom.envPanel.classList.toggle("open", this.spacePanelOpen);
         this.dom.envPanel.setAttribute("aria-hidden", this.spacePanelOpen ? "false" : "true");
@@ -1356,6 +1520,50 @@
                 glowIntensity: 1.0,
               };
           this._updateSpaceConfig(def, "Space environment reset to defaults");
+        });
+      }
+
+      if (this.dom.vizToggleBtn) {
+        this.dom.vizToggleBtn.addEventListener("click", () => this._toggleVizPanel());
+      }
+      if (this.dom.vizCloseBtn) {
+        this.dom.vizCloseBtn.addEventListener("click", () => this._toggleVizPanel(false));
+      }
+      if (this.dom.vizAllOnBtn) {
+        this.dom.vizAllOnBtn.addEventListener("click", () => {
+          for (const k of Object.keys(this.vizConfig)) {
+            this.vizConfig[k].enabled = true;
+          }
+          if (this.spaceRenderer) this.spaceRenderer.setVizConfig(this.vizConfig);
+          this._saveState();
+          this._renderVizControlsList();
+          this.onStatus("All 8 visualizers enabled");
+        });
+      }
+      if (this.dom.vizChillBtn) {
+        this.dom.vizChillBtn.addEventListener("click", () => {
+          const chillOn = new Set(["cosmicPulse", "auroraFlow", "soundWaves", "galaxyVibration"]);
+          for (const k of Object.keys(this.vizConfig)) {
+            this.vizConfig[k].enabled = chillOn.has(k);
+            this.vizConfig[k].intensity = 0.85;
+            this.vizConfig[k].speed = 0.75;
+            this.vizConfig[k].glow = 1.05;
+          }
+          if (this.spaceRenderer) this.spaceRenderer.setVizConfig(this.vizConfig);
+          this._saveState();
+          this._renderVizControlsList();
+          this.onStatus("Applied Chill Flow visualizer preset");
+        });
+      }
+      if (this.dom.vizResetBtn) {
+        this.dom.vizResetBtn.addEventListener("click", () => {
+          this.vizConfig = global.AudioVisualizerEngine
+            ? global.AudioVisualizerEngine.DEFAULT_VIZ_CONFIG
+            : {};
+          if (this.spaceRenderer) this.spaceRenderer.setVizConfig(this.vizConfig);
+          this._saveState();
+          this._renderVizControlsList();
+          this.onStatus("Visualizers reset to defaults");
         });
       }
 
@@ -1926,16 +2134,58 @@
 
     _renderVisualizers(tNow) {
       if (!this.isExpanded) return;
-      const bins = 48;
-      let energySum = 0;
+
+      const cur = this.getCurrentTrack();
+      const provider = cur ? cur.provider : "none";
+      const audioFrame = this.audioEngine
+        ? this.audioEngine.sample(tNow, this.isPlaying, provider)
+        : {
+            playing: this.isPlaying,
+            mode: "standby",
+            reason: "Standby",
+            bass: 0.08,
+            mid: 0.08,
+            treble: 0.06,
+            energy: this.isPlaying ? 0.4 : 0.1,
+            beat: false,
+            beatPulse: 0,
+            bins: this.specPeaks,
+          };
+
+      const bins = audioFrame.bins.length;
       for (let i = 0; i < bins; i++) {
-        const wave = this.isPlaying
-          ? 0.25 + 0.52 * (0.5 + 0.5 * Math.sin(tNow * (3.2 + (i % 5) * 0.7) + i * 0.42)) * (0.6 + 0.4 * Math.cos(tNow * 2.1 - i * 0.25))
-          : 0.04 + 0.03 * Math.sin(tNow * 1.4 + i * 0.35);
-        this.specPeaks[i] += (wave - this.specPeaks[i]) * (this.isPlaying ? 0.22 : 0.12);
-        energySum += this.specPeaks[i];
+        this.specPeaks[i] = audioFrame.bins[i];
       }
-      const avgEnergy = energySum / bins;
+
+      // Telemetry badges & live Bass/Mid/Treble meters
+      if (this.dom.audioAnalysisBadge) {
+        const prefix =
+          audioFrame.mode === "live_fft"
+            ? "●"
+            : audioFrame.mode === "fallback"
+              ? "◐"
+              : "○";
+        const label = `${prefix} ${audioFrame.reason}`;
+        if (this._lastTelemetryText !== label) {
+          this._lastTelemetryText = label;
+          this.dom.audioAnalysisBadge.textContent = label;
+          this.dom.audioAnalysisBadge.className = `ms-telemetry-badge m-${audioFrame.mode}`;
+          if (this.dom.showcaseTelemetry) {
+            this.dom.showcaseTelemetry.textContent =
+              audioFrame.mode === "live_fft"
+                ? "● Live Web Audio FFT"
+                : audioFrame.mode === "fallback"
+                  ? "◐ Fallback Sync (Source Restricted)"
+                  : "○ Standby";
+            this.dom.showcaseTelemetry.className = `ms-showcase-telemetry m-${audioFrame.mode}`;
+          }
+        }
+      }
+      if (this.vizPanelOpen) {
+        if (this.dom.meterBass) this.dom.meterBass.style.width = Math.round(audioFrame.bass * 100) + "%";
+        if (this.dom.meterMid) this.dom.meterMid.style.width = Math.round(audioFrame.mid * 100) + "%";
+        if (this.dom.meterTreble) this.dom.meterTreble.style.width = Math.round(audioFrame.treble * 100) + "%";
+      }
 
       const vc = this.dom.vizCanvas;
       const vctx = vc.getContext("2d");
@@ -1963,7 +2213,7 @@
       }
 
       if (this.spaceRenderer) {
-        this.spaceRenderer.render(tNow * 1000, this.isPlaying ? Math.max(0.24, avgEnergy) : 0.14);
+        this.spaceRenderer.render(tNow * 1000, audioFrame);
       } else {
         const ac = this.dom.ambientCanvas;
         const aw = ac.clientWidth || global.innerWidth;

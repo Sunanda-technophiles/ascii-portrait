@@ -1609,3 +1609,228 @@
     grid-column: span 1;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Audio-Reactive Visualizer Studio Panel & Telemetry Meters
+   -------------------------------------------------------------------------- */
+.ms-viz-toggle.active {
+  background: linear-gradient(135deg, rgba(84, 188, 255, 0.34), rgba(146, 114, 255, 0.34));
+  border-color: rgba(168, 224, 255, 0.48);
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(96, 192, 255, 0.25);
+}
+
+.ms-viz-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-showcase-telemetry {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8f9ac0;
+  align-self: flex-end;
+}
+
+.ms-showcase-telemetry.m-live_fft,
+.ms-telemetry-badge.m-live_fft {
+  color: #7df2c8;
+}
+
+.ms-showcase-telemetry.m-fallback,
+.ms-telemetry-badge.m-fallback {
+  color: #ffd79a;
+}
+
+.ms-viz-panel {
+  width: 470px;
+}
+
+.ms-viz-telemetry {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(196, 206, 255, 0.14);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-telemetry-badge {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #aeb8dc;
+}
+
+.ms-viz-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ms-meter-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-meter-col span {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #8e98be;
+}
+
+.ms-meter-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.ms-meter-track i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6b8cff, #c49eff, #ffffff);
+  transition: width 0.05s linear;
+}
+
+.ms-viz-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: calc(100vh - 340px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ms-viz-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(196, 206, 255, 0.12);
+  border-radius: 13px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  opacity: 0.68;
+  transition: border-color 0.18s ease, background 0.18s ease, opacity 0.18s ease;
+}
+
+.ms-viz-card.enabled {
+  opacity: 1;
+  background: linear-gradient(145deg, rgba(112, 128, 255, 0.09), rgba(146, 114, 255, 0.05));
+  border-color: rgba(198, 208, 255, 0.24);
+}
+
+.ms-viz-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ms-viz-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ms-viz-card-info strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4f6ff;
+}
+
+.ms-viz-card-info span {
+  font-size: 10px;
+  color: #939ec4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ms-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.ms-switch-slider {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(196, 206, 255, 0.22);
+  border-radius: 999px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.ms-switch-slider::before {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: #dce2ff;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+}
+
+.ms-switch input:checked + .ms-switch-slider {
+  background: linear-gradient(135deg, rgba(132, 104, 255, 0.8), rgba(84, 174, 255, 0.8));
+  border-color: rgba(220, 230, 255, 0.65);
+}
+
+.ms-switch input:checked + .ms-switch-slider::before {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+.ms-viz-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ms-viz-slider-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-viz-slider-col div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #aeb8dc;
+}
+
+.ms-viz-slider-col i {
+  font-style: normal;
+  color: #d6c8ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-viz-foot {
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ms-viz-sliders {
+    grid-template-columns: 1fr;
+  }
+}
