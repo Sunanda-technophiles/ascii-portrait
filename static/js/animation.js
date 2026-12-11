@@ -114,6 +114,58 @@
     },
   };
 
+  const ORBITAL_CONFIG_DEFAULTS = {
+    overall_speed: 1.0,
+    tilt: 1.0,
+    orbital_angle: 0.0,
+    particle_density: 1.0,
+    trail_intensity: 1.0,
+    core_intensity: 1.0,
+    ring1_enabled: true,
+    ring1_speed: 1.15,
+    ring1_glow: 1.0,
+    ring2_enabled: true,
+    ring2_speed: -1.35,
+    ring2_glow: 1.0,
+    ring3_enabled: true,
+    ring3_speed: 0.85,
+    ring3_glow: 1.0,
+    core_enabled: true,
+    trails_enabled: true,
+    particles_enabled: true,
+    rays_enabled: true,
+  };
+
+  function cloneOrbitalConfig(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const num = (v, lo, hi, fallback) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+    };
+    const flag = (k) => (src[k] !== undefined ? Boolean(src[k]) : ORBITAL_CONFIG_DEFAULTS[k]);
+    return {
+      overall_speed: num(src.overall_speed, 0.2, 3.0, ORBITAL_CONFIG_DEFAULTS.overall_speed),
+      tilt: num(src.tilt, 0.0, 1.5, ORBITAL_CONFIG_DEFAULTS.tilt),
+      orbital_angle: num(src.orbital_angle, -180, 180, ORBITAL_CONFIG_DEFAULTS.orbital_angle),
+      particle_density: num(src.particle_density, 0.1, 2.5, ORBITAL_CONFIG_DEFAULTS.particle_density),
+      trail_intensity: num(src.trail_intensity, 0.0, 2.0, ORBITAL_CONFIG_DEFAULTS.trail_intensity),
+      core_intensity: num(src.core_intensity, 0.0, 2.0, ORBITAL_CONFIG_DEFAULTS.core_intensity),
+      ring1_enabled: flag("ring1_enabled"),
+      ring1_speed: num(src.ring1_speed, -3.0, 3.0, ORBITAL_CONFIG_DEFAULTS.ring1_speed),
+      ring1_glow: num(src.ring1_glow, 0.0, 2.0, ORBITAL_CONFIG_DEFAULTS.ring1_glow),
+      ring2_enabled: flag("ring2_enabled"),
+      ring2_speed: num(src.ring2_speed, -3.0, 3.0, ORBITAL_CONFIG_DEFAULTS.ring2_speed),
+      ring2_glow: num(src.ring2_glow, 0.0, 2.0, ORBITAL_CONFIG_DEFAULTS.ring2_glow),
+      ring3_enabled: flag("ring3_enabled"),
+      ring3_speed: num(src.ring3_speed, -3.0, 3.0, ORBITAL_CONFIG_DEFAULTS.ring3_speed),
+      ring3_glow: num(src.ring3_glow, 0.0, 2.0, ORBITAL_CONFIG_DEFAULTS.ring3_glow),
+      core_enabled: flag("core_enabled"),
+      trails_enabled: flag("trails_enabled"),
+      particles_enabled: flag("particles_enabled"),
+      rays_enabled: flag("rays_enabled"),
+    };
+  }
+
   function cloneIntroConfig(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     const validFreq = new Set(["every_launch", "first_launch", "manual"]);
@@ -183,6 +235,7 @@
       particle_direction: validDir.has(src.particle_direction) ? src.particle_direction : "converge",
       background_atmosphere: validAtm.has(src.background_atmosphere) ? src.background_atmosphere : "obsidian_dark",
       sound_enabled: Boolean(src.sound_enabled),
+      orbital_config: cloneOrbitalConfig(src.orbital_config),
       scenes,
     };
   }
@@ -373,6 +426,7 @@
         burstStyle: "double_shockwave",
         streamAzimuth: 0.4,
       };
+      this._orbitalHold = false;
       this._introAudioCtx = null;
       this._introState = {
         active: false,
@@ -402,6 +456,7 @@
 
       this.startTime = performance.now();
       this.lastFrameTime = this.startTime;
+      this._orbitalHold = false;
       this.revealElapsed = 0;
       this.revealDurationMs = 2400;
       this.rafId = null;
@@ -491,12 +546,18 @@
       this._rebuildIntroTimeline();
     }
 
+    setOrbitalHoldPreview(enabled) {
+      this._orbitalHold = Boolean(enabled);
+    }
+
     previewIntro(rawConfig) {
+      this._orbitalHold = false;
       this.setIntroConfig(rawConfig);
       this.replay(true);
     }
 
     skipIntro() {
+      this._orbitalHold = false;
       this._introState.active = false;
       this._introState.currentSceneId = null;
       this._introState.elapsedSec = this._introState.totalSec;
@@ -766,6 +827,7 @@
         return;
       }
 
+      this._orbitalHold = false;
       this.revealElapsed = 0;
       this.startTime = performance.now();
       this.shimmerMap.clear();
@@ -1567,7 +1629,12 @@
       let introPostFade = 1.0;
 
       if (isFireflyMode) {
-        if (this.allSettled && !introState.active) {
+        if (this._orbitalHold) {
+          globalProgress = 0;
+          backdropAlpha = 0;
+          introPostFade = 0;
+          introState.revealBloomBoost = 0;
+        } else if (this.allSettled && !introState.active) {
           introState.postSec = Math.min(10.0, (introState.postSec || 0) + dtSec);
           introPostFade = introState.hasLivingScene ? 1.0 : Math.min(1.0, (introState.postSec || 0) / 0.7);
           introState.revealBloomBoost = 0;
@@ -1720,7 +1787,7 @@
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, width, height);
 
-      if (isFireflyMode && (introState.active || backdropAlpha < 0.99)) {
+      if (isFireflyMode && (this._orbitalHold || introState.active || backdropAlpha < 0.99)) {
         this._renderIntroAtmosphere(ctx, tNow, backdropAlpha, width, height, introCfg);
       }
 
@@ -2407,13 +2474,21 @@
         );
       }
 
-      // Stage 3: Energy Portal (no brightness dip at u=1; 0.48s smooth overlap dissolve into Portrait Formation)
+      // Stage 3: Energy Portal (3D Celestial Orbital Mechanism) or Live Hold Preview
+      if (this._orbitalHold) {
+        this._renderEnergyPortalScene(
+          ctx, dtSec, speed, tNow, 0.50, 1.0, width, height, originX, originY, gridW, gridH, pal, qtyMul, sizeMul, glowMul, dirMode, isMono, true
+        );
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return;
+      }
+
       if (segPortal && introElapsed >= segPortal.startSec && introElapsed <= segPortal.endSec + 0.48) {
         const u = Math.max(0, Math.min(1, (introElapsed - segPortal.startSec) / Math.max(0.1, segPortal.duration)));
         const fadeIn = sm5(u / 0.28);
         const fadeOut = introElapsed > segPortal.endSec ? sm5(1 - (introElapsed - segPortal.endSec) / 0.48) : 1.0;
         this._renderEnergyPortalScene(
-          ctx, dtSec, speed, tNow, u, fadeIn * fadeOut, width, height, originX, originY, gridW, gridH, pal, qtyMul, sizeMul, glowMul, dirMode, isMono
+          ctx, dtSec, speed, tNow, u, fadeIn * fadeOut, width, height, originX, originY, gridW, gridH, pal, qtyMul, sizeMul, glowMul, dirMode, isMono, false
         );
       }
 
@@ -2630,9 +2705,49 @@
         this.portalNodes.push({
           ringIdx: i % 3,
           angleOffset: (i / 60) * Math.PI * 2 + Math.random() * 0.2,
-          speedMul: 0.8 + (i % 5) * 0.16,
-          size: 7 + (i % 4) * 3.2,
+          speedMul: 0.72 + (i % 5) * 0.19,
+          size: 7 + (i % 4) * 3.0,
           phase: Math.random() * Math.PI * 2,
+          isFastMeteor: i % 9 === 0,
+        });
+      }
+
+      // Reusable 3D orbital vertex scratch buffers (72 segments + closed endpoint per ring = 73)
+      this._ringSegs = 72;
+      this._ringPtsX = [new Float32Array(73), new Float32Array(73), new Float32Array(73)];
+      this._ringPtsY = [new Float32Array(73), new Float32Array(73), new Float32Array(73)];
+      this._ringPtsZ = [new Float32Array(73), new Float32Array(73), new Float32Array(73)];
+      this._ringPtsP = [new Float32Array(73), new Float32Array(73), new Float32Array(73)];
+      this._ringPhases = [0.0, 1.4, 2.8];
+      this._orbitalTime = 0.0;
+      this._orbitalPulse = { progress: 0.15, burstDone: false };
+
+      this.orbitalDust = [];
+      for (let i = 0; i < 140; i++) {
+        this.orbitalDust.push({
+          theta: Math.random() * Math.PI * 2,
+          phi: (Math.random() - 0.5) * Math.PI * 0.85,
+          rFrac: 0.35 + Math.random() * 1.15,
+          speed: (0.12 + Math.random() * 0.34) * (i % 2 === 0 ? 1 : -1),
+          size: 4.5 + Math.random() * 9.5,
+          phase: Math.random() * Math.PI * 2,
+          isGold: i % 4 !== 1,
+          isViolet: i % 5 === 0,
+        });
+      }
+
+      this._orbitalBurstPool = [];
+      for (let i = 0; i < 36; i++) {
+        this._orbitalBurstPool.push({
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 1,
+          len: 18,
+          thick: 4,
+          isViolet: i % 3 === 1,
         });
       }
 
@@ -2969,198 +3084,626 @@
       ctx.restore();
     }
 
+    _projectOrbitalPoint(r, theta, sinR, cosR, sinP, cosP, sinY, cosY, cx, cy, fov, out) {
+      const lx = r * Math.cos(theta);
+      const ly = r * Math.sin(theta);
+      const y1 = ly * cosP;
+      const z1 = ly * sinP;
+      const x2 = lx * cosY + z1 * sinY;
+      const z2 = -lx * sinY + z1 * cosY;
+      const x3 = x2 * cosR - y1 * sinR;
+      const y3 = x2 * sinR + y1 * cosR;
+      const persp = fov / Math.max(fov * 0.35, fov + z2);
+      out[0] = cx + x3 * persp;
+      out[1] = cy + y3 * persp;
+      out[2] = z2;
+      out[3] = persp;
+    }
+
+    _drawOrbitalHalfArcs(ctx, ri, drawBack, col, alpha, sizeMul, glowScale, phaseAngle) {
+      const segs = this._ringSegs;
+      const px = this._ringPtsX[ri];
+      const py = this._ringPtsY[ri];
+      const pz = this._ringPtsZ[ri];
+      const pp = this._ringPtsP[ri];
+      if (!px || glowScale <= 0.01) return;
+
+      const depthMul = drawBack ? 0.38 : 1.0;
+      const baseAlpha = Math.min(1.0, alpha * depthMul * glowScale);
+      if (baseAlpha <= 0.01) return;
+
+      // Pass 1: Soft atmospheric outer aura filament (chunked depth-correct runs for zero-flicker 3D crossing)
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let pass = 0; pass < 2; pass++) {
+        const isCorePass = pass === 1;
+        const passAlpha = isCorePass ? Math.min(0.95, baseAlpha * 0.56) : Math.min(0.65, baseAlpha * 0.18);
+        const baseLW = (isCorePass ? 2.1 : 10.5) * Math.min(1.5, sizeMul);
+
+        for (let j = 0; j < segs; j++) {
+          const zMid = (pz[j] + pz[j + 1]) * 0.5;
+          if (drawBack ? zMid <= 0 : zMid > 0) continue;
+          const pMid = (pp[j] + pp[j + 1]) * 0.5;
+          const fadeZ = drawBack ? Math.max(0.28, 1.0 - zMid / 260) : 1.0;
+          ctx.strokeStyle = isCorePass
+            ? `rgba(255, 252, 240, ${(passAlpha * fadeZ).toFixed(3)})`
+            : `rgba(${col}, ${(passAlpha * fadeZ).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.7, baseLW * pMid);
+          ctx.beginPath();
+          ctx.moveTo(px[j], py[j]);
+          ctx.lineTo(px[j + 1], py[j + 1]);
+          ctx.stroke();
+        }
+      }
+
+      // Pass 2: Metallic celestial carrier rail + rotating astrolabe tick graduations
+      ctx.strokeStyle = `rgba(${col}, ${(Math.min(0.95, baseAlpha * 0.72)).toFixed(3)})`;
+      for (let j = 0; j < segs; j++) {
+        const zMid = (pz[j] + pz[j + 1]) * 0.5;
+        if (drawBack ? zMid <= 0 : zMid > 0) continue;
+        const pMid = (pp[j] + pp[j + 1]) * 0.5;
+        ctx.lineWidth = Math.max(0.8, 3.0 * pMid * Math.min(1.5, sizeMul));
+        ctx.beginPath();
+        ctx.moveTo(px[j], py[j]);
+        ctx.lineTo(px[j + 1], py[j + 1]);
+        ctx.stroke();
+      }
+
+      // Delicate rotating celestial ticks on foreground arc segments (every 3rd vertex = 24 ticks)
+      if (!drawBack && baseAlpha > 0.12) {
+        const tickShift = Math.floor((((phaseAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / ((Math.PI * 2) / segs));
+        ctx.strokeStyle = `rgba(${col}, ${(Math.min(0.68, baseAlpha * 0.42)).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.7, 1.1 * sizeMul);
+        ctx.beginPath();
+        for (let k = 0; k < segs; k += 3) {
+          const j = (k + tickShift) % segs;
+          if (pz[j] > 0) continue;
+          const jNext = (j + 1) % segs;
+          const tx = px[jNext] - px[j];
+          const ty = py[jNext] - py[j];
+          const tLen = Math.hypot(tx, ty);
+          if (tLen < 0.5) continue;
+          const nx = -ty / tLen;
+          const ny = tx / tLen;
+          const tickLen = (k % 6 === 0 ? 7.5 : 4.2) * pp[j] * sizeMul;
+          ctx.moveTo(px[j] - nx * tickLen * 0.35, py[j] - ny * tickLen * 0.35);
+          ctx.lineTo(px[j] + nx * tickLen * 0.65, py[j] + ny * tickLen * 0.65);
+        }
+        ctx.stroke();
+      }
+    }
+
+    _drawOrbitalTrails(ctx, dpr, ri, drawBack, trailSpec, col, alpha, trailGain, sizeMul, phaseAngle, pal) {
+      const segs = this._ringSegs;
+      const px = this._ringPtsX[ri];
+      const py = this._ringPtsY[ri];
+      const pz = this._ringPtsZ[ri];
+      const pp = this._ringPtsP[ri];
+      if (!px || trailGain <= 0.01) return;
+
+      const twoPi = Math.PI * 2;
+      const depthMul = drawBack ? 0.42 : 1.0;
+
+      // Fluid travelling light ribbons with staggered arc spans along the 3D orbital spline
+      for (let s = 0; s < trailSpec.length; s++) {
+        const tr = trailSpec[s];
+        const headAng = phaseAngle * tr.speedMul + tr.offset;
+        const arcRad = tr.span;
+        const steps = Math.max(6, Math.round((arcRad / twoPi) * segs));
+        const dirSign = tr.speedMul >= 0 ? 1 : -1;
+
+        for (let stepIdx = 0; stepIdx < steps; stepIdx++) {
+          const frac0 = stepIdx / steps;
+          const frac1 = (stepIdx + 1) / steps;
+          const a0 = headAng - dirSign * arcRad * (1.0 - frac0);
+          const a1 = headAng - dirSign * arcRad * (1.0 - frac1);
+          const normA0 = ((a0 % twoPi) + twoPi) % twoPi;
+          const normA1 = ((a1 % twoPi) + twoPi) % twoPi;
+          const f0 = (normA0 / twoPi) * segs;
+          const f1 = (normA1 / twoPi) * segs;
+          const i0 = Math.floor(f0) % segs;
+          const i1 = Math.floor(f1) % segs;
+          const t0 = f0 - Math.floor(f0);
+          const t1 = f1 - Math.floor(f1);
+
+          const z0 = pz[i0] + (pz[i0 + 1] - pz[i0]) * t0;
+          if (drawBack ? z0 <= 0 : z0 > 0) continue;
+
+          const x0 = px[i0] + (px[i0 + 1] - px[i0]) * t0;
+          const y0 = py[i0] + (py[i0 + 1] - py[i0]) * t0;
+          const x1 = px[i1] + (px[i1 + 1] - px[i1]) * t1;
+          const y1 = py[i1] + (py[i1 + 1] - py[i1]) * t1;
+          const p0 = pp[i0] + (pp[i0 + 1] - pp[i0]) * t0;
+
+          const headCurve = Math.pow(frac1, 1.65);
+          const segAlpha = Math.min(1.0, alpha * trailGain * depthMul * tr.bright * headCurve);
+          if (segAlpha <= 0.015) continue;
+
+          // Outer glow tail + white incandescent inner filament
+          ctx.strokeStyle = `rgba(${col}, ${(segAlpha * 0.48).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.0, (2.5 + 5.2 * headCurve) * p0 * sizeMul);
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 253, 245, ${(segAlpha * 0.88).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.7, (0.9 + 1.8 * headCurve) * p0 * sizeMul);
+          ctx.stroke();
+        }
+      }
+
+      // Luminous leading tip sprites + fast energy spark meteors
+      if (!drawBack) {
+        for (let s = 0; s < trailSpec.length; s++) {
+          const tr = trailSpec[s];
+          const headAng = ((phaseAngle * tr.speedMul + tr.offset) % twoPi + twoPi) % twoPi;
+          const fH = (headAng / twoPi) * segs;
+          const idxH = Math.floor(fH) % segs;
+          const fracH = fH - Math.floor(fH);
+          const zH = pz[idxH] + (pz[idxH + 1] - pz[idxH]) * fracH;
+          if (zH > 0) continue;
+
+          const hx = px[idxH] + (px[idxH + 1] - px[idxH]) * fracH;
+          const hy = py[idxH] + (py[idxH + 1] - py[idxH]) * fracH;
+          const hp = pp[idxH] + (pp[idxH + 1] - pp[idxH]) * fracH;
+          const tipSz = (12 + 7 * tr.bright) * hp * sizeMul;
+          ctx.globalAlpha = Math.min(1.0, alpha * trailGain * tr.bright * 0.92);
+          ctx.drawImage(ri === 2 && this.spriteViolet ? this.spriteViolet : pal.primary, hx - tipSz * 0.5, hy - tipSz * 0.5, tipSz, tipSz);
+
+          // Occasional fast tangent meteor streak
+          if (s === 0 || s === 2) {
+            const dirSign = tr.speedMul >= 0 ? 1 : -1;
+            const tangAng = Math.atan2((py[idxH + 1] - py[idxH]) * dirSign, (px[idxH + 1] - px[idxH]) * dirSign);
+            const stSprite = ri === 2 && this.spriteStreakViolet ? this.spriteStreakViolet : this.spriteStreak;
+            this._drawStreak(ctx, dpr, hx, hy, tangAng, 28 * hp * sizeMul, 5.2 * hp * sizeMul, stSprite, Math.min(1.0, alpha * trailGain * 0.85));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          }
+        }
+        ctx.globalAlpha = 1.0;
+      }
+    }
+
     _renderEnergyPortalScene(
-      ctx, dtSec, speed, tNow, u, fade, width, height, originX, originY, gridW, gridH, pal, qtyMul, sizeMul, glowMul, dirMode, isMono
+      ctx, dtSec, speed, tNow, u, fade, width, height, originX, originY, gridW, gridH, pal, qtyMul, sizeMul, glowMul, dirMode, isMono, isHoldPreview = false
     ) {
       if (glowMul <= 0.01 || fade <= 0.01) return;
       const dpr = this.layout.dpr || 1;
       const cx = originX + gridW * 0.5;
       const cy = originY + gridH * 0.46;
       const vr = this._introVariant || { spiralSign: 1, streamAzimuth: 0.4 };
+      const introCfg = this.config.intro_config || {};
+      const orb = cloneOrbitalConfig(introCfg.orbital_config);
       const uEase = this._smootherstep(u);
-      const expandTerm = dirMode === "converge" ? (1.0 - 0.30 * uEase) : this._smootherstep(Math.min(1, u * 1.05));
-      const baseR = Math.min(gridW, gridH) * (0.20 + 0.34 * expandTerm);
+      const expandTerm = isHoldPreview
+        ? 0.82
+        : dirMode === "converge"
+          ? 1.0 - 0.24 * uEase
+          : this._smootherstep(Math.min(1, u * 1.06));
+      const baseR = Math.min(gridW, gridH) * (0.20 + 0.31 * expandTerm);
+      const fov = baseR * 3.2;
       const alpha = fade * Math.min(1.5, glowMul);
       if (alpha <= 0.01) return;
+
+      // Advance continuous phase accumulators cleanly so live slider tweaks never jump
+      const timeStep = dtSec * speed * (Number(introCfg.speed) || 1.0) * orb.overall_speed;
+      this._orbitalTime += timeStep;
+      const tOrb = this._orbitalTime;
+      const ringSpeeds = [orb.ring1_speed, orb.ring2_speed, orb.ring3_speed];
+      for (let ri = 0; ri < 3; ri++) {
+        this._ringPhases[ri] += timeStep * ringSpeeds[ri] * vr.spiralSign;
+      }
+
+      // Continuous harmonic core pulse timer (smooth expansion from center through all 3 rings)
+      this._orbitalPulse.progress += timeStep * 0.42;
+      if (this._orbitalPulse.progress >= 1.25) {
+        this._orbitalPulse.progress = 0.0;
+        this._orbitalPulse.burstDone = false;
+      }
+      const pulseWave = this._orbitalPulse.progress;
+
+      // 3 distinct 3D astronomical ring specifications
+      const orbAngleRad = (orb.orbital_angle * Math.PI) / 180;
+      const tiltScale = orb.tilt;
+      const ringDefs = [
+        {
+          enabled: orb.ring1_enabled,
+          rMul: 0.62,
+          pitch: 0.90 * tiltScale + Math.sin(tOrb * 0.68) * 0.09 * tiltScale,
+          yaw: -0.48 + orbAngleRad + Math.cos(tOrb * 0.46) * 0.12,
+          roll: 0.22 + Math.sin(tOrb * 0.34) * 0.08,
+          col: pal.rgb1,
+          glow: orb.ring1_glow,
+          pulseCenter: 0.40,
+          trails: [
+            { span: 0.44, offset: 0.0, speedMul: 1.0, bright: 1.0 },
+            { span: 0.72, offset: 2.2, speedMul: 1.15, bright: 0.85 },
+            { span: 0.28, offset: 4.4, speedMul: 1.85, bright: 1.05 },
+          ],
+        },
+        {
+          enabled: orb.ring2_enabled,
+          rMul: 0.87,
+          pitch: 1.14 * tiltScale + Math.cos(tOrb * 0.56 + 1.1) * 0.09 * tiltScale,
+          yaw: 0.64 + orbAngleRad + Math.sin(tOrb * 0.42 + 1.5) * 0.13,
+          roll: -0.42 + Math.cos(tOrb * 0.29 + 0.7) * 0.08,
+          col: pal.rgb2,
+          glow: orb.ring2_glow,
+          pulseCenter: 0.66,
+          trails: [
+            { span: 0.58, offset: 0.9, speedMul: 1.0, bright: 0.95 },
+            { span: 0.88, offset: 3.1, speedMul: 0.92, bright: 0.78 },
+            { span: 0.34, offset: 5.0, speedMul: 1.72, bright: 1.0 },
+          ],
+        },
+        {
+          enabled: orb.ring3_enabled,
+          rMul: 1.14,
+          pitch: 0.72 * tiltScale + Math.sin(tOrb * 0.49 + 2.3) * 0.08 * tiltScale,
+          yaw: 1.34 + orbAngleRad + Math.cos(tOrb * 0.37 + 2.6) * 0.14,
+          roll: 0.84 + Math.sin(tOrb * 0.25 + 1.9) * 0.09,
+          col: isMono ? pal.rgb1 : "176, 134, 255",
+          glow: orb.ring3_glow,
+          pulseCenter: 0.92,
+          trails: [
+            { span: 0.64, offset: 1.4, speedMul: 1.0, bright: 0.92 },
+            { span: 0.40, offset: 3.6, speedMul: 1.35, bright: 0.98 },
+            { span: 0.92, offset: 5.4, speedMul: 0.84, bright: 0.75 },
+          ],
+        },
+      ];
+
+      // Pre-project all 3D vertices into zero-GC buffers
+      const segs = this._ringSegs;
+      const twoPi = Math.PI * 2;
+      const vTmp = [0, 0, 0, 1];
+      const activeRings = [];
+      for (let ri = 0; ri < 3; ri++) {
+        const rd = ringDefs[ri];
+        if (!rd.enabled || rd.glow <= 0.01) continue;
+        activeRings.push(ri);
+        const sinP = Math.sin(rd.pitch);
+        const cosP = Math.cos(rd.pitch);
+        const sinY = Math.sin(rd.yaw);
+        const cosY = Math.cos(rd.yaw);
+        const sinR = Math.sin(rd.roll);
+        const cosR = Math.cos(rd.roll);
+        const r = baseR * rd.rMul;
+        const pxArr = this._ringPtsX[ri];
+        const pyArr = this._ringPtsY[ri];
+        const pzArr = this._ringPtsZ[ri];
+        const ppArr = this._ringPtsP[ri];
+
+        for (let j = 0; j <= segs; j++) {
+          const theta = (j / segs) * twoPi;
+          this._projectOrbitalPoint(r, theta, sinR, cosR, sinP, cosP, sinY, cosY, cx, cy, fov, vTmp);
+          pxArr[j] = vTmp[0];
+          pyArr[j] = vTmp[1];
+          pzArr[j] = vTmp[2];
+          ppArr[j] = vTmp[3];
+        }
+      }
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
 
-      // 1. Hollow Cosmic Aperture Corona (rich plasma rim surrounding calm deep portal core)
-      const halo = ctx.createRadialGradient(cx, cy, baseR * 0.18, cx, cy, baseR * 1.85);
-      halo.addColorStop(0.0, "rgba(0, 0, 0, 0)");
-      halo.addColorStop(0.28, `rgba(${pal.rgb2}, ${(0.24 * alpha).toFixed(3)})`);
-      halo.addColorStop(0.48, `rgba(${pal.rgb1}, ${(0.34 * alpha).toFixed(3)})`);
-      halo.addColorStop(0.72, isMono ? `rgba(${pal.rgb1}, ${(0.14 * alpha).toFixed(3)})` : `rgba(144, 96, 248, ${(0.20 * alpha).toFixed(3)})`);
+      // =========================================================================
+      // LAYER 1: Deep Cosmic Aura + Subtle Volumetric Light Rays
+      // =========================================================================
+      const halo = ctx.createRadialGradient(cx, cy, baseR * 0.06, cx, cy, baseR * 2.0);
+      halo.addColorStop(0.0, `rgba(${pal.rgb2}, ${(0.22 * alpha * (orb.core_enabled ? orb.core_intensity : 0.4)).toFixed(3)})`);
+      halo.addColorStop(0.32, `rgba(${pal.rgb1}, ${(0.24 * alpha).toFixed(3)})`);
+      halo.addColorStop(0.66, isMono ? `rgba(${pal.rgb1}, ${(0.12 * alpha).toFixed(3)})` : `rgba(138, 92, 246, ${(0.18 * alpha).toFixed(3)})`);
       halo.addColorStop(1.0, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseR * 1.85, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseR * 2.0, 0, twoPi);
       ctx.fill();
 
       if (this.spriteNebulaGold && this.spriteNebulaViolet) {
-        const ns = baseR * 2.4;
-        ctx.globalAlpha = alpha * 0.42;
+        const ns = baseR * 2.45;
+        ctx.globalAlpha = alpha * 0.36;
         ctx.drawImage(!isMono ? this.spriteNebulaViolet : this.spriteNebulaGold, cx - ns * 0.5, cy - ns * 0.5, ns, ns);
         ctx.globalAlpha = 1.0;
       }
 
-      // 2. Organic Tangential Aurora Wisps curving onto the outer ring rim
-      const streamFade = 1.0 - this._smootherstep((u - 0.68) / 0.32);
-      if (streamFade > 0.02) {
-        const edgeR = Math.max(width, height) * 0.56;
-        const reach = this._smootherstep(u / 0.78);
-        for (let s = 0; s < 5; s++) {
-          const ang = vr.streamAzimuth + (s / 5) * Math.PI * 2 + uEase * 0.85 * vr.spiralSign;
-          const sx = cx + Math.cos(ang) * edgeR * (1.0 - reach * 0.42);
-          const sy = cy + Math.sin(ang) * edgeR * 0.84 * (1.0 - reach * 0.42);
-          const rimAng = ang + vr.spiralSign * 0.95;
-          const ex = cx + Math.cos(rimAng) * baseR * 0.94;
-          const ey = cy + Math.sin(rimAng) * baseR * 0.80;
-          const cpx = cx + Math.cos(ang + vr.spiralSign * 0.52) * edgeR * 0.42;
-          const cpy = cy + Math.sin(ang + vr.spiralSign * 0.52) * edgeR * 0.36;
-
-          const sAlpha = alpha * streamFade * 0.32;
-          const gOuter = ctx.createLinearGradient(sx, sy, ex, ey);
-          gOuter.addColorStop(0, "rgba(0,0,0,0)");
-          gOuter.addColorStop(0.55, isMono || s % 2 === 0 ? `rgba(${pal.rgb1}, ${(sAlpha * 0.48).toFixed(3)})` : `rgba(164, 126, 255, ${(sAlpha * 0.48).toFixed(3)})`);
-          gOuter.addColorStop(1, `rgba(${pal.rgb2}, ${(sAlpha * 0.85).toFixed(3)})`);
-
-          ctx.strokeStyle = gOuter;
-          ctx.lineWidth = 7.5 * Math.min(1.5, sizeMul);
+      if (orb.rays_enabled) {
+        const rayCount = 6;
+        const rayMaxR = baseR * 1.95;
+        for (let ry = 0; ry < rayCount; ry++) {
+          const aMid = tOrb * (ry % 2 === 0 ? 0.14 : -0.11) + (ry / rayCount) * twoPi;
+          const spread = 0.16 + 0.04 * Math.sin(tOrb * 0.9 + ry);
+          const xEnd = cx + Math.cos(aMid) * rayMaxR;
+          const yEnd = cy + Math.sin(aMid) * rayMaxR;
+          const rGrad = ctx.createLinearGradient(cx, cy, xEnd, yEnd);
+          const rayA = alpha * (0.065 + 0.03 * Math.sin(tOrb * 1.4 + ry * 1.7));
+          const col = (!isMono && ry % 2 === 1) ? "168, 128, 255" : pal.rgb1;
+          rGrad.addColorStop(0.0, `rgba(${col}, ${(rayA * 1.35).toFixed(3)})`);
+          rGrad.addColorStop(0.45, `rgba(${col}, ${(rayA * 0.55).toFixed(3)})`);
+          rGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = rGrad;
           ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.quadraticCurveTo(cpx, cpy, ex, ey);
-          ctx.stroke();
-
-          ctx.lineWidth = 1.6 * Math.min(1.5, sizeMul);
-          ctx.stroke();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(aMid - spread) * rayMaxR, cy + Math.sin(aMid - spread) * rayMaxR);
+          ctx.lineTo(cx + Math.cos(aMid + spread) * rayMaxR, cy + Math.sin(aMid + spread) * rayMaxR);
+          ctx.closePath();
+          ctx.fill();
         }
       }
 
-      // 3. Three Precessing 3D Gyroscope Plasma Rings
-      const ringSpecs = [
-        { rMul: 0.72, tiltY: 0.76 + 0.08 * Math.sin(tNow * 1.4), rotSpeed: 2.3, col: pal.rgb1 },
-        { rMul: 0.92, tiltY: 0.80 + 0.07 * Math.cos(tNow * 1.1), rotSpeed: -2.9, col: pal.rgb2 },
-        { rMul: 1.10, tiltY: 0.72 + 0.09 * Math.sin(tNow * 1.7 + 1.1), rotSpeed: 1.85, col: isMono ? pal.rgb1 : "176, 134, 255" },
-      ];
-      for (let ri = 0; ri < ringSpecs.length; ri++) {
-        const sp = ringSpecs[ri];
-        const r = baseR * sp.rMul;
-        const rot = tNow * sp.rotSpeed * vr.spiralSign + ri * 1.2;
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(1.0, sp.tiltY);
-
-        ctx.strokeStyle = `rgba(${sp.col}, ${(alpha * 0.14).toFixed(3)})`;
-        ctx.lineWidth = 14.0 * Math.min(1.5, sizeMul);
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = `rgba(${sp.col}, ${(alpha * 0.34).toFixed(3)})`;
-        ctx.lineWidth = 4.2 * Math.min(1.5, sizeMul);
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.stroke();
-
-        for (let w = 0; w < 3; w++) {
-          const aStart = rot + (w / 3) * Math.PI * 2;
-          const aSpan = 1.05 + 0.35 * Math.sin(tNow * 3.1 + w + ri);
-          ctx.strokeStyle = `rgba(255, 252, 238, ${(alpha * 0.62).toFixed(3)})`;
-          ctx.lineWidth = 1.5 * Math.min(1.5, sizeMul);
-          ctx.beginPath();
-          ctx.arc(0, 0, r, aStart, aStart + aSpan);
-          ctx.stroke();
+      // =========================================================================
+      // LAYER 2: Far Half of 3D Rings (z > 0, behind core) & Rear 3D Depth Dust
+      // =========================================================================
+      const partDensity = qtyMul * orb.particle_density;
+      const dustLimit = Math.min(this.orbitalDust.length, Math.max(12, Math.round(110 * partDensity)));
+      const dSinY = Math.sin(orbAngleRad * 0.5);
+      const dCosY = Math.cos(orbAngleRad * 0.5);
+      if (orb.particles_enabled && dustLimit > 0) {
+        for (let di = 0; di < dustLimit; di++) {
+          const d = this.orbitalDust[di];
+          const th = d.theta + tOrb * d.speed;
+          const dr = baseR * d.rFrac;
+          const cosPhi = Math.cos(d.phi);
+          const lx = dr * Math.cos(th) * cosPhi;
+          const ly = dr * Math.sin(d.phi);
+          const lz = dr * Math.sin(th) * cosPhi;
+          const rx = lx * dCosY + lz * dSinY;
+          const rz = -lx * dSinY + lz * dCosY;
+          if (rz <= 0) continue; // Rear pass only
+          const persp = fov / Math.max(fov * 0.35, fov + rz);
+          const sx = cx + rx * persp;
+          const sy = cy + ly * persp;
+          const tw = 0.5 + 0.5 * Math.sin(tNow * 2.8 + d.phase);
+          const da = Math.min(0.65, alpha * persp * tw * 0.55);
+          const sz = d.size * persp * sizeMul;
+          ctx.globalAlpha = da;
+          ctx.drawImage(!isMono && d.isViolet && this.spriteViolet ? this.spriteViolet : (d.isGold ? pal.primary : pal.secondary), sx - sz * 0.5, sy - sz * 0.5, sz, sz);
         }
-        ctx.restore();
-      }
-
-      // Orbiting caustic light streaks (Pass 1) then orb beads (Pass 2, restored transform)
-      const nodeCount = Math.min(this.portalNodes.length, Math.max(18, Math.round(48 * qtyMul)));
-      for (let ni = 0; ni < nodeCount; ni++) {
-        const nd = this.portalNodes[ni];
-        const sp = ringSpecs[nd.ringIdx];
-        const r = baseR * sp.rMul;
-        const ang = nd.angleOffset + tNow * sp.rotSpeed * nd.speedMul * vr.spiralSign;
-        const nx = cx + Math.cos(ang) * r;
-        const ny = cy + Math.sin(ang) * r * sp.tiltY;
-        const tangAng = Math.atan2(Math.cos(ang) * sp.tiltY * Math.sign(sp.rotSpeed * vr.spiralSign), -Math.sin(ang) * Math.sign(sp.rotSpeed * vr.spiralSign));
-        const shimmer = 0.55 + 0.45 * Math.sin(tNow * 6.5 + nd.phase);
-        const stSprite = (!isMono && nd.ringIdx === 2 && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;
-        this._drawStreak(ctx, dpr, nx, ny, tangAng, 20 * sizeMul, 4.6 * sizeMul, stSprite, alpha * shimmer * 0.92);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      for (let ni = 0; ni < nodeCount; ni++) {
-        const nd = this.portalNodes[ni];
-        const sp = ringSpecs[nd.ringIdx];
-        const r = baseR * sp.rMul;
-        const ang = nd.angleOffset + tNow * sp.rotSpeed * nd.speedMul * vr.spiralSign;
-        const nx = cx + Math.cos(ang) * r;
-        const ny = cy + Math.sin(ang) * r * sp.tiltY;
-        const shimmer = 0.55 + 0.45 * Math.sin(tNow * 6.5 + nd.phase);
-        const bSz = nd.size * sizeMul;
-        ctx.globalAlpha = Math.min(1.0, alpha * shimmer * 0.75);
-        ctx.drawImage(nd.ringIdx === 2 && !isMono && this.spriteViolet ? this.spriteViolet : (ni % 2 === 0 ? pal.primary : pal.secondary), nx - bSz * 0.5, ny - bSz * 0.5, bSz, bSz);
-      }
-      ctx.globalAlpha = 1.0;
-
-      // 4. Tangential Sling-Ring Spark Shower (fast CTM batch + smooth exponential aerodynamic drag)
-      const activeTarget = Math.min(this.portalSparks.length, Math.max(40, Math.round(210 * qtyMul)));
-      const spawnRate = activeTarget * 3.8 * dtSec * speed * Math.min(1.0, u / 0.15 + 0.2);
-      let spawned = 0;
-      const damp = Math.exp(-1.55 * dtSec);
-      for (let i = 0; i < this.portalSparks.length; i++) {
-        const ps = this.portalSparks[i];
-        if (ps.life <= 0) {
-          if (spawned < spawnRate && u < 0.96) {
-            spawned++;
-            const sp = ringSpecs[i % 2];
-            const r = baseR * sp.rMul * (0.94 + Math.random() * 0.14);
-            const theta = Math.random() * Math.PI * 2;
-            const tangDir = sp.rotSpeed * vr.spiralSign >= 0 ? 1 : -1;
-            const tx = -Math.sin(theta) * tangDir;
-            const ty = Math.cos(theta) * sp.tiltY * tangDir;
-            const tNorm = Math.max(0.001, Math.hypot(tx, ty));
-            const spd = (170 + Math.random() * 260) * (0.85 + 0.4 * uEase);
-            ps.x = cx + Math.cos(theta) * r;
-            ps.y = cy + Math.sin(theta) * r * sp.tiltY;
-            ps.vx = (tx / tNorm) * spd + (Math.random() - 0.5) * 44;
-            ps.vy = (ty / tNorm) * spd + (Math.random() - 0.5) * 44;
-            ps.maxLife = 0.28 + Math.random() * 0.34;
-            ps.life = ps.maxLife;
-            ps.len = (16 + Math.random() * 22) * sizeMul;
-            ps.thick = (3.2 + Math.random() * 2.8) * sizeMul;
-          }
-          continue;
-        }
-        ps.life -= dtSec * speed;
-        if (ps.life <= 0) continue;
-        ps.vx *= damp;
-        ps.vy = ps.vy * damp + 42 * dtSec;
-        ps.x += ps.vx * dtSec * speed;
-        ps.y += ps.vy * dtSec * speed;
-        const lifeNorm = Math.max(0, ps.life / ps.maxLife);
-        const sAlpha = fade * (lifeNorm * lifeNorm) * 0.95 * Math.min(1.4, glowMul);
-        const sprite = (!isMono && ps.isViolet && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;
-        this._drawStreak(ctx, dpr, ps.x, ps.y, Math.atan2(ps.vy, ps.vx), ps.len * (0.65 + 0.5 * lifeNorm), ps.thick, sprite, sAlpha);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      // Horizon Anamorphic Optical Lens Flare
-      if (this.spriteFlareH && !isMono) {
-        const swFlare = u > 0.60 ? this._smootherstep((u - 0.60) / 0.40) : 0;
-        const flareW = baseR * (2.2 + 1.15 * swFlare);
-        const flareH = (20 + 18 * swFlare) * sizeMul;
-        ctx.globalAlpha = Math.min(0.95, alpha * (0.48 + 0.45 * swFlare));
-        ctx.drawImage(this.spriteFlareH, cx - flareW * 0.5, cy - flareH * 0.5, flareW, flareH);
         ctx.globalAlpha = 1.0;
       }
 
-      // 5. Portal Release Chromatic Shockwave & Directional Light Spears (easeOutQuart deceleration!)
-      if (u > 0.60) {
+      for (const ri of activeRings) {
+        const rd = ringDefs[ri];
+        const pulseBoost = orb.core_enabled
+          ? Math.exp(-Math.pow((pulseWave - rd.pulseCenter) / 0.14, 2)) * 0.55 * orb.core_intensity
+          : 0;
+        const rGlow = rd.glow * (1.0 + pulseBoost);
+        this._drawOrbitalHalfArcs(ctx, ri, true, rd.col, alpha, sizeMul, rGlow, this._ringPhases[ri]);
+        if (orb.trails_enabled && orb.trail_intensity > 0.01) {
+          this._drawOrbitalTrails(ctx, dpr, ri, true, rd.trails, rd.col, alpha, orb.trail_intensity, sizeMul, this._ringPhases[ri], pal);
+        }
+      }
+
+      // =========================================================================
+      // LAYER 3: Central Celestial Energy Core, Breathing Waves & Harmonic Pulse
+      // =========================================================================
+      if (orb.core_enabled && orb.core_intensity > 0.01) {
+        const cInt = orb.core_intensity;
+        const breath = 0.84 + 0.16 * Math.sin(tOrb * 2.4) + 0.06 * Math.sin(tOrb * 5.1);
+        const coreR = baseR * 0.24 * breath * Math.min(1.4, 0.72 + 0.28 * cInt);
+        const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR * 2.1);
+        coreGrad.addColorStop(0.0, `rgba(255, 254, 248, ${(Math.min(1.0, 0.94 * alpha * cInt)).toFixed(3)})`);
+        coreGrad.addColorStop(0.18, `rgba(${pal.rgb2}, ${(Math.min(1.0, 0.72 * alpha * cInt)).toFixed(3)})`);
+        coreGrad.addColorStop(0.42, `rgba(${pal.rgb1}, ${(Math.min(0.85, 0.34 * alpha * cInt)).toFixed(3)})`);
+        coreGrad.addColorStop(0.74, isMono ? `rgba(${pal.rgb1}, ${(0.12 * alpha * cInt).toFixed(3)})` : `rgba(154, 108, 255, ${(0.16 * alpha * cInt).toFixed(3)})`);
+        coreGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreR * 2.1, 0, twoPi);
+        ctx.fill();
+
+        // Subtle expanding continuous energy waves around center
+        for (let w = 0; w < 2; w++) {
+          const wp = ((tOrb * 0.55 + w * 0.5) % 1.0);
+          const wEase = 1.0 - Math.pow(1.0 - wp, 3.0);
+          const wRad = baseR * (0.08 + 0.36 * wEase);
+          const wAlpha = (1.0 - wp) * 0.36 * alpha * Math.min(1.4, cInt);
+          ctx.strokeStyle = w === 0 ? `rgba(${pal.rgb2}, ${wAlpha.toFixed(3)})` : `rgba(176, 134, 255, ${(wAlpha * 0.85).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.8, 1.8 * (1.0 - wEase * 0.5) * sizeMul);
+          ctx.beginPath();
+          ctx.arc(cx, cy, wRad, 0, twoPi);
+          ctx.stroke();
+        }
+
+        // Synchronized Harmonic Pulse sweeping cleanly from center across all 3 rings
+        if (pulseWave < 1.15) {
+          const pNorm = Math.min(1.0, pulseWave / 1.15);
+          const pEase = 1.0 - Math.pow(1.0 - pNorm, 2.4);
+          const pRad = baseR * (0.08 + 1.18 * pEase);
+          const pAlpha = Math.sin(pNorm * Math.PI) * 0.42 * alpha * Math.min(1.4, cInt);
+          if (pAlpha > 0.01) {
+            ctx.strokeStyle = `rgba(${pal.rgb1}, ${(pAlpha * 0.25).toFixed(3)})`;
+            ctx.lineWidth = Math.max(3, 12 * (1.0 - pNorm * 0.4) * sizeMul);
+            ctx.beginPath();
+            ctx.arc(cx, cy, pRad, 0, twoPi);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(${pal.rgb2}, ${(pAlpha * 0.78).toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.9, 2.0 * (1.0 - pNorm * 0.4) * sizeMul);
+            ctx.beginPath();
+            ctx.arc(cx, cy, pRad, 0, twoPi);
+            ctx.stroke();
+          }
+        }
+
+        // Soft horizontal anamorphic core shimmer
+        if (this.spriteFlareH && !isMono) {
+          const swFlare = !isHoldPreview && u > 0.60 ? this._smootherstep((u - 0.60) / 0.40) : 0;
+          const flareW = baseR * (1.55 + 0.9 * swFlare) * Math.min(1.4, 0.7 + 0.3 * cInt);
+          const flareH = (16 + 14 * swFlare) * sizeMul;
+          ctx.globalAlpha = Math.min(0.9, alpha * (0.38 + 0.42 * swFlare) * Math.min(1.3, cInt));
+          ctx.drawImage(this.spriteFlareH, cx - flareW * 0.5, cy - flareH * 0.5, flareW, flareH);
+          ctx.globalAlpha = 1.0;
+        }
+      }
+
+      // =========================================================================
+      // LAYER 4: Front Half of 3D Rings (z <= 0), Trails, 3D Nodes, Dust & Bursts
+      // =========================================================================
+      for (const ri of activeRings) {
+        const rd = ringDefs[ri];
+        const pulseBoost = orb.core_enabled
+          ? Math.exp(-Math.pow((pulseWave - rd.pulseCenter) / 0.14, 2)) * 0.65 * orb.core_intensity
+          : 0;
+        const rGlow = rd.glow * (1.0 + pulseBoost);
+        this._drawOrbitalHalfArcs(ctx, ri, false, rd.col, alpha, sizeMul, rGlow, this._ringPhases[ri]);
+        if (orb.trails_enabled && orb.trail_intensity > 0.01) {
+          this._drawOrbitalTrails(ctx, dpr, ri, false, rd.trails, rd.col, alpha, orb.trail_intensity, sizeMul, this._ringPhases[ri], pal);
+        }
+      }
+
+      // 3D Orbiting Glowing Nodes riding directly along projected rings
+      const nodeCount = Math.min(this.portalNodes.length, Math.max(12, Math.round(45 * partDensity)));
+      if (orb.particles_enabled && activeRings.length > 0 && orb.trails_enabled) {
+        const nodeFade = Math.min(1.4, Math.max(0.2, orb.trail_intensity));
+        // Meteor streak pass on hero nodes
+        for (let ni = 0; ni < nodeCount; ni++) {
+          const nd = this.portalNodes[ni];
+          const ri = nd.ringIdx;
+          if (!ringDefs[ri].enabled || ringDefs[ri].glow <= 0.01 || !nd.isFastMeteor) continue;
+          const ang = ((nd.angleOffset + this._ringPhases[ri] * nd.speedMul) % twoPi + twoPi) % twoPi;
+          const fIdx = (ang / twoPi) * segs;
+          const j = Math.floor(fIdx) % segs;
+          const frac = fIdx - Math.floor(fIdx);
+          const nz = this._ringPtsZ[ri][j] + (this._ringPtsZ[ri][j + 1] - this._ringPtsZ[ri][j]) * frac;
+          if (nz > 0) continue;
+          const nx = this._ringPtsX[ri][j] + (this._ringPtsX[ri][j + 1] - this._ringPtsX[ri][j]) * frac;
+          const ny = this._ringPtsY[ri][j] + (this._ringPtsY[ri][j + 1] - this._ringPtsY[ri][j]) * frac;
+          const np = this._ringPtsP[ri][j] + (this._ringPtsP[ri][j + 1] - this._ringPtsP[ri][j]) * frac;
+          const dSign = ringSpeeds[ri] * vr.spiralSign >= 0 ? 1 : -1;
+          const tangAng = Math.atan2((this._ringPtsY[ri][j + 1] - this._ringPtsY[ri][j]) * dSign, (this._ringPtsX[ri][j + 1] - this._ringPtsX[ri][j]) * dSign);
+          const stSprite = (!isMono && ri === 2 && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;
+          this._drawStreak(ctx, dpr, nx, ny, tangAng, 24 * np * sizeMul, 4.8 * np * sizeMul, stSprite, Math.min(1.0, alpha * nodeFade * 0.85));
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        for (let ni = 0; ni < nodeCount; ni++) {
+          const nd = this.portalNodes[ni];
+          const ri = nd.ringIdx;
+          if (!ringDefs[ri].enabled || ringDefs[ri].glow <= 0.01) continue;
+          const ang = ((nd.angleOffset + this._ringPhases[ri] * nd.speedMul) % twoPi + twoPi) % twoPi;
+          const fIdx = (ang / twoPi) * segs;
+          const j = Math.floor(fIdx) % segs;
+          const frac = fIdx - Math.floor(fIdx);
+          const nx = this._ringPtsX[ri][j] + (this._ringPtsX[ri][j + 1] - this._ringPtsX[ri][j]) * frac;
+          const ny = this._ringPtsY[ri][j] + (this._ringPtsY[ri][j + 1] - this._ringPtsY[ri][j]) * frac;
+          const nz = this._ringPtsZ[ri][j] + (this._ringPtsZ[ri][j + 1] - this._ringPtsZ[ri][j]) * frac;
+          const np = this._ringPtsP[ri][j] + (this._ringPtsP[ri][j + 1] - this._ringPtsP[ri][j]) * frac;
+          const shimmer = 0.55 + 0.45 * Math.sin(tNow * 6.0 + nd.phase);
+          const depthVis = nz > 0 ? 0.38 : 1.0;
+          const bSz = nd.size * np * sizeMul;
+          ctx.globalAlpha = Math.min(1.0, alpha * nodeFade * shimmer * depthVis * 0.82);
+          ctx.drawImage(ri === 2 && !isMono && this.spriteViolet ? this.spriteViolet : (ni % 2 === 0 ? pal.primary : pal.secondary), nx - bSz * 0.5, ny - bSz * 0.5, bSz, bSz);
+        }
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Foreground 3D Depth Dust (z <= 0, crisp bokeh parallax)
+      if (orb.particles_enabled && dustLimit > 0) {
+        for (let di = 0; di < dustLimit; di++) {
+          const d = this.orbitalDust[di];
+          const th = d.theta + tOrb * d.speed;
+          const dr = baseR * d.rFrac;
+          const cosPhi = Math.cos(d.phi);
+          const lx = dr * Math.cos(th) * cosPhi;
+          const ly = dr * Math.sin(d.phi);
+          const lz = dr * Math.sin(th) * cosPhi;
+          const rx = lx * dCosY + lz * dSinY;
+          const rz = -lx * dSinY + lz * dCosY;
+          if (rz > 0) continue; // Foreground pass only
+          const persp = fov / Math.max(fov * 0.35, fov + rz);
+          const sx = cx + rx * persp;
+          const sy = cy + ly * persp;
+          const tw = 0.55 + 0.45 * Math.sin(tNow * 3.1 + d.phase);
+          const da = Math.min(0.95, alpha * persp * tw * 0.78);
+          const sz = d.size * persp * sizeMul;
+          ctx.globalAlpha = da;
+          ctx.drawImage(!isMono && d.isViolet && this.spriteViolet ? this.spriteViolet : (d.isGold ? pal.primary : pal.secondary), sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+        }
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Tangential 3D Sparks + Occasional Golden/Violet Core Burst Sparks
+      if (orb.particles_enabled) {
+        const activeTarget = activeRings.length > 0
+          ? Math.min(this.portalSparks.length, Math.max(20, Math.round(160 * partDensity)))
+          : 0;
+        const spawnRate = activeTarget * 3.4 * dtSec * speed * orb.overall_speed * (isHoldPreview ? 1.0 : Math.min(1.0, u / 0.15 + 0.2));
+        let spawned = 0;
+        const damp = Math.exp(-1.6 * dtSec);
+        for (let i = 0; i < this.portalSparks.length; i++) {
+          const ps = this.portalSparks[i];
+          if (ps.life <= 0) {
+            if (activeRings.length > 0 && spawned < spawnRate && (isHoldPreview || u < 0.96)) {
+              spawned++;
+              const ri = activeRings[i % activeRings.length];
+              const j = Math.floor(Math.random() * segs);
+              const dSign = ringSpeeds[ri] * vr.spiralSign >= 0 ? 1 : -1;
+              const tx = (this._ringPtsX[ri][j + 1] - this._ringPtsX[ri][j]) * dSign;
+              const ty = (this._ringPtsY[ri][j + 1] - this._ringPtsY[ri][j]) * dSign;
+              const tNorm = Math.max(0.001, Math.hypot(tx, ty));
+              const np = this._ringPtsP[ri][j];
+              const spd = (135 + Math.random() * 215) * np;
+              ps.x = this._ringPtsX[ri][j];
+              ps.y = this._ringPtsY[ri][j];
+              ps.vx = (tx / tNorm) * spd + (Math.random() - 0.5) * 38;
+              ps.vy = (ty / tNorm) * spd + (Math.random() - 0.5) * 38;
+              ps.maxLife = 0.28 + Math.random() * 0.36;
+              ps.life = ps.maxLife;
+              ps.len = (14 + Math.random() * 20) * np * sizeMul;
+              ps.thick = (2.8 + Math.random() * 2.4) * np * sizeMul;
+            }
+            continue;
+          }
+          ps.life -= dtSec * speed * orb.overall_speed;
+          if (ps.life <= 0) continue;
+          ps.vx *= damp;
+          ps.vy = ps.vy * damp + 28 * dtSec;
+          ps.x += ps.vx * dtSec * speed * orb.overall_speed;
+          ps.y += ps.vy * dtSec * speed * orb.overall_speed;
+          const lifeNorm = Math.max(0, ps.life / ps.maxLife);
+          const sAlpha = fade * (lifeNorm * lifeNorm) * 0.88 * Math.min(1.4, glowMul);
+          const sprite = (!isMono && ps.isViolet && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;
+          this._drawStreak(ctx, dpr, ps.x, ps.y, Math.atan2(ps.vy, ps.vx), ps.len * (0.6 + 0.5 * lifeNorm), ps.thick, sprite, sAlpha);
+        }
+
+        // Occasional harmonic golden & violet core burst when pulse passes center
+        if (orb.core_enabled && pulseWave > 0.14 && !this._orbitalPulse.burstDone) {
+          this._orbitalPulse.burstDone = true;
+          const bCnt = Math.min(this._orbitalBurstPool.length, Math.max(8, Math.round(22 * partDensity)));
+          for (let bi = 0; bi < bCnt; bi++) {
+            const b = this._orbitalBurstPool[bi];
+            const ang = (bi / bCnt) * twoPi + (Math.random() - 0.5) * 0.25;
+            const bSpd = 120 + Math.random() * 180;
+            b.x = cx + Math.cos(ang) * baseR * 0.12;
+            b.y = cy + Math.sin(ang) * baseR * 0.12;
+            b.vx = Math.cos(ang) * bSpd;
+            b.vy = Math.sin(ang) * bSpd;
+            b.maxLife = 0.55 + Math.random() * 0.35;
+            b.life = b.maxLife;
+            b.len = (16 + Math.random() * 14) * sizeMul;
+            b.thick = (3.2 + Math.random() * 2.0) * sizeMul;
+          }
+        }
+        for (const b of this._orbitalBurstPool) {
+          if (b.life <= 0) continue;
+          b.life -= dtSec * speed * orb.overall_speed;
+          if (b.life <= 0) continue;
+          b.vx *= damp;
+          b.vy *= damp;
+          b.x += b.vx * dtSec * speed * orb.overall_speed;
+          b.y += b.vy * dtSec * speed * orb.overall_speed;
+          const ln = Math.max(0, b.life / b.maxLife);
+          const sprite = (!isMono && b.isViolet && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;
+          this._drawStreak(ctx, dpr, b.x, b.y, Math.atan2(b.vy, b.vx), b.len, b.thick, sprite, fade * ln * ln * 0.85 * Math.min(1.4, glowMul));
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      // =========================================================================
+      // LAYER 5: Portal Release Opening Wave into Portrait Formation (intro only)
+      // =========================================================================
+      if (!isHoldPreview && u > 0.60) {
         const sw = Math.max(0, Math.min(1, (u - 0.60) / 0.40));
         const swEase = 1.0 - Math.pow(1.0 - sw, 4.0);
         const ringR = Math.max(gridW, gridH) * (0.12 + swEase * 0.78);
@@ -3169,18 +3712,18 @@
         ctx.strokeStyle = `rgba(${pal.rgb1}, ${(swAlpha * 0.24).toFixed(3)})`;
         ctx.lineWidth = Math.max(4, 18 * (1.0 - swEase * 0.5) * sizeMul);
         ctx.beginPath();
-        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.arc(cx, cy, ringR, 0, twoPi);
         ctx.stroke();
 
         ctx.strokeStyle = `rgba(${pal.rgb2}, ${(swAlpha * 0.78).toFixed(3)})`;
         ctx.lineWidth = Math.max(1.2, 3.0 * (1.0 - swEase * 0.5) * sizeMul);
         ctx.beginPath();
-        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.arc(cx, cy, ringR, 0, twoPi);
         ctx.stroke();
 
         const seedRingR = ringR * 0.94;
         for (let k = 0; k < 28; k++) {
-          const sa = (k / 28) * Math.PI * 2 + uEase * 1.4 * vr.spiralSign;
+          const sa = (k / 28) * twoPi + uEase * 1.4 * vr.spiralSign;
           const sx = cx + Math.cos(sa) * seedRingR;
           const sy = cy + Math.sin(sa) * seedRingR;
           const sprite = (!isMono && k % 4 === 0 && this.spriteStreakViolet) ? this.spriteStreakViolet : this.spriteStreak;

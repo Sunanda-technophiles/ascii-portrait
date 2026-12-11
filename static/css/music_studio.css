@@ -91,12 +91,7 @@
   position: fixed;
   inset: 0;
   z-index: 42;
-  background:
-    radial-gradient(circle at 22% 24%, rgba(36, 48, 108, 0.42), transparent 55%),
-    radial-gradient(circle at 78% 76%, rgba(108, 72, 224, 0.22), transparent 55%),
-    linear-gradient(155deg, rgba(3, 5, 11, 0.96) 0%, rgba(6, 10, 24, 0.95) 54%, rgba(10, 12, 30, 0.97) 100%);
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
+  background: rgba(2, 3, 8, 0.96);
   opacity: 0;
   visibility: hidden;
   transform: scale(1.02);
@@ -264,14 +259,19 @@
 }
 
 .glass-card {
-  background: linear-gradient(160deg, rgba(13, 18, 38, 0.72) 0%, rgba(7, 10, 22, 0.82) 100%);
-  border: 1px solid rgba(196, 206, 255, 0.14);
+  background: linear-gradient(155deg, rgba(10, 14, 30, 0.56) 0%, rgba(5, 8, 20, 0.68) 100%);
+  border: 1px solid rgba(208, 218, 255, 0.16);
   border-radius: 22px;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+    0 24px 64px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  transition: border-color 0.25s ease, background 0.25s ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(214, 224, 255, 0.24);
 }
 
 /* Left Showcase */
@@ -835,7 +835,8 @@
 }
 
 .ms-item-fav,
-.ms-item-del {
+.ms-item-del,
+.ms-item-addpl {
   appearance: none;
   background: transparent;
   border: none;
@@ -844,6 +845,10 @@
   font-size: 13px;
   padding: 2px 4px;
   transition: color 0.15s ease;
+}
+
+.ms-item-addpl:hover {
+  color: #b7c4ff;
 }
 
 .ms-item-fav:hover,
@@ -855,12 +860,292 @@
   color: #ff8ea8;
 }
 
+.ms-track-item.unavailable {
+  opacity: 0.62;
+  border-color: rgba(255, 118, 146, 0.25);
+}
+
+.ms-src-tag {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-right: 5px;
+  background: rgba(154, 168, 210, 0.14);
+  color: #cad3f2;
+}
+
+.ms-src-tag.p-youtube {
+  background: rgba(255, 92, 112, 0.16);
+  color: #ffb0bc;
+}
+
+.ms-src-tag.p-spotify {
+  background: rgba(84, 222, 144, 0.15);
+  color: #a6f2c7;
+}
+
+.ms-src-tag.p-direct {
+  background: rgba(146, 118, 255, 0.18);
+  color: #d4c4ff;
+}
+
 .ms-item-dur {
   font-family: "DejaVu Sans Mono", "Courier New", monospace;
   font-size: 11px;
   color: #8d97ba;
   min-width: 34px;
   text-align: right;
+}
+
+/* External Media Stage & Embeds */
+.ms-media-stage {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  min-height: 190px;
+}
+
+.ms-embed-stage {
+  display: none;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.ms-embed-frame-wrap {
+  display: none;
+  width: 100%;
+  height: 235px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(206, 214, 255, 0.22);
+  background: #03050d;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 28px rgba(132, 102, 255, 0.2);
+}
+
+.ms-embed-frame-wrap.active {
+  display: block;
+}
+
+.ms-embed-frame-wrap.ms-spotify-wrap {
+  height: auto;
+  min-height: 152px;
+  max-height: 356px;
+}
+
+.ms-spotify-iframe {
+  display: block;
+  border: 0;
+  border-radius: 14px;
+}
+
+/* Keep overlay visibility isolated offscreen when minimized while embed plays cleanly */
+.ms-overlay.ms-minimized-embed {
+  visibility: visible;
+  opacity: 0.001;
+  pointer-events: none;
+  left: -9999px;
+  right: auto;
+  width: 320px;
+  height: 200px;
+}
+
+.ms-restricted-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background: rgba(255, 92, 126, 0.14);
+  border: 1px solid rgba(255, 118, 146, 0.36);
+  color: #ffc8d4;
+  font-size: 11px;
+}
+
+.ms-restricted-banner.visible {
+  display: flex;
+}
+
+.ms-restricted-banner a,
+.ms-ext-link {
+  color: #dcd4ff;
+  text-decoration: none;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(186, 168, 255, 0.36);
+  background: rgba(140, 106, 255, 0.16);
+  white-space: nowrap;
+}
+
+.ms-ext-link:hover,
+.ms-restricted-banner a:hover {
+  background: rgba(164, 134, 255, 0.3);
+  color: #ffffff;
+}
+
+.ms-meta-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.ms-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Provider Filter, Paste URL & Playlist Creator Bar */
+.ms-provider-select {
+  background: rgba(5, 8, 18, 0.78);
+  border: 1px solid rgba(196, 206, 255, 0.18);
+  border-radius: 10px;
+  color: #eef0ff;
+  padding: 8px 9px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.ms-url-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#msUrlInput {
+  flex: 1;
+  min-width: 0;
+  background: rgba(5, 8, 18, 0.72);
+  border: 1px solid rgba(196, 206, 255, 0.16);
+  border-radius: 11px;
+  padding: 8px 11px;
+  font-size: 12px;
+  color: #f4f6ff;
+  outline: none;
+}
+
+#msUrlInput::placeholder {
+  color: #707b9e;
+}
+
+#msUrlInput:focus {
+  border-color: rgba(176, 150, 255, 0.58);
+}
+
+.ms-url-btn {
+  appearance: none;
+  background: rgba(146, 114, 255, 0.24);
+  border: 1px solid rgba(186, 162, 255, 0.44);
+  color: #f5f3ff;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease;
+}
+
+.ms-url-btn.secondary {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(196, 206, 255, 0.2);
+}
+
+.ms-url-btn:hover {
+  background: rgba(164, 134, 255, 0.36);
+}
+
+.ms-provider-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ms-cap-pill {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #a8b2d6;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(196, 206, 255, 0.12);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+
+.ms-warn-pill {
+  font-size: 11px;
+  color: #ffd6a5;
+  background: rgba(255, 184, 108, 0.12);
+  border: 1px solid rgba(255, 198, 128, 0.3);
+  border-radius: 9px;
+  padding: 6px 10px;
+  width: 100%;
+}
+
+.ms-playlist-manager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-pl-select,
+.ms-pl-new-input {
+  background: rgba(5, 8, 18, 0.72);
+  border: 1px solid rgba(196, 206, 255, 0.16);
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-size: 11px;
+  color: #eef0ff;
+  outline: none;
+}
+
+.ms-pl-select {
+  min-width: 130px;
+  max-width: 170px;
+}
+
+.ms-pl-new-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-pl-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(196, 206, 255, 0.18);
+  color: #eef0ff;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ms-pl-btn:hover:not(:disabled) {
+  background: rgba(146, 114, 255, 0.28);
+  border-color: rgba(186, 162, 255, 0.45);
+}
+
+.ms-pl-btn.danger:hover:not(:disabled) {
+  background: rgba(255, 92, 126, 0.24);
+  border-color: rgba(255, 118, 146, 0.45);
+}
+
+.ms-pl-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .ms-empty-state {
@@ -1101,5 +1386,226 @@
 
   .ms-track-titles h2 {
     font-size: 18px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Living Universe Quick Switcher & Customization Drawer
+   -------------------------------------------------------------------------- */
+.ms-env-quick-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(10, 14, 30, 0.58);
+  border: 1px solid rgba(204, 214, 255, 0.16);
+  backdrop-filter: blur(14px);
+}
+
+.ms-env-pill {
+  appearance: none;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #aeb8dc;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  white-space: nowrap;
+}
+
+.ms-env-pill:hover {
+  color: #f4f6ff;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ms-env-pill.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(146, 114, 255, 0.42), rgba(76, 108, 214, 0.36));
+  border-color: rgba(206, 212, 255, 0.38);
+  box-shadow: 0 0 14px rgba(146, 114, 255, 0.28);
+}
+
+.ms-env-toggle.active {
+  background: linear-gradient(135deg, rgba(146, 114, 255, 0.34), rgba(68, 96, 198, 0.3));
+  border-color: rgba(206, 212, 255, 0.44);
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(146, 114, 255, 0.26);
+}
+
+.ms-env-panel {
+  position: absolute;
+  top: 78px;
+  right: 28px;
+  z-index: 16;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: linear-gradient(155deg, rgba(8, 12, 26, 0.82) 0%, rgba(5, 8, 18, 0.9) 100%);
+  border: 1px solid rgba(208, 218, 255, 0.22);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.72),
+    0 0 38px rgba(124, 96, 245, 0.16);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.98);
+  pointer-events: none;
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.24s;
+}
+
+.ms-env-panel.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.ms-env-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms-env-panel-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #f4f6ff;
+}
+
+.ms-env-panel-head p {
+  font-size: 11px;
+  color: #939ec4;
+  margin-top: 2px;
+}
+
+.ms-env-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ms-env-card-btn {
+  appearance: none;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(196, 206, 255, 0.14);
+  border-radius: 12px;
+  padding: 9px 11px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+.ms-env-card-btn:last-child {
+  grid-column: span 2;
+}
+
+.ms-env-card-btn span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #eef1ff;
+}
+
+.ms-env-card-btn small {
+  font-size: 10px;
+  color: #8f9ac0;
+}
+
+.ms-env-card-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(206, 214, 255, 0.28);
+}
+
+.ms-env-card-btn.active {
+  background: linear-gradient(135deg, rgba(146, 114, 255, 0.28), rgba(64, 96, 196, 0.24));
+  border-color: rgba(202, 188, 255, 0.55);
+  box-shadow: 0 0 18px rgba(138, 106, 255, 0.2);
+}
+
+.ms-env-card-btn.active small {
+  color: #d6ceff;
+}
+
+.ms-env-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px 14px;
+}
+
+.ms-env-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ms-env-field:first-child {
+  grid-column: span 2;
+}
+
+.ms-env-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #c2cbe8;
+}
+
+.ms-env-label-row span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: #d4c4ff;
+  font-size: 10px;
+}
+
+.ms-env-select {
+  width: 100%;
+}
+
+.ms-env-panel-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid rgba(196, 206, 255, 0.1);
+}
+
+@media (max-width: 1080px) {
+  .ms-env-quick-bar {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ms-env-panel {
+    right: 12px;
+    top: 66px;
+    padding: 14px;
+  }
+
+  .ms-env-controls-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ms-env-field:first-child {
+    grid-column: span 1;
   }
 }

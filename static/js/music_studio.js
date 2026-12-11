@@ -1,120 +1,29 @@
 /**
- * Music Studio — Independent Cinematic Audio Module
- * Self-contained polyphonic Web Audio ambient composer + local audio file player,
- * reactive spectrum visualizer, expanded dashboard, mini player, and playlist manager.
+ * Music Studio — External Source Streaming & Playlist Module
+ * Supports official YouTube IFrame Player API, official Spotify Track/Album/Playlist Embeds,
+ * direct public MP3/WAV/OGG streams, custom music URLs, personal playlists, favorites, and history.
+ * Zero local audio downloads or third-party stream extraction.
  */
 (function (global) {
   "use strict";
 
-  const STORAGE_KEY = "ascii_music_studio_v1";
+  const STORAGE_KEY = "ascii_music_studio_v2";
 
-  const CURATED_TRACKS = [
-    {
-      id: "curated_astral_reverie",
-      title: "Astral Reverie",
-      artist: "Luna & The Void",
-      album: "Obsidian Horizons",
-      genre: "Ambient Synth",
-      duration: 204,
-      bpm: 72,
-      palette: ["#070b1a", "#7f5af0", "#d4ddff"],
-      chords: [
-        [220.0, 261.63, 329.63, 392.0],
-        [174.61, 220.0, 261.63, 329.63],
-        [196.0, 246.94, 293.66, 392.0],
-        [164.81, 196.0, 246.94, 329.63],
-      ],
-      arp: [440.0, 523.25, 659.25, 783.99, 659.25, 587.33],
-    },
-    {
-      id: "curated_midnight_nocturne",
-      title: "Midnight Nocturne",
-      artist: "Vespera",
-      album: "Nocturne in Violet",
-      genre: "Cinematic Keys",
-      duration: 232,
-      bpm: 64,
-      palette: ["#050714", "#9b6dff", "#e8ecff"],
-      chords: [
-        [196.0, 233.08, 293.66, 349.23],
-        [155.56, 196.0, 233.08, 311.13],
-        [174.61, 220.0, 261.63, 349.23],
-        [146.83, 196.0, 233.08, 293.66],
-      ],
-      arp: [392.0, 466.16, 587.33, 698.46, 587.33, 523.25],
-    },
-    {
-      id: "curated_silver_horizon",
-      title: "Silver Horizon",
-      artist: "Kaelen Drift",
-      album: "Starlight Architecture",
-      genre: "Deep Space",
-      duration: 248,
-      bpm: 58,
-      palette: ["#060c1f", "#5b7cfa", "#d8e3ff"],
-      chords: [
-        [164.81, 246.94, 329.63, 392.0],
-        [146.83, 220.0, 293.66, 349.23],
-        [130.81, 196.0, 261.63, 329.63],
-        [146.83, 220.0, 293.66, 392.0],
-      ],
-      arp: [329.63, 392.0, 493.88, 659.25, 587.33, 493.88],
-    },
-    {
-      id: "curated_velvet_eclipse",
-      title: "Velvet Eclipse",
-      artist: "Aurelia Choir",
-      album: "Eclipse Sessions",
-      genre: "Celestial Chill",
-      duration: 176,
-      bpm: 78,
-      palette: ["#090617", "#b074ff", "#f1e8ff"],
-      chords: [
-        [207.65, 261.63, 311.13, 415.3],
-        [185.0, 233.08, 277.18, 369.99],
-        [155.56, 207.65, 246.94, 311.13],
-        [174.61, 220.0, 261.63, 349.23],
-      ],
-      arp: [415.3, 493.88, 622.25, 739.99, 622.25, 554.37],
-    },
-    {
-      id: "curated_quantum_pulse",
-      title: "Quantum Pulse",
-      artist: "Soren Vex",
-      album: "Neon Solitude",
-      genre: "Downtempo Score",
-      duration: 218,
-      bpm: 84,
-      palette: ["#040a16", "#6c7cff", "#cfe0ff"],
-      chords: [
-        [185.0, 220.0, 277.18, 329.63],
-        [146.83, 185.0, 220.0, 293.66],
-        [164.81, 207.65, 246.94, 329.63],
-        [138.59, 185.0, 220.0, 277.18],
-      ],
-      arp: [369.99, 440.0, 554.37, 659.25, 554.37, 493.88],
-    },
-    {
-      id: "curated_golden_awakening",
-      title: "Midnight Awakening",
-      artist: "Solstice Ensemble",
-      album: "First Light",
-      genre: "Atmospheric Drone",
-      duration: 195,
-      bpm: 68,
-      palette: ["#080914", "#8e73ff", "#fff3dc"],
-      chords: [
-        [220.0, 277.18, 329.63, 440.0],
-        [196.0, 246.94, 293.66, 392.0],
-        [174.61, 220.0, 261.63, 349.23],
-        [164.81, 207.65, 246.94, 329.63],
-      ],
-      arp: [440.0, 554.37, 659.25, 880.0, 659.25, 554.37],
-    },
-  ];
+  const FALLBACK_ART_SVG =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">' +
+        '<defs><radialGradient id="g" cx="42%" cy="38%" r="72%">' +
+        '<stop offset="0%" stop-color="#c4b5fd"/><stop offset="40%" stop-color="#4c3599"/>' +
+        '<stop offset="100%" stop-color="#050814"/></radialGradient></defs>' +
+        '<rect width="128" height="128" fill="url(#g)"/>' +
+        '<circle cx="64" cy="64" r="32" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>' +
+        '<circle cx="64" cy="64" r="8" fill="rgba(255,255,255,0.75)"/>' +
+      "</svg>"
+    );
 
   function formatTime(sec) {
-    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    if (!Number.isFinite(sec) || sec <= 0) return "0:00";
     const total = Math.floor(sec);
     const m = Math.floor(total / 60);
     const s = total % 60;
@@ -129,269 +38,710 @@
       .replace(/"/g, "&quot;");
   }
 
-  function generateCoverDataUrl(title, artist, palette, seedIndex) {
-    try {
-      const c = document.createElement("canvas");
-      c.width = 256;
-      c.height = 256;
-      const g = c.getContext("2d");
-      const bg = (palette && palette[0]) || "#060814";
-      const accent = (palette && palette[1]) || "#8a68ff";
-      const hi = (palette && palette[2]) || "#e4e8ff";
+  function uid(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
 
-      g.fillStyle = bg;
-      g.fillRect(0, 0, 256, 256);
+  /* ==========================================================================
+     Unified Source Adapter Architecture (YouTube, Spotify, Direct Audio)
+     ========================================================================== */
 
-      const radial = g.createRadialGradient(
-        110 + ((seedIndex * 37) % 52),
-        96 + ((seedIndex * 23) % 44),
-        10,
-        128,
-        128,
-        165
-      );
-      radial.addColorStop(0, hi);
-      radial.addColorStop(0.26, accent);
-      radial.addColorStop(0.68, "rgba(22, 26, 62, 0.55)");
-      radial.addColorStop(1, "rgba(4, 5, 12, 0)");
-      g.globalAlpha = 0.72;
-      g.fillStyle = radial;
-      g.fillRect(0, 0, 256, 256);
-
-      // Subtle silver-violet orbital rings
-      g.globalAlpha = 0.42;
-      g.strokeStyle = hi;
-      g.lineWidth = 1.4;
-      for (let r = 0; r < 3; r++) {
-        g.beginPath();
-        g.ellipse(
-          128,
-          128,
-          56 + r * 24,
-          36 + r * 18,
-          (seedIndex * 0.45 + r * 0.35) % Math.PI,
-          0,
-          Math.PI * 2
-        );
-        g.stroke();
-      }
-
-      // Subtle stars
-      g.fillStyle = "#ffffff";
-      for (let s = 0; s < 26; s++) {
-        const px = ((seedIndex * 73 + s * 97) % 236) + 10;
-        const py = ((seedIndex * 41 + s * 61) % 236) + 10;
-        g.globalAlpha = 0.22 + ((s % 5) * 0.14);
-        g.fillRect(px, py, s % 3 === 0 ? 2 : 1.3, s % 3 === 0 ? 2 : 1.3);
-      }
-
-      // Vignette frame & subtle centered orb
-      g.globalAlpha = 0.85;
-      const core = g.createRadialGradient(128, 128, 2, 128, 128, 34);
-      core.addColorStop(0, "#ffffff");
-      core.addColorStop(0.42, accent);
-      core.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = core;
-      g.beginPath();
-      g.arc(128, 128, 34, 0, Math.PI * 2);
-      g.fill();
-
-      g.globalAlpha = 0.9;
-      g.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      g.fillStyle = "rgba(255,255,255,0.72)";
-      g.textAlign = "center";
-      g.fillText((artist || "STUDIO").toUpperCase().slice(0, 22), 128, 234);
-
-      return c.toDataURL("image/png");
-    } catch (_) {
-      return "";
+  class BaseSourceAdapter {
+    constructor(id, label) {
+      this.id = id;
+      this.label = label;
+    }
+    canHandleUrl(_url) {
+      return false;
+    }
+    mount(_container, _callbacks) {}
+    async play(_track, _startSec, _opts) {}
+    pause() {}
+    resume() {}
+    stop() {}
+    seek(_sec) {}
+    setVolume(_vol, _muted) {}
+    getState() {
+      return { currentTime: 0, duration: 0, playing: false, supportsSeek: false, supportsVolume: false };
     }
   }
 
+  /**
+   * Official YouTube IFrame Player API Adapter (https://www.youtube.com/iframe_api)
+   */
+  class YouTubeSourceAdapter extends BaseSourceAdapter {
+    constructor() {
+      super("youtube", "YouTube IFrame");
+      this.player = null;
+      this.hostEl = null;
+      this.callbacks = {};
+      this.ready = false;
+      this.pendingTrack = null;
+      this.pendingVol = { vol: 0.72, muted: false };
+      this._apiPromise = null;
+      this._playing = false;
+    }
+
+    canHandleUrl(url) {
+      return /(youtube\.com|youtu\.be|music\.youtube\.com)/i.test(url || "");
+    }
+
+    _loadOfficialApi() {
+      if (global.YT && typeof global.YT.Player === "function") {
+        return Promise.resolve(global.YT);
+      }
+      if (this._apiPromise) return this._apiPromise;
+
+      this._apiPromise = new Promise((resolve) => {
+        const prevReady = global.onYouTubeIframeAPIReady;
+        global.onYouTubeIframeAPIReady = () => {
+          if (typeof prevReady === "function") prevReady();
+          resolve(global.YT);
+        };
+        if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+          const tag = document.createElement("script");
+          tag.src = "https://www.youtube.com/iframe_api";
+          tag.async = true;
+          tag.onerror = () => resolve(null);
+          document.head.appendChild(tag);
+        }
+      });
+      return this._apiPromise;
+    }
+
+    mount(container, callbacks) {
+      this.callbacks = callbacks || {};
+      this.hostEl = document.createElement("div");
+      this.hostEl.id = "msYtPlayerMount";
+      this.hostEl.className = "ms-embed-frame-wrap";
+      const inner = document.createElement("div");
+      inner.id = "msYtInnerTarget";
+      this.hostEl.appendChild(inner);
+      container.appendChild(this.hostEl);
+    }
+
+    _ensurePlayer(track, volume, muted) {
+      return this._loadOfficialApi().then((YT) => {
+        if (!YT || typeof YT.Player !== "function") {
+          if (this.callbacks.onRestricted) {
+            this.callbacks.onRestricted(track, "YouTube IFrame Player API could not be loaded (network or CSP blocked).");
+          }
+          return null;
+        }
+        if (this.player && this.ready) return this.player;
+        if (this.player) return null;
+
+        return new Promise((resolve) => {
+          const vars = {
+            autoplay: 1,
+            controls: 1,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            origin: global.location.origin,
+          };
+          if (track.kind === "playlist") {
+            vars.listType = "playlist";
+            vars.list = track.mediaId;
+          }
+          this.player = new YT.Player("msYtInnerTarget", {
+            width: "100%",
+            height: "100%",
+            videoId: track.kind === "playlist" ? undefined : track.mediaId,
+            playerVars: vars,
+            events: {
+              onReady: () => {
+                this.ready = true;
+                this.setVolume(this.pendingVol.vol, this.pendingVol.muted);
+                if (this.pendingTrack) {
+                  const pt = this.pendingTrack;
+                  this.pendingTrack = null;
+                  this._cueOrPlay(pt, pt._startSec || 0);
+                }
+                resolve(this.player);
+              },
+              onStateChange: (ev) => {
+                const state = ev.data;
+                if (state === YT.PlayerState.PLAYING) {
+                  this._playing = true;
+                  if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
+                } else if (state === YT.PlayerState.PAUSED) {
+                  this._playing = false;
+                  if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
+                } else if (state === YT.PlayerState.ENDED) {
+                  this._playing = false;
+                  if (this.callbacks.onEnded) this.callbacks.onEnded();
+                }
+              },
+              onError: (ev) => {
+                this._playing = false;
+                const reasons = {
+                  2: "Invalid YouTube video or playlist ID.",
+                  5: "YouTube HTML5 player could not render this video.",
+                  100: "Video was removed or marked private on YouTube.",
+                  101: "Video owner disabled embedded playback outside YouTube.",
+                  150: "Video is restricted from embedded or regional playback.",
+                };
+                const msg = reasons[ev.data] || `YouTube playback error (code ${ev.data}).`;
+                if (this.callbacks.onRestricted) {
+                  this.callbacks.onRestricted(this._activeTrack || track, msg);
+                }
+              },
+            },
+          });
+          this.pendingVol = { vol: volume, muted };
+        });
+      });
+    }
+
+    _cueOrPlay(track, startSec) {
+      if (!this.player || !this.ready) return;
+      this._activeTrack = track;
+      if (track.kind === "playlist") {
+        this.player.loadPlaylist({ list: track.mediaId, listType: "playlist", index: 0, startSeconds: startSec || 0 });
+      } else {
+        this.player.loadVideoById({ videoId: track.mediaId, startSeconds: startSec || 0 });
+      }
+      this._playing = true;
+    }
+
+    async play(track, startSec = 0, opts = {}) {
+      this._activeTrack = track;
+      this.pendingVol = { vol: opts.volume ?? 0.72, muted: Boolean(opts.muted) };
+      if (this.hostEl) this.hostEl.classList.add("active");
+      if (!this.player || !this.ready) {
+        this.pendingTrack = { ...track, _startSec: startSec };
+        await this._ensurePlayer(track, this.pendingVol.vol, this.pendingVol.muted);
+        return;
+      }
+      this._cueOrPlay(track, startSec);
+      this.setVolume(this.pendingVol.vol, this.pendingVol.muted);
+    }
+
+    pause() {
+      this._playing = false;
+      if (this.player && this.ready && typeof this.player.pauseVideo === "function") {
+        this.player.pauseVideo();
+      }
+    }
+
+    resume() {
+      if (this.player && this.ready && typeof this.player.playVideo === "function") {
+        this.player.playVideo();
+        this._playing = true;
+      }
+    }
+
+    stop() {
+      this._playing = false;
+      this.pendingTrack = null;
+      if (this.hostEl) this.hostEl.classList.remove("active");
+      if (this.player && this.ready && typeof this.player.stopVideo === "function") {
+        try {
+          this.player.stopVideo();
+        } catch (_) {}
+      }
+    }
+
+    seek(sec) {
+      if (this.player && this.ready && typeof this.player.seekTo === "function") {
+        this.player.seekTo(sec, true);
+      }
+    }
+
+    setVolume(vol, muted) {
+      this.pendingVol = { vol, muted };
+      if (!this.player || !this.ready) return;
+      try {
+        if (muted) {
+          this.player.mute();
+        } else {
+          this.player.unMute();
+          this.player.setVolume(Math.round(Math.max(0, Math.min(1, vol)) * 100));
+        }
+      } catch (_) {}
+    }
+
+    getState() {
+      if (!this.player || !this.ready) {
+        return { currentTime: 0, duration: 0, playing: this._playing, supportsSeek: true, supportsVolume: true };
+      }
+      try {
+        return {
+          currentTime: Number(this.player.getCurrentTime()) || 0,
+          duration: Number(this.player.getDuration()) || 0,
+          playing: this._playing,
+          supportsSeek: true,
+          supportsVolume: true,
+        };
+      } catch (_) {
+        return { currentTime: 0, duration: 0, playing: this._playing, supportsSeek: true, supportsVolume: true };
+      }
+    }
+  }
+
+  /**
+   * Official Spotify Track, Album & Playlist Embed Adapter
+   */
+  class SpotifySourceAdapter extends BaseSourceAdapter {
+    constructor() {
+      super("spotify", "Spotify Embed");
+      this.hostEl = null;
+      this.iframeEl = null;
+      this.callbacks = {};
+      this.controller = null;
+      this.apiReady = false;
+      this._apiPromise = null;
+      this._playing = false;
+      this._pos = 0;
+      this._dur = 0;
+      this._currentUri = "";
+    }
+
+    canHandleUrl(url) {
+      return /(open\.spotify\.com|spotify:(track|album|playlist):)/i.test(url || "");
+    }
+
+    _loadSpotifyIframeApi() {
+      if (this._apiPromise) return this._apiPromise;
+      this._apiPromise = new Promise((resolve) => {
+        if (global.SpotifyIframeApi) {
+          resolve(global.SpotifyIframeApi);
+          return;
+        }
+        const prev = global.onSpotifyIframeApiReady;
+        global.onSpotifyIframeApiReady = (IFrameAPI) => {
+          global.SpotifyIframeApi = IFrameAPI;
+          if (typeof prev === "function") prev(IFrameAPI);
+          resolve(IFrameAPI);
+        };
+        if (!document.querySelector('script[src*="open.spotify.com/embed/iframe-api/v1"]')) {
+          const s = document.createElement("script");
+          s.src = "https://open.spotify.com/embed/iframe-api/v1";
+          s.async = true;
+          s.onerror = () => resolve(null);
+          document.head.appendChild(s);
+        }
+        setTimeout(() => resolve(global.SpotifyIframeApi || null), 3500);
+      });
+      return this._apiPromise;
+    }
+
+    mount(container, callbacks) {
+      this.callbacks = callbacks || {};
+      this.hostEl = document.createElement("div");
+      this.hostEl.id = "msSpotifyHost";
+      this.hostEl.className = "ms-embed-frame-wrap ms-spotify-wrap";
+      const target = document.createElement("div");
+      target.id = "msSpotifyTarget";
+      this.hostEl.appendChild(target);
+      container.appendChild(this.hostEl);
+    }
+
+    async play(track) {
+      if (!this.hostEl) return;
+      this.hostEl.classList.add("active");
+      const kind = track.kind || "track";
+      const uri = `spotify:${kind}:${track.mediaId}`;
+      this._currentUri = uri;
+      this._pos = 0;
+      this._dur = Number(track.duration) || 0;
+
+      const IFrameAPI = await this._loadSpotifyIframeApi();
+      if (IFrameAPI && typeof IFrameAPI.createController === "function") {
+        if (this.controller) {
+          try {
+            this.controller.loadUri(uri);
+            this.controller.play();
+            return;
+          } catch (_) {}
+        }
+        const target = document.getElementById("msSpotifyTarget");
+        if (target) {
+          target.innerHTML = "";
+          IFrameAPI.createController(
+            target,
+            {
+              uri,
+              width: "100%",
+              height: kind === "track" ? "152" : "352",
+            },
+            (EmbedController) => {
+              this.controller = EmbedController;
+              this.apiReady = true;
+              EmbedController.addListener("playback_update", (e) => {
+                const d = e && e.data ? e.data : {};
+                this._playing = !d.isPaused;
+                this._pos = (Number(d.position) || 0) / 1000;
+                this._dur = (Number(d.duration) || 0) / 1000;
+                if (this.callbacks.onStateChange) this.callbacks.onStateChange(this._playing);
+              });
+              try {
+                EmbedController.play();
+              } catch (_) {}
+            }
+          );
+          return;
+        }
+      }
+
+      // Permitted official oEmbed / Embed iframe fallback (handles auth/regional UI natively)
+      const target = document.getElementById("msSpotifyTarget");
+      if (target) {
+        const embedUrl = track.embedUrl || `https://open.spotify.com/embed/${kind}/${track.mediaId}?utm_source=generator&theme=0`;
+        target.innerHTML = `<iframe class="ms-spotify-iframe" src="${escapeHtml(embedUrl)}" width="100%" height="${kind === "track" ? 152 : 352}" frameBorder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
+      }
+      this._playing = false;
+    }
+
+    pause() {
+      this._playing = false;
+      if (this.controller && typeof this.controller.pause === "function") {
+        try {
+          this.controller.pause();
+        } catch (_) {}
+      }
+    }
+
+    resume() {
+      if (this.controller && typeof this.controller.play === "function") {
+        try {
+          this.controller.play();
+        } catch (_) {}
+      }
+    }
+
+    stop() {
+      this._playing = false;
+      if (this.controller && typeof this.controller.pause === "function") {
+        try {
+          this.controller.pause();
+        } catch (_) {}
+      }
+      if (this.hostEl) this.hostEl.classList.remove("active");
+    }
+
+    seek(sec) {
+      if (this.controller && typeof this.controller.seek === "function") {
+        try {
+          this.controller.seek(Math.floor(sec));
+        } catch (_) {}
+      }
+    }
+
+    getState() {
+      return {
+        currentTime: this._pos,
+        duration: this._dur,
+        playing: this._playing,
+        supportsSeek: Boolean(this.controller),
+        supportsVolume: false,
+      };
+    }
+  }
+
+  /**
+   * Direct Public Audio Stream Adapter (MP3, WAV, OGG)
+   */
+  class DirectAudioAdapter extends BaseSourceAdapter {
+    constructor() {
+      super("direct", "Direct Audio Stream");
+      this.audio = document.createElement("audio");
+      this.audio.preload = "metadata";
+      this.callbacks = {};
+      this._activeTrack = null;
+      this._playing = false;
+    }
+
+    canHandleUrl(url) {
+      return /^https?:\/\/.+\.(mp3|wav|ogg)(\?.*)?$/i.test(url || "");
+    }
+
+    mount(_container, callbacks) {
+      this.callbacks = callbacks || {};
+      this.audio.addEventListener("loadedmetadata", () => {
+        if (this._activeTrack && Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+          this._activeTrack.duration = this.audio.duration;
+          if (this.callbacks.onMetadata) this.callbacks.onMetadata(this._activeTrack);
+        }
+      });
+      this.audio.addEventListener("play", () => {
+        this._playing = true;
+        if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
+      });
+      this.audio.addEventListener("pause", () => {
+        this._playing = false;
+        if (this.callbacks.onStateChange) this.callbacks.onStateChange(false);
+      });
+      this.audio.addEventListener("ended", () => {
+        this._playing = false;
+        if (this.callbacks.onEnded) this.callbacks.onEnded();
+      });
+      this.audio.addEventListener("error", () => {
+        this._playing = false;
+        if (this._activeTrack && this.callbacks.onRestricted) {
+          this.callbacks.onRestricted(
+            this._activeTrack,
+            "Stream failed to load or is blocked by remote server / unsupported format."
+          );
+        }
+      });
+    }
+
+    async play(track, startSec = 0, opts = {}) {
+      this._activeTrack = track;
+      const streamUrl = track.embedUrl || track.externalUrl || track.mediaId;
+      if (this.audio.dataset.trackId !== track.id) {
+        this.audio.dataset.trackId = track.id;
+        this.audio.src = streamUrl;
+      }
+      this.setVolume(opts.volume ?? 0.72, Boolean(opts.muted));
+      if (startSec > 0 && Number.isFinite(startSec)) {
+        try {
+          this.audio.currentTime = startSec;
+        } catch (_) {}
+      }
+      try {
+        await this.audio.play();
+        this._playing = true;
+      } catch (err) {
+        this._playing = false;
+        if (this.callbacks.onRestricted) {
+          this.callbacks.onRestricted(
+            track,
+            "Playback blocked by browser autoplay or remote server stream restrictions."
+          );
+        }
+      }
+    }
+
+    pause() {
+      this._playing = false;
+      this.audio.pause();
+    }
+
+    resume() {
+      this.audio.play().catch(() => {});
+    }
+
+    stop() {
+      this._playing = false;
+      this.audio.pause();
+      try {
+        this.audio.currentTime = 0;
+      } catch (_) {}
+    }
+
+    seek(sec) {
+      if (this.audio.src) {
+        try {
+          this.audio.currentTime = sec;
+        } catch (_) {}
+      }
+    }
+
+    setVolume(vol, muted) {
+      this.audio.volume = Math.max(0, Math.min(1, Number(vol)));
+      this.audio.muted = Boolean(muted);
+    }
+
+    getState() {
+      return {
+        currentTime: Number(this.audio.currentTime) || 0,
+        duration: Number.isFinite(this.audio.duration) ? this.audio.duration : 0,
+        playing: this._playing,
+        supportsSeek: true,
+        supportsVolume: true,
+      };
+    }
+  }
+
+  /**
+   * Registry pattern so future external streaming providers plug in cleanly.
+   */
+  class SourceAdapterRegistry {
+    constructor() {
+      this.adapters = new Map();
+    }
+    register(adapter) {
+      this.adapters.set(adapter.id, adapter);
+    }
+    get(providerId) {
+      return this.adapters.get(providerId) || null;
+    }
+    list() {
+      return Array.from(this.adapters.values());
+    }
+  }
+
+  /* ==========================================================================
+     Main MusicStudio Controller
+     ========================================================================== */
+
   class MusicStudio {
     constructor(options = {}) {
-      this.options = options;
       this.onStatus = typeof options.onStatus === "function" ? options.onStatus : () => {};
 
-      this.prefs = this._loadPrefs();
-      this.favorites = new Set(Array.isArray(this.prefs.favorites) ? this.prefs.favorites : []);
-      this.volume = Number.isFinite(this.prefs.volume) ? Math.max(0, Math.min(1, this.prefs.volume)) : 0.72;
-      this.muted = Boolean(this.prefs.muted);
-      this.shuffle = Boolean(this.prefs.shuffle);
-      this.repeatMode = ["off", "all", "one"].includes(this.prefs.repeatMode) ? this.prefs.repeatMode : "all";
+      const saved = this._loadState();
+      this.trackRefs = saved.trackRefs && typeof saved.trackRefs === "object" ? saved.trackRefs : {};
+      this.playlists = Array.isArray(saved.playlists) && saved.playlists.length > 0
+        ? saved.playlists
+        : [{ id: "pl_default", name: "Midnight Mix", trackIds: [] }];
+      this.activePlaylistId = saved.activePlaylistId || this.playlists[0].id;
+      if (!this.playlists.some((p) => p.id === this.activePlaylistId)) {
+        this.activePlaylistId = this.playlists[0].id;
+      }
+      this.favorites = new Set(Array.isArray(saved.favorites) ? saved.favorites : []);
+      this.recentIds = Array.isArray(saved.recentIds) ? saved.recentIds : [];
 
-      this.tracks = CURATED_TRACKS.map((t, idx) => ({
-        ...t,
-        sourceType: "curated",
-        artwork: generateCoverDataUrl(t.title, t.artist, t.palette, idx + 1),
-      }));
+      this.volume = Number.isFinite(saved.volume) ? Math.max(0, Math.min(1, saved.volume)) : 0.72;
+      this.muted = Boolean(saved.muted);
+      this.shuffle = Boolean(saved.shuffle);
+      this.repeatMode = ["off", "all", "one"].includes(saved.repeatMode) ? saved.repeatMode : "all";
 
-      this.currentIndex = 0;
+      const defaultSpace = global.SpaceEnvironmentRenderer
+        ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
+        : {
+            environment: "moon",
+            planetSize: 1.15,
+            planetPosition: "edge",
+            bgBrightness: 1.0,
+            starDensity: 1.0,
+            particleDensity: 1.0,
+            rotationSpeed: 1.0,
+            nebulaIntensity: 1.0,
+            glowIntensity: 1.0,
+          };
+      this.spaceConfig = {
+        ...defaultSpace,
+        ...(saved.spaceConfig && typeof saved.spaceConfig === "object" ? saved.spaceConfig : {}),
+      };
+      this.spacePanelOpen = false;
+      this.spaceRenderer = null;
+
+      this.searchResults = [];
+      this.searchWarnings = [];
+      this.providerCaps = { youtube_search: false, spotify_search: false, youtube_embed: true, spotify_embed: true, direct_audio: true };
+
+      this.activeTab = "playlists"; // search | playlists | recent | favorites
+      this.searchProvider = "all";
+      this.searchQuery = "";
+      this.currentTrackId = this.recentIds[0] || this.playlists[0].trackIds[0] || null;
       this.isPlaying = false;
       this.isExpanded = false;
-      this.miniVisible = false;
-      this.activeFilter = "all";
-      this.searchQuery = "";
-      this.currentTime = 0;
-      this.lastTickMs = performance.now();
-      this.nextStepSec = 0;
-      this.stepCounter = 0;
-      this.rafId = null;
+      this.miniVisible = Boolean(this.currentTrackId);
       this.specPeaks = new Float32Array(48);
+      this.rafId = null;
 
-      // Audio graph
-      this.audioCtx = null;
-      this.masterGain = null;
-      this.analyser = null;
-      this.freqData = null;
-      this.delayNode = null;
-      this.delayFeedback = null;
-      this.htmlAudio = document.createElement("audio");
-      this.htmlAudio.crossOrigin = "anonymous";
-      this.htmlAudio.preload = "metadata";
-      this.mediaSrcNode = null;
-      this.synthVoices = [];
+      this.registry = new SourceAdapterRegistry();
+      this.registry.register(new YouTubeSourceAdapter());
+      this.registry.register(new SpotifySourceAdapter());
+      this.registry.register(new DirectAudioAdapter());
 
-      this._bindAudioElementEvents();
       this._buildDOM();
+      if (global.SpaceEnvironmentRenderer && this.dom.ambientCanvas) {
+        this.spaceRenderer = new global.SpaceEnvironmentRenderer(this.dom.ambientCanvas, this.spaceConfig);
+      }
+      this._syncSpaceControlsUI();
+      this._mountAdapters();
       this._bindDOMEvents();
-      this._loadOptionalServerLibrary();
+      this._fetchProviderCaps();
       this._renderTrackInfo();
-      this._renderPlaylist();
+      this._renderPlaylistBar();
+      this._renderTrackList();
       this._syncTransportUI();
       this._startTicker();
     }
 
-    _loadPrefs() {
+    _loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? JSON.parse(raw) : {};
-      } catch (_) {
-        return {};
-      }
+        if (raw) return JSON.parse(raw);
+        // Preserve volume/repeat/shuffle preferences from earlier storage cleanly
+        const old = localStorage.getItem("ascii_music_studio_v1");
+        if (old) {
+          const p = JSON.parse(old);
+          return { volume: p.volume, muted: p.muted, shuffle: p.shuffle, repeatMode: p.repeatMode };
+        }
+      } catch (_) {}
+      return {};
     }
 
-    _savePrefs() {
+    _saveState() {
       try {
         localStorage.setItem(
           STORAGE_KEY,
           JSON.stringify({
+            trackRefs: this.trackRefs,
+            playlists: this.playlists,
+            activePlaylistId: this.activePlaylistId,
+            favorites: Array.from(this.favorites),
+            recentIds: this.recentIds,
             volume: this.volume,
             muted: this.muted,
             shuffle: this.shuffle,
             repeatMode: this.repeatMode,
-            favorites: Array.from(this.favorites),
+            spaceConfig: this.spaceConfig,
           })
         );
       } catch (_) {}
     }
 
-    _ensureAudioGraph() {
-      if (!this.audioCtx) {
-        const AC = global.AudioContext || global.webkitAudioContext;
-        if (!AC) return null;
-        this.audioCtx = new AC();
-        this.masterGain = this.audioCtx.createGain();
-        this.analyser = this.audioCtx.createAnalyser();
-        this.analyser.fftSize = 128;
-        this.analyser.smoothingTimeConstant = 0.82;
-        this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
-
-        // Warm ambient stereo-feel delay bus for synth tracks
-        this.delayNode = this.audioCtx.createDelay(1.0);
-        this.delayNode.delayTime.value = 0.36;
-        this.delayFeedback = this.audioCtx.createGain();
-        this.delayFeedback.gain.value = 0.32;
-        const delayTone = this.audioCtx.createBiquadFilter();
-        delayTone.type = "lowpass";
-        delayTone.frequency.value = 2100;
-
-        this.delayNode.connect(delayTone);
-        delayTone.connect(this.delayFeedback);
-        this.delayFeedback.connect(this.delayNode);
-        delayTone.connect(this.masterGain);
-
-        this.masterGain.connect(this.analyser);
-        this.analyser.connect(this.audioCtx.destination);
-
-        try {
-          this.mediaSrcNode = this.audioCtx.createMediaElementSource(this.htmlAudio);
-          this.mediaSrcNode.connect(this.masterGain);
-        } catch (_) {
-          // Graceful fallback if element source already bound
-        }
-      }
-      if (this.audioCtx.state === "suspended") {
-        this.audioCtx.resume().catch(() => {});
-      }
-      this._applyVolumeToGain();
-      return this.audioCtx;
-    }
-
-    _applyVolumeToGain() {
-      const target = this.muted ? 0 : this.volume;
-      if (this.masterGain && this.audioCtx) {
-        this.masterGain.gain.setTargetAtTime(target, this.audioCtx.currentTime, 0.03);
-      }
-      this.htmlAudio.volume = target;
-      this.htmlAudio.muted = this.muted;
-    }
-
-    _bindAudioElementEvents() {
-      this.htmlAudio.addEventListener("loadedmetadata", () => {
-        const cur = this.getCurrentTrack();
-        if (cur && cur.sourceType !== "curated" && Number.isFinite(this.htmlAudio.duration) && this.htmlAudio.duration > 0) {
-          cur.duration = this.htmlAudio.duration;
-          this._renderTrackInfo();
-          this._renderPlaylist();
-        }
-      });
-      this.htmlAudio.addEventListener("ended", () => {
-        if (this.repeatMode === "one") {
-          this.seek(0);
-          this.play();
-        } else {
-          this.next(true);
-        }
-      });
-      this.htmlAudio.addEventListener("error", () => {
-        const cur = this.getCurrentTrack();
-        if (cur && cur.sourceType !== "curated") {
-          this.onStatus(`Unable to decode "${cur.title}" — skipping`);
-          this.next(false);
-        }
-      });
-    }
-
-    async _loadOptionalServerLibrary() {
+    async _fetchProviderCaps() {
       try {
-        const res = await fetch("/api/music/library", { cache: "no-store" });
+        const res = await fetch("/api/music/providers", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
-        if (!data || !Array.isArray(data.tracks) || data.tracks.length === 0) return;
-        const baseCount = this.tracks.length;
-        data.tracks.forEach((item, idx) => {
-          this.tracks.push({
-            id: item.id || `server_${idx}_${item.filename}`,
-            title: item.title || item.filename || "Audio Track",
-            artist: item.artist || "Local Library",
-            album: item.album || "Studio Vault",
-            genre: "Audio File",
-            duration: Number(item.duration) || 0,
-            src: item.url,
-            sourceType: "local",
-            palette: ["#050919", "#7c6bff", "#dce4ff"],
-            artwork: generateCoverDataUrl(item.title, item.artist || "Studio Vault", ["#050919", "#7c6bff", "#dce4ff"], baseCount + idx + 1),
-          });
-        });
-        this._renderPlaylist();
-      } catch (_) {
-        // Standalone / offline mode safely ignores server library lookup.
+        if (data && data.providers) {
+          this.providerCaps = data.providers;
+          this._renderProviderBanner();
+        }
+      } catch (_) {}
+    }
+
+    _mountAdapters() {
+      const callbacks = {
+        onStateChange: (playing) => {
+          this.isPlaying = Boolean(playing);
+          this._syncTransportUI();
+          this._renderTrackList();
+        },
+        onEnded: () => {
+          this.isPlaying = false;
+          if (this.repeatMode === "one") {
+            this.seek(0);
+            this.playCurrentTrack();
+          } else {
+            this.next(true);
+          }
+        },
+        onMetadata: (track) => {
+          if (track && track.id) {
+            this.trackRefs[track.id] = track;
+            this._saveState();
+            this._renderTrackInfo();
+            this._renderTrackList();
+          }
+        },
+        onRestricted: (track, msg) => {
+          if (track && track.id && this.trackRefs[track.id]) {
+            this.trackRefs[track.id].available = false;
+            this.trackRefs[track.id].restrictedReason = msg;
+            this._saveState();
+          }
+          this.isPlaying = false;
+          this._renderTrackInfo();
+          this._renderTrackList();
+          this._syncTransportUI();
+          this.onStatus(msg);
+        },
+      };
+      for (const adapter of this.registry.list()) {
+        adapter.mount(this.dom.embedStage, callbacks);
       }
     }
 
     _buildDOM() {
-      // 1. Navigation Pill in top floating bar (cleanly alongside Replay/Fullscreen/Controls)
       const floatingBar = document.getElementById("floatingBar");
       if (floatingBar) {
         this.navBtn = document.createElement("button");
@@ -408,11 +758,10 @@
         floatingBar.insertBefore(this.navBtn, drawerBtn || null);
       }
 
-      // 2. Full-Screen Music Environment + Expanded Dashboard
       this.overlay = document.createElement("section");
       this.overlay.id = "musicStudioOverlay";
       this.overlay.className = "ms-overlay";
-      this.overlay.setAttribute("aria-label", "Cinematic Music Studio");
+      this.overlay.setAttribute("aria-label", "Cinematic External Music Studio");
       this.overlay.setAttribute("aria-hidden", "true");
       this.overlay.innerHTML = `
         <canvas class="ms-ambient-canvas" id="msAmbientCanvas"></canvas>
@@ -424,50 +773,145 @@
               <div class="ms-brand-badge">♪</div>
               <div class="ms-brand-text">
                 <h1>Music Studio</h1>
-                <p>Midnight Sonic Atmosphere</p>
+                <p>YouTube · Spotify · Direct Audio Streams</p>
               </div>
             </div>
             <div class="ms-header-actions">
+              <div class="ms-env-quick-bar" id="msEnvQuickBar" role="group" aria-label="Space Environment">
+                <button type="button" class="ms-env-pill" data-env="moon">Moon</button>
+                <button type="button" class="ms-env-pill" data-env="earth">Earth</button>
+                <button type="button" class="ms-env-pill" data-env="saturn">Saturn</button>
+                <button type="button" class="ms-env-pill" data-env="deep_space">Deep Space</button>
+                <button type="button" class="ms-env-pill" data-env="galaxy">Galaxy</button>
+              </div>
+              <button type="button" class="ms-head-btn ms-env-toggle" id="msEnvToggleBtn" title="Customize Space Environment">
+                ✦ Universe
+              </button>
               <div class="ms-live-pill" id="msPlayStateBadge">
                 <span class="ms-live-dot"></span>
                 <span id="msStateBadgeText">Standby</span>
               </div>
-              <button type="button" class="ms-head-btn" id="msMinimizeBtn" title="Return to ASCII Portrait while keeping music player active">
+              <button type="button" class="ms-head-btn" id="msMinimizeBtn" title="Minimize to ASCII Portrait (Esc)">
                 Minimize to Portrait
               </button>
-              <button type="button" class="ms-head-btn ms-close-btn" id="msCloseBtn" title="Close Music Studio (Esc)" aria-label="Close Music Studio">
+              <button type="button" class="ms-head-btn ms-close-btn" id="msCloseBtn" title="Close Music Studio" aria-label="Close Music Studio">
                 ✕
               </button>
             </div>
           </header>
 
+          <!-- Floating Translucent Space Environment Customization Drawer -->
+          <aside class="ms-env-panel glass-card" id="msEnvPanel" aria-label="Space Environment Controls" aria-hidden="true">
+            <div class="ms-env-panel-head">
+              <div>
+                <h3>Universe Atmosphere</h3>
+                <p>Customize celestial scenery & ambient glow</p>
+              </div>
+              <button type="button" class="ms-icon-btn ms-env-close" id="msEnvCloseBtn" title="Close Universe Panel">✕</button>
+            </div>
+
+            <div class="ms-env-selector-grid" id="msEnvPanelPills">
+              <button type="button" class="ms-env-card-btn" data-env="moon"><span>Moon</span><small>Craters & Silver Limb</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="earth"><span>Earth</span><small>Clouds & Aurora</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="saturn"><span>Saturn</span><small>3D Rings & Bands</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="deep_space"><span>Deep Space</span><small>Abyss & Meteors</small></button>
+              <button type="button" class="ms-env-card-btn" data-env="galaxy"><span>Galaxy</span><small>Spiral Core & Dust</small></button>
+            </div>
+
+            <div class="ms-env-controls-grid">
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Planet Position</span></div>
+                <select id="msSpacePosition" class="ms-provider-select ms-env-select">
+                  <option value="edge">Horizon Arc (Reel Style)</option>
+                  <option value="right">Right Orbit</option>
+                  <option value="left">Left Orbit</option>
+                  <option value="center">Center Sphere</option>
+                  <option value="bottom">Low Horizon</option>
+                </select>
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Planet Size</span><span id="msSpaceSizeVal">1.15x</span></div>
+                <input id="msSpaceSize" class="ms-range" type="range" min="0.4" max="1.8" step="0.05" value="1.15" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Rotation Speed</span><span id="msSpaceRotationVal">1.00x</span></div>
+                <input id="msSpaceRotation" class="ms-range" type="range" min="0" max="3" step="0.05" value="1.0" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Star Density</span><span id="msSpaceStarsVal">1.00x</span></div>
+                <input id="msSpaceStars" class="ms-range" type="range" min="0.2" max="2.5" step="0.05" value="1.0" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Particle Density</span><span id="msSpaceParticlesVal">1.00x</span></div>
+                <input id="msSpaceParticles" class="ms-range" type="range" min="0.1" max="2.5" step="0.05" value="1.0" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Nebula Intensity</span><span id="msSpaceNebulaVal">1.00x</span></div>
+                <input id="msSpaceNebula" class="ms-range" type="range" min="0" max="2" step="0.05" value="1.0" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Glow Intensity</span><span id="msSpaceGlowVal">1.00x</span></div>
+                <input id="msSpaceGlow" class="ms-range" type="range" min="0" max="2" step="0.05" value="1.0" />
+              </label>
+
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Background Brightness</span><span id="msSpaceBrightnessVal">1.00x</span></div>
+                <input id="msSpaceBrightness" class="ms-range" type="range" min="0.25" max="1.8" step="0.05" value="1.0" />
+              </label>
+            </div>
+
+            <div class="ms-env-panel-foot">
+              <button type="button" class="ms-pl-btn" id="msSpaceResetBtn">Reset Space Defaults</button>
+            </div>
+          </aside>
+
           <div class="ms-workspace">
-            <!-- Expanded Now Playing Showcase -->
+            <!-- Left Showcase: Artwork / Official Embed Player / Transport -->
             <div class="ms-showcase glass-card">
-              <div class="ms-artwork-stage">
-                <div class="ms-artwork-halo" id="msArtworkHalo"></div>
-                <div class="ms-artwork-frame" id="msArtworkFrame">
-                  <img id="msMainArtwork" src="" alt="Album artwork" />
-                  <div class="ms-vinyl-sheen"></div>
+              <div class="ms-media-stage" id="msMediaStage">
+                <div class="ms-artwork-stage" id="msArtworkStage">
+                  <div class="ms-artwork-halo" id="msArtworkHalo"></div>
+                  <div class="ms-artwork-frame" id="msArtworkFrame">
+                    <img id="msMainArtwork" src="${FALLBACK_ART_SVG}" alt="Album artwork" />
+                    <div class="ms-vinyl-sheen"></div>
+                  </div>
                 </div>
+                <div class="ms-embed-stage" id="msEmbedStage"></div>
               </div>
 
-              <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="520" height="72"></canvas>
+              <div class="ms-restricted-banner" id="msRestrictedBanner">
+                <span id="msRestrictedMsg">Playback unavailable or restricted on this track.</span>
+                <a id="msRestrictedExtLink" href="#" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
+              </div>
+
+              <canvas class="ms-visualizer-canvas" id="msVisualizerCanvas" width="520" height="58"></canvas>
 
               <div class="ms-track-meta">
                 <div class="ms-track-titles">
-                  <div class="ms-genre-pill" id="msTrackGenre">AMBIENT SYNTH</div>
-                  <h2 id="msMainTitle">Astral Reverie</h2>
-                  <p id="msMainArtist">Luna &amp; The Void · Obsidian Horizons</p>
+                  <div class="ms-meta-badges">
+                    <span class="ms-genre-pill" id="msTrackPlatform">EXTERNAL MUSIC</span>
+                    <a class="ms-ext-link" id="msOpenSourceLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Source ↗</a>
+                  </div>
+                  <h2 id="msMainTitle">Select or Paste an External Track</h2>
+                  <p id="msMainArtist">YouTube · Spotify Embed · Direct MP3/WAV/OGG Stream</p>
                 </div>
-                <button type="button" class="ms-fav-btn" id="msMainFavBtn" title="Toggle Favorite" aria-label="Favorite track">♡</button>
+                <div class="ms-meta-actions">
+                  <button type="button" class="ms-icon-btn" id="msMainAddPlBtn" title="Add active track to current playlist">+</button>
+                  <button type="button" class="ms-fav-btn" id="msMainFavBtn" title="Toggle Favorite" aria-label="Favorite track">♡</button>
+                </div>
               </div>
 
               <div class="ms-progress-block">
                 <input class="ms-range ms-seek-range" id="msMainSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Playback progress" />
                 <div class="ms-time-row">
                   <span id="msTimeCurrent">0:00</span>
-                  <span id="msTimeTotal">3:24</span>
+                  <span id="msTimeTotal">0:00</span>
                 </div>
               </div>
 
@@ -500,33 +944,51 @@
 
               <div class="ms-volume-row">
                 <button type="button" class="ms-icon-btn ms-vol-btn" id="msMainMuteBtn" title="Mute / Unmute" aria-label="Mute or Unmute">
-                  <svg id="msVolSvg" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 </button>
                 <input class="ms-range ms-vol-range" id="msMainVolume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="Volume" />
                 <span class="ms-vol-val" id="msMainVolVal">72%</span>
               </div>
             </div>
 
-            <!-- Playlist & Search Library Panel -->
-            <div class="ms-library glass-card" id="msDropZone">
+            <!-- Right Library Panel: Search, Custom URL, Playlists, Recents & Favorites -->
+            <div class="ms-library glass-card">
               <div class="ms-lib-top">
                 <div class="ms-search-wrap">
                   <svg class="ms-search-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-                  <input type="text" id="msSearchInput" placeholder="Search songs, artists, albums..." aria-label="Search songs or artists" />
+                  <input type="text" id="msSearchInput" placeholder="Search songs or artists (YouTube / Spotify)..." aria-label="Search songs or artists" />
                   <button type="button" class="ms-search-clear" id="msSearchClearBtn" title="Clear search">✕</button>
                 </div>
-                <label class="ms-upload-btn" title="Import local MP3, WAV, OGG or FLAC files">
-                  <span>+ Add Tracks</span>
-                  <input type="file" id="msFileInput" accept="audio/*" multiple hidden />
-                </label>
+                <select id="msProviderSelect" class="ms-provider-select" aria-label="Search provider">
+                  <option value="all">All</option>
+                  <option value="youtube">YouTube</option>
+                  <option value="spotify">Spotify</option>
+                </select>
+                <button type="button" class="ms-upload-btn" id="msSearchGoBtn">Search</button>
               </div>
 
-              <div class="ms-filter-row" role="tablist" aria-label="Playlist filters">
-                <button type="button" class="ms-filter-pill active" data-filter="all">All</button>
-                <button type="button" class="ms-filter-pill" data-filter="curated">Curated</button>
-                <button type="button" class="ms-filter-pill" data-filter="local">My Files</button>
-                <button type="button" class="ms-filter-pill" data-filter="favorites">Favorites</button>
-                <span class="ms-track-count" id="msTrackCountLabel">6 Tracks</span>
+              <div class="ms-url-bar">
+                <input type="url" id="msUrlInput" placeholder="Paste YouTube, Spotify Track/Album/Playlist, or MP3/WAV/OGG URL..." aria-label="Paste music URL" />
+                <button type="button" class="ms-url-btn" id="msUrlPlayBtn" title="Resolve and play URL">Play Link</button>
+                <button type="button" class="ms-url-btn secondary" id="msUrlAddPlBtn" title="Resolve and add to active playlist">+ Playlist</button>
+              </div>
+
+              <div class="ms-provider-status" id="msProviderStatusBar"></div>
+
+              <div class="ms-filter-row" role="tablist" aria-label="Music sections">
+                <button type="button" class="ms-filter-pill" data-tab="search">Search Results</button>
+                <button type="button" class="ms-filter-pill active" data-tab="playlists">Playlists</button>
+                <button type="button" class="ms-filter-pill" data-tab="recent">Recent</button>
+                <button type="button" class="ms-filter-pill" data-tab="favorites">Favorites</button>
+                <span class="ms-track-count" id="msTrackCountLabel">0 Tracks</span>
+              </div>
+
+              <!-- Personal Playlist Manager Bar -->
+              <div class="ms-playlist-manager" id="msPlaylistManager">
+                <select id="msPlaylistSelect" class="ms-pl-select" aria-label="Active playlist"></select>
+                <input type="text" id="msNewPlaylistInput" class="ms-pl-new-input" placeholder="New playlist name..." maxlength="40" />
+                <button type="button" class="ms-pl-btn" id="msCreatePlBtn" title="Create playlist">+ New</button>
+                <button type="button" class="ms-pl-btn danger" id="msDeletePlBtn" title="Delete selected playlist">Delete</button>
               </div>
 
               <div class="ms-playlist" id="msPlaylistList" role="list"></div>
@@ -536,7 +998,7 @@
       `;
       document.body.appendChild(this.overlay);
 
-      // 3. Floating Glassmorphic Mini Music Player
+      // Floating Mini Music Player
       this.miniPlayer = document.createElement("aside");
       this.miniPlayer.id = "msMiniPlayer";
       this.miniPlayer.className = "ms-mini-player";
@@ -548,12 +1010,12 @@
         </div>
         <div class="ms-mini-body">
           <button type="button" class="ms-mini-art-btn" id="msMiniExpandArtBtn" title="Open Expanded Music Studio">
-            <img id="msMiniArtwork" src="" alt="Track artwork" />
+            <img id="msMiniArtwork" src="${FALLBACK_ART_SVG}" alt="Track artwork" />
             <span class="ms-mini-eq"><i></i><i></i><i></i></span>
           </button>
           <div class="ms-mini-info" id="msMiniInfoClick" title="Open Expanded Music Studio">
-            <div class="ms-mini-title" id="msMiniTitle">Astral Reverie</div>
-            <div class="ms-mini-artist" id="msMiniArtist">Luna &amp; The Void</div>
+            <div class="ms-mini-title" id="msMiniTitle">No Track Selected</div>
+            <div class="ms-mini-artist" id="msMiniArtist">Music Studio · External</div>
           </div>
           <div class="ms-mini-controls">
             <button type="button" class="ms-mini-btn" id="msMiniPrevBtn" title="Previous">⏮</button>
@@ -570,16 +1032,23 @@
       `;
       document.body.appendChild(this.miniPlayer);
 
-      // Cache UI elements
       this.dom = {
         ambientCanvas: document.getElementById("msAmbientCanvas"),
         vizCanvas: document.getElementById("msVisualizerCanvas"),
+        mediaStage: document.getElementById("msMediaStage"),
+        artworkStage: document.getElementById("msArtworkStage"),
+        embedStage: document.getElementById("msEmbedStage"),
         artworkHalo: document.getElementById("msArtworkHalo"),
         artworkFrame: document.getElementById("msArtworkFrame"),
         mainArtwork: document.getElementById("msMainArtwork"),
-        trackGenre: document.getElementById("msTrackGenre"),
+        restrictedBanner: document.getElementById("msRestrictedBanner"),
+        restrictedMsg: document.getElementById("msRestrictedMsg"),
+        restrictedExtLink: document.getElementById("msRestrictedExtLink"),
+        trackPlatform: document.getElementById("msTrackPlatform"),
+        openSourceLink: document.getElementById("msOpenSourceLink"),
         mainTitle: document.getElementById("msMainTitle"),
         mainArtist: document.getElementById("msMainArtist"),
+        mainAddPlBtn: document.getElementById("msMainAddPlBtn"),
         mainFavBtn: document.getElementById("msMainFavBtn"),
         mainSeek: document.getElementById("msMainSeek"),
         timeCurrent: document.getElementById("msTimeCurrent"),
@@ -598,8 +1067,17 @@
         stateBadgeText: document.getElementById("msStateBadgeText"),
         searchInput: document.getElementById("msSearchInput"),
         searchClearBtn: document.getElementById("msSearchClearBtn"),
-        fileInput: document.getElementById("msFileInput"),
-        dropZone: document.getElementById("msDropZone"),
+        providerSelect: document.getElementById("msProviderSelect"),
+        searchGoBtn: document.getElementById("msSearchGoBtn"),
+        urlInput: document.getElementById("msUrlInput"),
+        urlPlayBtn: document.getElementById("msUrlPlayBtn"),
+        urlAddPlBtn: document.getElementById("msUrlAddPlBtn"),
+        providerStatusBar: document.getElementById("msProviderStatusBar"),
+        playlistManager: document.getElementById("msPlaylistManager"),
+        playlistSelect: document.getElementById("msPlaylistSelect"),
+        newPlaylistInput: document.getElementById("msNewPlaylistInput"),
+        createPlBtn: document.getElementById("msCreatePlBtn"),
+        deletePlBtn: document.getElementById("msDeletePlBtn"),
         playlistList: document.getElementById("msPlaylistList"),
         trackCountLabel: document.getElementById("msTrackCountLabel"),
         miniFill: document.getElementById("msMiniFill"),
@@ -610,7 +1088,69 @@
         miniPlayBtn: document.getElementById("msMiniPlayBtn"),
         miniMuteBtn: document.getElementById("msMiniMuteBtn"),
         miniVolume: document.getElementById("msMiniVolume"),
+        envQuickBar: document.getElementById("msEnvQuickBar"),
+        envToggleBtn: document.getElementById("msEnvToggleBtn"),
+        envPanel: document.getElementById("msEnvPanel"),
+        envCloseBtn: document.getElementById("msEnvCloseBtn"),
+        spacePosition: document.getElementById("msSpacePosition"),
+        spaceSize: document.getElementById("msSpaceSize"),
+        spaceSizeVal: document.getElementById("msSpaceSizeVal"),
+        spaceRotation: document.getElementById("msSpaceRotation"),
+        spaceRotationVal: document.getElementById("msSpaceRotationVal"),
+        spaceStars: document.getElementById("msSpaceStars"),
+        spaceStarsVal: document.getElementById("msSpaceStarsVal"),
+        spaceParticles: document.getElementById("msSpaceParticles"),
+        spaceParticlesVal: document.getElementById("msSpaceParticlesVal"),
+        spaceNebula: document.getElementById("msSpaceNebula"),
+        spaceNebulaVal: document.getElementById("msSpaceNebulaVal"),
+        spaceGlow: document.getElementById("msSpaceGlow"),
+        spaceGlowVal: document.getElementById("msSpaceGlowVal"),
+        spaceBrightness: document.getElementById("msSpaceBrightness"),
+        spaceBrightnessVal: document.getElementById("msSpaceBrightnessVal"),
+        spaceResetBtn: document.getElementById("msSpaceResetBtn"),
       };
+    }
+
+    _syncSpaceControlsUI() {
+      if (!this.dom) return;
+      const cfg = this.spaceConfig;
+      this.overlay.querySelectorAll("[data-env]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-env") === cfg.environment);
+      });
+      if (this.dom.spacePosition) this.dom.spacePosition.value = cfg.planetPosition || "edge";
+      const bindSlider = (el, valEl, val) => {
+        if (el) el.value = Number(val).toFixed(2);
+        if (valEl) valEl.textContent = Number(val).toFixed(2) + "x";
+      };
+      bindSlider(this.dom.spaceSize, this.dom.spaceSizeVal, cfg.planetSize);
+      bindSlider(this.dom.spaceRotation, this.dom.spaceRotationVal, cfg.rotationSpeed);
+      bindSlider(this.dom.spaceStars, this.dom.spaceStarsVal, cfg.starDensity);
+      bindSlider(this.dom.spaceParticles, this.dom.spaceParticlesVal, cfg.particleDensity);
+      bindSlider(this.dom.spaceNebula, this.dom.spaceNebulaVal, cfg.nebulaIntensity);
+      bindSlider(this.dom.spaceGlow, this.dom.spaceGlowVal, cfg.glowIntensity);
+      bindSlider(this.dom.spaceBrightness, this.dom.spaceBrightnessVal, cfg.bgBrightness);
+      this.overlay.setAttribute("data-space-env", cfg.environment || "moon");
+    }
+
+    _updateSpaceConfig(partial, statusText = null) {
+      this.spaceConfig = { ...this.spaceConfig, ...partial };
+      if (this.spaceRenderer) {
+        this.spaceRenderer.setConfig(partial);
+      }
+      this._saveState();
+      this._syncSpaceControlsUI();
+      if (statusText) this.onStatus(statusText);
+    }
+
+    _toggleSpacePanel(forceState = null) {
+      this.spacePanelOpen = forceState !== null ? Boolean(forceState) : !this.spacePanelOpen;
+      if (this.dom.envPanel) {
+        this.dom.envPanel.classList.toggle("open", this.spacePanelOpen);
+        this.dom.envPanel.setAttribute("aria-hidden", this.spacePanelOpen ? "false" : "true");
+      }
+      if (this.dom.envToggleBtn) {
+        this.dom.envToggleBtn.classList.toggle("active", this.spacePanelOpen);
+      }
     }
 
     _bindDOMEvents() {
@@ -623,13 +1163,13 @@
       document.getElementById("msMiniExpandArtBtn").addEventListener("click", () => this.openOverlay());
       document.getElementById("msMiniInfoClick").addEventListener("click", () => this.openOverlay());
       document.getElementById("msMiniCloseBtn").addEventListener("click", () => {
-        this.pause();
+        this.stopAll();
         this.miniVisible = false;
         this._syncTransportUI();
       });
 
       this.dom.mainPlayBtn.addEventListener("click", () => this.togglePlay());
-      document.getElementById("msMiniPlayBtn").addEventListener("click", () => this.togglePlay());
+      this.dom.miniPlayBtn.addEventListener("click", () => this.togglePlay());
       this.dom.prevBtn.addEventListener("click", () => this.prev());
       document.getElementById("msMiniPrevBtn").addEventListener("click", () => this.prev());
       this.dom.nextBtn.addEventListener("click", () => this.next(false));
@@ -637,7 +1177,7 @@
 
       this.dom.shuffleBtn.addEventListener("click", () => {
         this.shuffle = !this.shuffle;
-        this._savePrefs();
+        this._saveState();
         this._syncTransportUI();
         this.onStatus(this.shuffle ? "Shuffle enabled" : "Shuffle disabled");
       });
@@ -645,7 +1185,7 @@
       this.dom.repeatBtn.addEventListener("click", () => {
         const order = ["off", "all", "one"];
         this.repeatMode = order[(order.indexOf(this.repeatMode) + 1) % order.length];
-        this._savePrefs();
+        this._saveState();
         this._syncTransportUI();
         this.onStatus(`Repeat: ${this.repeatMode.toUpperCase()}`);
       });
@@ -655,10 +1195,20 @@
         if (cur) this.toggleFavorite(cur.id);
       });
 
-      const handleSeek = (ratio) => {
+      this.dom.mainAddPlBtn.addEventListener("click", () => {
         const cur = this.getCurrentTrack();
-        const dur = this._getEffectiveDuration(cur);
-        if (dur > 0) this.seek(ratio * dur);
+        if (cur) this.addTrackToPlaylist(cur, this.activePlaylistId);
+      });
+
+      const handleSeek = (ratio) => {
+        const adapter = this._getActiveAdapter();
+        if (!adapter) return;
+        const st = adapter.getState();
+        const cur = this.getCurrentTrack();
+        const dur = st.duration || (cur && cur.duration) || 0;
+        if (dur > 0 && st.supportsSeek) {
+          this.seek(ratio * dur);
+        }
       };
       this.dom.mainSeek.addEventListener("input", () => handleSeek(parseFloat(this.dom.mainSeek.value) / 1000));
       this.dom.miniSeek.addEventListener("input", () => handleSeek(parseFloat(this.dom.miniSeek.value) / 1000));
@@ -666,8 +1216,9 @@
       const setVol = (v) => {
         this.volume = Math.max(0, Math.min(1, Number(v)));
         if (this.volume > 0 && this.muted) this.muted = false;
-        this._applyVolumeToGain();
-        this._savePrefs();
+        const adapter = this._getActiveAdapter();
+        if (adapter) adapter.setVolume(this.volume, this.muted);
+        this._saveState();
         this._syncTransportUI();
       };
       this.dom.mainVolume.addEventListener("input", () => setVol(this.dom.mainVolume.value));
@@ -675,56 +1226,138 @@
 
       const toggleMute = () => {
         this.muted = !this.muted;
-        this._applyVolumeToGain();
-        this._savePrefs();
+        const adapter = this._getActiveAdapter();
+        if (adapter) adapter.setVolume(this.volume, this.muted);
+        this._saveState();
         this._syncTransportUI();
       };
       this.dom.mainMuteBtn.addEventListener("click", toggleMute);
       this.dom.miniMuteBtn.addEventListener("click", toggleMute);
 
+      // Search Input (local filter immediately + external YouTube/Spotify search on Enter or button)
       this.dom.searchInput.addEventListener("input", () => {
         this.searchQuery = this.dom.searchInput.value.trim();
         this.dom.searchClearBtn.classList.toggle("visible", this.searchQuery.length > 0);
-        this._renderPlaylist();
+        if (this.activeTab !== "search") this._renderTrackList();
       });
+      this.dom.searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.performExternalSearch();
+        }
+      });
+      this.dom.searchGoBtn.addEventListener("click", () => this.performExternalSearch());
       this.dom.searchClearBtn.addEventListener("click", () => {
         this.dom.searchInput.value = "";
         this.searchQuery = "";
         this.dom.searchClearBtn.classList.remove("visible");
-        this._renderPlaylist();
+        this._renderTrackList();
         this.dom.searchInput.focus();
       });
 
-      this.overlay.querySelectorAll(".ms-filter-pill[data-filter]").forEach((btn) => {
+      // Custom URL paste & resolve
+      this.dom.urlPlayBtn.addEventListener("click", () => this.resolveCustomUrl(true, false));
+      this.dom.urlAddPlBtn.addEventListener("click", () => this.resolveCustomUrl(false, true));
+      this.dom.urlInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.resolveCustomUrl(true, true);
+        }
+      });
+
+      // Section Tabs
+      this.overlay.querySelectorAll(".ms-filter-pill[data-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          this.overlay.querySelectorAll(".ms-filter-pill").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          this.activeFilter = btn.getAttribute("data-filter") || "all";
-          this._renderPlaylist();
+          this.switchTab(btn.getAttribute("data-tab") || "playlists");
         });
       });
 
-      this.dom.fileInput.addEventListener("change", (e) => {
-        if (e.target.files && e.target.files.length > 0) {
-          this.importFiles(e.target.files);
-          e.target.value = "";
+      // Personal Playlist Create / Select / Delete
+      this.dom.playlistSelect.addEventListener("change", () => {
+        this.activePlaylistId = this.dom.playlistSelect.value;
+        this._saveState();
+        this._renderTrackList();
+      });
+      this.dom.createPlBtn.addEventListener("click", () => {
+        this.createPlaylist(this.dom.newPlaylistInput.value);
+      });
+      this.dom.newPlaylistInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          this.createPlaylist(this.dom.newPlaylistInput.value);
         }
+      });
+      this.dom.deletePlBtn.addEventListener("click", () => {
+        this.deletePlaylist(this.activePlaylistId);
       });
 
-      this.dom.dropZone.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        this.dom.dropZone.classList.add("drag-over");
+      // Space Environment controls & smooth pointer parallax
+      this.overlay.addEventListener("pointermove", (e) => {
+        if (!this.isExpanded || !this.spaceRenderer) return;
+        const w = global.innerWidth || 1;
+        const h = global.innerHeight || 1;
+        const nx = (e.clientX / w - 0.5) * 2;
+        const ny = (e.clientY / h - 0.5) * 2;
+        this.spaceRenderer.setPointer(nx, ny);
       });
-      this.dom.dropZone.addEventListener("dragleave", () => {
-        this.dom.dropZone.classList.remove("drag-over");
+
+      this.overlay.querySelectorAll("[data-env]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const envId = btn.getAttribute("data-env");
+          const envMeta = global.SpaceEnvironmentRenderer
+            ? global.SpaceEnvironmentRenderer.ENVIRONMENTS.find((x) => x.id === envId)
+            : null;
+          this._updateSpaceConfig(
+            { environment: envId },
+            envMeta ? `Environment: ${envMeta.label}` : null
+          );
+        });
       });
-      this.dom.dropZone.addEventListener("drop", (e) => {
-        e.preventDefault();
-        this.dom.dropZone.classList.remove("drag-over");
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          this.importFiles(e.dataTransfer.files);
-        }
-      });
+
+      if (this.dom.envToggleBtn) {
+        this.dom.envToggleBtn.addEventListener("click", () => this._toggleSpacePanel());
+      }
+      if (this.dom.envCloseBtn) {
+        this.dom.envCloseBtn.addEventListener("click", () => this._toggleSpacePanel(false));
+      }
+      if (this.dom.spacePosition) {
+        this.dom.spacePosition.addEventListener("change", () => {
+          this._updateSpaceConfig({ planetPosition: this.dom.spacePosition.value });
+        });
+      }
+
+      const wireRange = (el, key) => {
+        if (!el) return;
+        el.addEventListener("input", () => {
+          this._updateSpaceConfig({ [key]: parseFloat(el.value) });
+        });
+      };
+      wireRange(this.dom.spaceSize, "planetSize");
+      wireRange(this.dom.spaceRotation, "rotationSpeed");
+      wireRange(this.dom.spaceStars, "starDensity");
+      wireRange(this.dom.spaceParticles, "particleDensity");
+      wireRange(this.dom.spaceNebula, "nebulaIntensity");
+      wireRange(this.dom.spaceGlow, "glowIntensity");
+      wireRange(this.dom.spaceBrightness, "bgBrightness");
+
+      if (this.dom.spaceResetBtn) {
+        this.dom.spaceResetBtn.addEventListener("click", () => {
+          const def = global.SpaceEnvironmentRenderer
+            ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
+            : {
+                environment: "moon",
+                planetSize: 1.15,
+                planetPosition: "edge",
+                bgBrightness: 1.0,
+                starDensity: 1.0,
+                particleDensity: 1.0,
+                rotationSpeed: 1.0,
+                nebulaIntensity: 1.0,
+                glowIntensity: 1.0,
+              };
+          this._updateSpaceConfig(def, "Space environment reset to defaults");
+        });
+      }
 
       document.addEventListener("keydown", (e) => {
         const tag = (e.target && e.target.tagName) || "";
@@ -740,11 +1373,22 @@
       });
     }
 
+    switchTab(tabName) {
+      this.activeTab = tabName;
+      this.overlay.querySelectorAll(".ms-filter-pill[data-tab]").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-tab") === tabName);
+      });
+      this.dom.playlistManager.style.display = tabName === "playlists" ? "flex" : "none";
+      this._renderProviderBanner();
+      this._renderTrackList();
+    }
+
     openOverlay() {
       this.isExpanded = true;
       this.overlay.classList.add("open");
       this.overlay.setAttribute("aria-hidden", "false");
       if (this.navBtn) this.navBtn.classList.add("active");
+      this._syncEmbedStagePosition();
       this._syncTransportUI();
     }
 
@@ -753,9 +1397,10 @@
       this.overlay.classList.remove("open");
       this.overlay.setAttribute("aria-hidden", "true");
       if (this.navBtn) this.navBtn.classList.remove("active");
-      if (this.isPlaying || this.currentTime > 0) {
+      if (this.currentTrackId) {
         this.miniVisible = true;
       }
+      this._syncEmbedStagePosition();
       this._syncTransportUI();
     }
 
@@ -767,364 +1412,438 @@
       }
     }
 
+    _syncEmbedStagePosition() {
+      // Never use display:none on active YouTube/Spotify embeds so playback persists in Mini Player mode.
+      const cur = this.getCurrentTrack();
+      const isEmbed = Boolean(cur && (cur.provider === "youtube" || cur.provider === "spotify") && cur.available !== false);
+      this.dom.artworkStage.style.display = isEmbed ? "none" : "grid";
+      this.dom.embedStage.style.display = isEmbed ? "block" : "none";
+      this.overlay.classList.toggle("ms-minimized-embed", !this.isExpanded && isEmbed && this.isPlaying);
+    }
+
     getCurrentTrack() {
-      return this.tracks[this.currentIndex] || null;
+      return this.currentTrackId ? (this.trackRefs[this.currentTrackId] || null) : null;
     }
 
-    _getEffectiveDuration(track) {
-      if (!track) return 0;
-      if (track.sourceType === "curated") return Number(track.duration) || 180;
-      return Number.isFinite(this.htmlAudio.duration) && this.htmlAudio.duration > 0
-        ? this.htmlAudio.duration
-        : (Number(track.duration) || 0);
+    _getActiveAdapter() {
+      const cur = this.getCurrentTrack();
+      return cur ? this.registry.get(cur.provider) : null;
     }
 
-    importFiles(fileList) {
-      const files = Array.from(fileList).filter((f) =>
-        (f.type && f.type.startsWith("audio/")) || /\.(mp3|wav|ogg|flac|m4a|aac|webm)$/i.test(f.name)
-      );
-      if (files.length === 0) {
-        this.onStatus("No supported audio files selected");
+    async performExternalSearch() {
+      const q = this.dom.searchInput.value.trim();
+      this.searchQuery = q;
+      if (!q) {
+        this.onStatus("Enter a song title or artist name to search");
         return;
       }
-      let firstAddedIdx = -1;
-      files.forEach((file, i) => {
-        const cleanName = file.name.replace(/\.[^/.]+$/, "").replace(/_/g, " ");
-        let artist = "Personal Library";
-        let title = cleanName;
-        if (cleanName.includes(" - ")) {
-          const parts = cleanName.split(" - ");
-          artist = parts[0].trim() || artist;
-          title = parts.slice(1).join(" - ").trim() || title;
+      this.switchTab("search");
+      this.dom.playlistList.innerHTML = `<div class="ms-empty-state">Searching external providers...</div>`;
+      try {
+        const provider = this.dom.providerSelect.value || "all";
+        const url = `/api/music/search?q=${encodeURIComponent(q)}&provider=${encodeURIComponent(provider)}`;
+        const res = await fetch(url, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Search failed");
+        this.searchResults = Array.isArray(data.results) ? data.results : [];
+        this.searchWarnings = Array.isArray(data.warnings) ? data.warnings : [];
+        if (data.provider_status) this.providerCaps = data.provider_status;
+        for (const t of this.searchResults) {
+          this.trackRefs[t.id] = { ...(this.trackRefs[t.id] || {}), ...t };
         }
-        const palette = ["#050919", "#8c6aff", "#e1e7ff"];
-        const trackIdx = this.tracks.length;
-        this.tracks.push({
-          id: `local_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 7)}`,
-          title,
-          artist,
-          album: "Imported Track",
-          genre: "Local Audio",
-          duration: 0,
-          src: URL.createObjectURL(file),
-          sourceType: "local",
-          palette,
-          artwork: generateCoverDataUrl(title, artist, palette, trackIdx + 7),
-        });
-        if (firstAddedIdx === -1) firstAddedIdx = trackIdx;
-      });
-      this._renderPlaylist();
-      if (firstAddedIdx >= 0) {
-        this.selectTrack(firstAddedIdx, true);
+        this._saveState();
+        this._renderProviderBanner();
+        this._renderTrackList();
+      } catch (err) {
+        this.searchWarnings = [err.message || "External search failed"];
+        this._renderProviderBanner();
+        this._renderTrackList();
       }
-      this.onStatus(`Added ${files.length} track${files.length > 1 ? "s" : ""} to Music Studio`);
     }
 
-    removeLocalTrack(trackId) {
-      const idx = this.tracks.findIndex((t) => t.id === trackId);
-      if (idx < 0 || this.tracks[idx].sourceType !== "local") return;
-      const removed = this.tracks[idx];
-      if (removed.src && removed.src.startsWith("blob:")) {
-        URL.revokeObjectURL(removed.src);
+    async resolveCustomUrl(autoPlay = true, addToActivePlaylist = false) {
+      const rawUrl = this.dom.urlInput.value.trim();
+      if (!rawUrl) {
+        this.onStatus("Paste a YouTube, Spotify, or direct MP3/WAV/OGG link");
+        return;
       }
-      const wasCurrent = idx === this.currentIndex;
-      this.tracks.splice(idx, 1);
-      if (this.tracks.length === 0) return;
-      if (wasCurrent) {
-        this.currentIndex = Math.min(idx, this.tracks.length - 1);
-        this.currentTime = 0;
-        if (this.isPlaying) {
-          this.play();
+      this.dom.urlPlayBtn.disabled = true;
+      try {
+        const res = await fetch("/api/music/resolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: rawUrl }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.track) {
+          throw new Error(data.error || "Could not recognize external music link");
         }
-      } else if (idx < this.currentIndex) {
-        this.currentIndex--;
+        const track = data.track;
+        this.trackRefs[track.id] = track;
+        if (addToActivePlaylist) {
+          this.addTrackToPlaylist(track, this.activePlaylistId, true);
+        } else {
+          this._saveState();
+        }
+        this.dom.urlInput.value = "";
+        if (autoPlay) {
+          this.playTrack(track);
+        } else {
+          this._renderTrackList();
+          this.onStatus(`Added "${track.title}" (${track.sourceLabel})`);
+        }
+      } catch (err) {
+        this.onStatus(err.message || "Unsupported or unreachable music URL");
+      } finally {
+        this.dom.urlPlayBtn.disabled = false;
       }
-      this._renderTrackInfo();
-      this._renderPlaylist();
+    }
+
+    createPlaylist(name) {
+      const clean = (name || "").trim();
+      if (!clean) {
+        this.onStatus("Enter a playlist name first");
+        return;
+      }
+      const pl = { id: uid("pl"), name: clean, trackIds: [] };
+      this.playlists.push(pl);
+      this.activePlaylistId = pl.id;
+      this.dom.newPlaylistInput.value = "";
+      this._saveState();
+      this._renderPlaylistBar();
+      this._renderTrackList();
+      this.onStatus(`Created playlist "${clean}"`);
+    }
+
+    deletePlaylist(plId) {
+      if (this.playlists.length <= 1) {
+        this.onStatus("At least one playlist must remain");
+        return;
+      }
+      const idx = this.playlists.findIndex((p) => p.id === plId);
+      if (idx < 0) return;
+      const removedName = this.playlists[idx].name;
+      this.playlists.splice(idx, 1);
+      this.activePlaylistId = this.playlists[Math.max(0, idx - 1)].id;
+      this._saveState();
+      this._renderPlaylistBar();
+      this._renderTrackList();
+      this.onStatus(`Deleted playlist "${removedName}"`);
+    }
+
+    addTrackToPlaylist(track, playlistId, silent = false) {
+      if (!track || !track.id) return;
+      this.trackRefs[track.id] = track;
+      const pl = this.playlists.find((p) => p.id === playlistId) || this.playlists[0];
+      if (!pl) return;
+      if (!pl.trackIds.includes(track.id)) {
+        pl.trackIds.push(track.id);
+        this._saveState();
+        if (this.activeTab === "playlists") this._renderTrackList();
+        if (!silent) this.onStatus(`Added "${track.title}" to "${pl.name}"`);
+      } else if (!silent) {
+        this.onStatus(`Already in "${pl.name}"`);
+      }
+    }
+
+    removeTrackFromSection(trackId) {
+      if (this.activeTab === "playlists") {
+        const pl = this.playlists.find((p) => p.id === this.activePlaylistId);
+        if (pl) {
+          pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
+          this._saveState();
+          this._renderTrackList();
+        }
+      } else if (this.activeTab === "recent") {
+        this.recentIds = this.recentIds.filter((id) => id !== trackId);
+        this._saveState();
+        this._renderTrackList();
+      }
     }
 
     toggleFavorite(trackId) {
+      if (!trackId) return;
       if (this.favorites.has(trackId)) {
         this.favorites.delete(trackId);
       } else {
         this.favorites.add(trackId);
       }
-      this._savePrefs();
+      this._saveState();
       this._renderTrackInfo();
-      this._renderPlaylist();
+      this._renderTrackList();
     }
 
-    selectTrack(index, autoPlay = true) {
-      if (index < 0 || index >= this.tracks.length) return;
-      this.currentIndex = index;
-      this.currentTime = 0;
-      this.nextStepSec = 0;
-      this.stepCounter = 0;
-      this._stopAllSynthVoices();
-      this.htmlAudio.pause();
-      this.htmlAudio.currentTime = 0;
-      if (autoPlay) {
-        this.play();
-      } else {
-        this._renderTrackInfo();
-        this._renderPlaylist();
-        this._syncTransportUI();
+    _recordRecent(trackId) {
+      this.recentIds = [trackId, ...this.recentIds.filter((id) => id !== trackId)].slice(0, 30);
+    }
+
+    playTrack(track) {
+      if (!track || !track.id) return;
+      this.trackRefs[track.id] = track;
+      const adapter = this.registry.get(track.provider);
+      if (!adapter) {
+        this.onStatus(`No playback adapter for provider "${track.provider}"`);
+        return;
       }
-    }
 
-    play() {
-      const cur = this.getCurrentTrack();
-      if (!cur) return;
-      const ctx = this._ensureAudioGraph();
-      this.isPlaying = true;
+      // Stop all other adapters cleanly before starting the new source
+      for (const other of this.registry.list()) {
+        if (other.id !== adapter.id) other.stop();
+      }
+
+      this.currentTrackId = track.id;
       this.miniVisible = true;
-      this.lastTickMs = performance.now();
+      this._recordRecent(track.id);
+      this._saveState();
+      this._renderTrackInfo();
+      this._renderTrackList();
+      this._syncEmbedStagePosition();
 
-      if (cur.sourceType === "curated") {
-        this.htmlAudio.pause();
-        if (ctx) {
-          this.nextStepSec = ctx.currentTime + 0.03;
-          this.stepCounter = Math.floor(this.currentTime / (60 / (cur.bpm || 70)));
-        }
-      } else if (cur.src) {
-        this._stopAllSynthVoices();
-        if (this.htmlAudio.dataset.trackId !== cur.id) {
-          this.htmlAudio.dataset.trackId = cur.id;
-          this.htmlAudio.src = cur.src;
-        }
-        if (Math.abs(this.htmlAudio.currentTime - this.currentTime) > 0.35) {
-          this.htmlAudio.currentTime = this.currentTime;
-        }
-        this.htmlAudio.play().catch(() => {});
+      if (track.available === false) {
+        this.isPlaying = false;
+        this._syncTransportUI();
+        this.onStatus(track.restrictedReason || "Track unavailable");
+        return;
       }
 
-      this._renderTrackInfo();
-      this._renderPlaylist();
+      this.isPlaying = track.provider !== "spotify";
+      adapter.play(track, 0, { volume: this.volume, muted: this.muted });
       this._syncTransportUI();
     }
 
-    pause() {
+    playCurrentTrack() {
+      const cur = this.getCurrentTrack();
+      if (cur) this.playTrack(cur);
+    }
+
+    stopAll() {
       this.isPlaying = false;
-      this._stopAllSynthVoices();
-      this.htmlAudio.pause();
+      for (const adapter of this.registry.list()) {
+        adapter.stop();
+      }
       this._syncTransportUI();
-      this._renderPlaylist();
+      this._renderTrackList();
     }
 
     togglePlay() {
-      if (this.isPlaying) {
-        this.pause();
-      } else {
-        this.play();
+      const cur = this.getCurrentTrack();
+      if (!cur) {
+        const list = this._getVisibleTracks();
+        if (list.length > 0) this.playTrack(list[0]);
+        else this.onStatus("Search or paste a YouTube, Spotify, or audio link first");
+        return;
       }
+      const adapter = this._getActiveAdapter();
+      if (!adapter) return;
+      if (this.isPlaying) {
+        adapter.pause();
+        this.isPlaying = false;
+      } else {
+        if (cur.available === false) {
+          this.onStatus(cur.restrictedReason || "Track restricted or unavailable");
+          return;
+        }
+        adapter.resume();
+        this.isPlaying = true;
+      }
+      this._syncTransportUI();
+      this._renderTrackList();
     }
 
-    seek(targetSec) {
-      const cur = this.getCurrentTrack();
-      if (!cur) return;
-      const dur = this._getEffectiveDuration(cur);
-      const clamped = Math.max(0, Math.min(dur || 0, targetSec));
-      this.currentTime = clamped;
-      if (cur.sourceType === "curated") {
-        const beatDur = 60 / (cur.bpm || 70);
-        this.stepCounter = Math.floor(clamped / beatDur);
-      } else if (this.htmlAudio.src) {
-        this.htmlAudio.currentTime = clamped;
-      }
-      this._updateProgressUI();
+    seek(sec) {
+      const adapter = this._getActiveAdapter();
+      if (adapter) adapter.seek(sec);
+    }
+
+    _getPlaybackQueue() {
+      const pl = this.playlists.find((p) => p.id === this.activePlaylistId);
+      const plTracks = pl ? pl.trackIds.map((id) => this.trackRefs[id]).filter(Boolean) : [];
+      if (plTracks.length > 0) return plTracks;
+      return this.recentIds.map((id) => this.trackRefs[id]).filter(Boolean);
     }
 
     next(fromEnded = false) {
-      if (this.tracks.length === 0) return;
-      if (this.shuffle && this.tracks.length > 1) {
-        let nextIdx = this.currentIndex;
-        while (nextIdx === this.currentIndex) {
-          nextIdx = Math.floor(Math.random() * this.tracks.length);
+      const queue = this._getPlaybackQueue();
+      if (queue.length === 0) return;
+      const curIdx = queue.findIndex((t) => t.id === this.currentTrackId);
+      if (this.shuffle && queue.length > 1) {
+        let pick = curIdx;
+        while (pick === curIdx) {
+          pick = Math.floor(Math.random() * queue.length);
         }
-        this.selectTrack(nextIdx, true);
+        this.playTrack(queue[pick]);
         return;
       }
-      const nextIdx = this.currentIndex + 1;
-      if (nextIdx >= this.tracks.length) {
+      const nextIdx = curIdx + 1;
+      if (nextIdx >= queue.length) {
         if (fromEnded && this.repeatMode === "off") {
-          this.pause();
-          this.seek(0);
+          this.stopAll();
           return;
         }
-        this.selectTrack(0, true);
+        this.playTrack(queue[0]);
       } else {
-        this.selectTrack(nextIdx, true);
+        this.playTrack(queue[nextIdx]);
       }
     }
 
     prev() {
-      if (this.tracks.length === 0) return;
-      if (this.currentTime > 4) {
+      const queue = this._getPlaybackQueue();
+      if (queue.length === 0) return;
+      const adapter = this._getActiveAdapter();
+      const curSec = adapter ? adapter.getState().currentTime : 0;
+      if (curSec > 4) {
         this.seek(0);
         return;
       }
-      const prevIdx = (this.currentIndex - 1 + this.tracks.length) % this.tracks.length;
-      this.selectTrack(prevIdx, true);
+      const curIdx = queue.findIndex((t) => t.id === this.currentTrackId);
+      const prevIdx = (curIdx <= 0 ? queue.length - 1 : curIdx - 1);
+      this.playTrack(queue[prevIdx]);
     }
 
-    _stopAllSynthVoices() {
-      if (!this.audioCtx) return;
-      const t = this.audioCtx.currentTime;
-      for (const v of this.synthVoices) {
-        try {
-          v.gain.gain.cancelScheduledValues(t);
-          v.gain.gain.setTargetAtTime(0.0001, t, 0.08);
-          v.osc.stop(t + 0.35);
-        } catch (_) {}
+    _getVisibleTracks() {
+      let base = [];
+      if (this.activeTab === "search") {
+        base = this.searchResults;
+      } else if (this.activeTab === "playlists") {
+        const pl = this.playlists.find((p) => p.id === this.activePlaylistId);
+        base = pl ? pl.trackIds.map((id) => this.trackRefs[id]).filter(Boolean) : [];
+      } else if (this.activeTab === "recent") {
+        base = this.recentIds.map((id) => this.trackRefs[id]).filter(Boolean);
+      } else if (this.activeTab === "favorites") {
+        base = Array.from(this.favorites).map((id) => this.trackRefs[id]).filter(Boolean);
       }
-      this.synthVoices = [];
-    }
 
-    _scheduleSynthBeat(track) {
-      if (!this.audioCtx || !this.masterGain || !track) return;
-      const ctx = this.audioCtx;
-      const now = ctx.currentTime;
-      const beatDur = 60 / (track.bpm || 70);
-
-      while (this.nextStepSec < now + 0.16) {
-        const step = this.stepCounter;
-        const when = Math.max(now, this.nextStepSec);
-        const barIdx = Math.floor(step / 4) % track.chords.length;
-        const chord = track.chords[barIdx];
-
-        // Trigger lush stereo-detuned pad chord + warm sub-bass on downbeat of every 4-beat bar
-        if (step % 4 === 0) {
-          const padDur = beatDur * 4.2;
-          chord.forEach((freq, idx) => {
-            const osc = ctx.createOscillator();
-            const filter = ctx.createBiquadFilter();
-            const gain = ctx.createGain();
-            osc.type = idx === 0 ? "triangle" : "sine";
-            osc.frequency.setValueAtTime(freq, when);
-            osc.detune.setValueAtTime((idx % 2 === 0 ? 1 : -1) * 6, when);
-
-            filter.type = "lowpass";
-            filter.frequency.setValueAtTime(620, when);
-            filter.frequency.exponentialRampToValueAtTime(1650, when + padDur * 0.45);
-            filter.frequency.exponentialRampToValueAtTime(520, when + padDur);
-
-            gain.gain.setValueAtTime(0.0001, when);
-            gain.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.065, when + beatDur * 0.85);
-            gain.gain.exponentialRampToValueAtTime(0.0001, when + padDur);
-
-            osc.connect(filter);
-            filter.connect(gain);
-            gain.connect(this.masterGain);
-            if (this.delayNode) gain.connect(this.delayNode);
-            osc.start(when);
-            osc.stop(when + padDur + 0.05);
-            this.synthVoices.push({ osc, gain });
-          });
-
-          // Deep warm sub-octave anchor
-          const subOsc = ctx.createOscillator();
-          const subGain = ctx.createGain();
-          subOsc.type = "sine";
-          subOsc.frequency.setValueAtTime(chord[0] * 0.5, when);
-          subGain.gain.setValueAtTime(0.0001, when);
-          subGain.gain.linearRampToValueAtTime(0.16, when + 0.35);
-          subGain.gain.exponentialRampToValueAtTime(0.0001, when + beatDur * 4.0);
-          subOsc.connect(subGain);
-          subGain.connect(this.masterGain);
-          subOsc.start(when);
-          subOsc.stop(when + beatDur * 4.05);
-          this.synthVoices.push({ osc: subOsc, gain: subGain });
-        }
-
-        // Delicate crystalline shimmer arpeggio pluck every beat
-        if (step % 2 === 0 || step % 3 === 1) {
-          const arpNote = track.arp[step % track.arp.length];
-          const pOsc = ctx.createOscillator();
-          const pGain = ctx.createGain();
-          pOsc.type = "sine";
-          pOsc.frequency.setValueAtTime(arpNote, when);
-          pGain.gain.setValueAtTime(0.0001, when);
-          pGain.gain.linearRampToValueAtTime(0.048, when + 0.025);
-          pGain.gain.exponentialRampToValueAtTime(0.0001, when + beatDur * 1.45);
-          pOsc.connect(pGain);
-          pGain.connect(this.masterGain);
-          if (this.delayNode) pGain.connect(this.delayNode);
-          pOsc.start(when);
-          pOsc.stop(when + beatDur * 1.5);
-          this.synthVoices.push({ osc: pOsc, gain: pGain });
-        }
-
-        if (this.synthVoices.length > 48) {
-          this.synthVoices.splice(0, this.synthVoices.length - 48);
-        }
-        this.stepCounter++;
-        this.nextStepSec += beatDur;
-      }
-    }
-
-    _getFilteredTracks() {
       const q = this.searchQuery.toLowerCase();
-      return this.tracks
-        .map((t, idx) => ({ track: t, idx }))
-        .filter(({ track }) => {
-          if (this.activeFilter === "curated" && track.sourceType !== "curated") return false;
-          if (this.activeFilter === "local" && track.sourceType !== "local") return false;
-          if (this.activeFilter === "favorites" && !this.favorites.has(track.id)) return false;
-          if (!q) return true;
-          const hay = `${track.title} ${track.artist} ${track.album} ${track.genre}`.toLowerCase();
-          return hay.includes(q);
-        });
+      if (!q || this.activeTab === "search") return base;
+      return base.filter((t) =>
+        `${t.title} ${t.artist} ${t.album} ${t.sourceLabel}`.toLowerCase().includes(q)
+      );
+    }
+
+    _renderProviderBanner() {
+      const el = this.dom.providerStatusBar;
+      if (!el) return;
+      if (this.activeTab === "search" && this.searchWarnings.length > 0) {
+        el.innerHTML = `<span class="ms-warn-pill">${escapeHtml(this.searchWarnings[0])}</span>`;
+        el.style.display = "block";
+        return;
+      }
+      const yt = this.providerCaps.youtube_search ? "YT Search Ready" : "YT URLs Ready";
+      const sp = this.providerCaps.spotify_search ? "Spotify Search Ready" : "Spotify Embeds Ready";
+      el.innerHTML = `<span class="ms-cap-pill">${yt}</span><span class="ms-cap-pill">${sp}</span><span class="ms-cap-pill">MP3 / WAV / OGG</span>`;
+      el.style.display = "flex";
+    }
+
+    _renderPlaylistBar() {
+      const sel = this.dom.playlistSelect;
+      sel.innerHTML = this.playlists
+        .map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === this.activePlaylistId ? "selected" : ""}>${escapeHtml(p.name)} (${p.trackIds.length})</option>`)
+        .join("");
+      this.dom.deletePlBtn.disabled = this.playlists.length <= 1;
     }
 
     _renderTrackInfo() {
       const cur = this.getCurrentTrack();
-      if (!cur) return;
-      const isFav = this.favorites.has(cur.id);
-      this.dom.mainArtwork.src = cur.artwork;
-      this.dom.miniArtwork.src = cur.artwork;
-      this.dom.mainTitle.textContent = cur.title;
-      this.dom.miniTitle.textContent = cur.title;
-      this.dom.mainArtist.textContent = `${cur.artist} · ${cur.album}`;
-      this.dom.miniArtist.textContent = cur.artist;
-      this.dom.trackGenre.textContent = cur.genre.toUpperCase();
-      this.dom.mainFavBtn.textContent = isFav ? "♥" : "♡";
-      this.dom.mainFavBtn.classList.toggle("active", isFav);
-
-      const accent = (cur.palette && cur.palette[1]) || "#8a68ff";
-      this.dom.artworkHalo.style.background = `radial-gradient(circle, ${accent}55 0%, rgba(18, 24, 58, 0.25) 55%, rgba(0,0,0,0) 75%)`;
-      this._updateProgressUI();
-    }
-
-    _renderPlaylist() {
-      const items = this._getFilteredTracks();
-      const list = this.dom.playlistList;
-      this.dom.trackCountLabel.textContent = `${items.length} Track${items.length === 1 ? "" : "s"}`;
-
-      if (items.length === 0) {
-        list.innerHTML = `<div class="ms-empty-state">No tracks match your filter or search.</div>`;
+      if (!cur) {
+        this.dom.mainArtwork.src = FALLBACK_ART_SVG;
+        this.dom.miniArtwork.src = FALLBACK_ART_SVG;
+        this.dom.mainTitle.textContent = "Select or Paste an External Track";
+        this.dom.miniTitle.textContent = "No Track Selected";
+        this.dom.mainArtist.textContent = "YouTube · Spotify Embed · Direct MP3/WAV/OGG Stream";
+        this.dom.miniArtist.textContent = "Music Studio · External";
+        this.dom.trackPlatform.textContent = "EXTERNAL MUSIC";
+        this.dom.openSourceLink.style.display = "none";
+        this.dom.restrictedBanner.classList.remove("visible");
+        this.dom.mainFavBtn.textContent = "♡";
+        this.dom.mainFavBtn.classList.remove("active");
+        this._syncEmbedStagePosition();
         return;
       }
 
-      list.innerHTML = items
-        .map(({ track, idx }) => {
-          const isActive = idx === this.currentIndex;
-          const isFav = this.favorites.has(track.id);
-          const durText = track.duration > 0 ? formatTime(track.duration) : "--:--";
+      const art = cur.thumbnail || FALLBACK_ART_SVG;
+      const isFav = this.favorites.has(cur.id);
+      this.dom.mainArtwork.src = art;
+      this.dom.miniArtwork.src = art;
+      this.dom.mainArtwork.onerror = () => { this.dom.mainArtwork.src = FALLBACK_ART_SVG; };
+      this.dom.miniArtwork.onerror = () => { this.dom.miniArtwork.src = FALLBACK_ART_SVG; };
+
+      this.dom.mainTitle.textContent = cur.title || "Untitled Track";
+      this.dom.miniTitle.textContent = cur.title || "Untitled Track";
+      this.dom.mainArtist.textContent = `${cur.artist || "External Artist"}${cur.album ? " · " + cur.album : ""}`;
+      this.dom.miniArtist.textContent = `${cur.artist || "External"} · ${cur.sourceLabel || cur.provider}`;
+      this.dom.trackPlatform.textContent = (cur.sourceLabel || cur.provider || "EXTERNAL").toUpperCase();
+      this.dom.trackPlatform.dataset.provider = cur.provider || "";
+
+      if (cur.externalUrl) {
+        this.dom.openSourceLink.href = cur.externalUrl;
+        this.dom.openSourceLink.style.display = "inline-flex";
+      } else {
+        this.dom.openSourceLink.style.display = "none";
+      }
+
+      if (cur.available === false || cur.restrictedReason) {
+        this.dom.restrictedMsg.textContent = cur.restrictedReason || "Track restricted or unavailable.";
+        this.dom.restrictedExtLink.href = cur.externalUrl || "#";
+        this.dom.restrictedExtLink.style.display = cur.externalUrl ? "inline-flex" : "none";
+        this.dom.restrictedBanner.classList.add("visible");
+      } else {
+        this.dom.restrictedBanner.classList.remove("visible");
+      }
+
+      this.dom.mainFavBtn.textContent = isFav ? "♥" : "♡";
+      this.dom.mainFavBtn.classList.toggle("active", isFav);
+      this._syncEmbedStagePosition();
+      this._updateProgressUI();
+    }
+
+    _renderTrackList() {
+      this._renderPlaylistBar();
+      const tracks = this._getVisibleTracks();
+      const list = this.dom.playlistList;
+      this.dom.trackCountLabel.textContent = `${tracks.length} Track${tracks.length === 1 ? "" : "s"}`;
+
+      if (tracks.length === 0) {
+        const emptyMsgs = {
+          search: "Enter a song/artist above and click Search, or paste a YouTube/Spotify/MP3 URL.",
+          playlists: "This playlist is empty. Paste a YouTube, Spotify, or MP3 URL and click + Playlist.",
+          recent: "No recently played external tracks yet.",
+          favorites: "Click ♥ on any track to save it to Favorites.",
+        };
+        list.innerHTML = `<div class="ms-empty-state">${emptyMsgs[this.activeTab] || "No tracks found."}</div>`;
+        return;
+      }
+
+      const canRemove = this.activeTab === "playlists" || this.activeTab === "recent";
+      list.innerHTML = tracks
+        .map((t, idx) => {
+          const isActive = t.id === this.currentTrackId;
+          const isFav = this.favorites.has(t.id);
+          const isUnavail = t.available === false;
+          const durText = t.duration > 0 ? formatTime(t.duration) : (t.provider === "spotify" ? "Embed" : "--:--");
+          const art = t.thumbnail || FALLBACK_ART_SVG;
+          const remHtml = canRemove
+            ? `<button type="button" class="ms-item-del" data-rem-id="${escapeHtml(t.id)}" title="Remove">✕</button>`
+            : "";
+          const badge = escapeHtml(t.sourceLabel || t.provider || "URL");
           return `
-            <div class="ms-track-item ${isActive ? "active" : ""} ${isActive && this.isPlaying ? "playing" : ""}" data-idx="${idx}" role="listitem">
+            <div class="ms-track-item ${isActive ? "active" : ""} ${isActive && this.isPlaying ? "playing" : ""} ${isUnavail ? "unavailable" : ""}" data-tid="${escapeHtml(t.id)}" role="listitem">
               <div class="ms-track-idx">
                 <span class="ms-idx-num">${idx + 1}</span>
                 <span class="ms-eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
               </div>
-              <img class="ms-item-art" src="${track.artwork}" alt="" />
+              <img class="ms-item-art" src="${escapeHtml(art)}" alt="" onerror="this.src='${FALLBACK_ART_SVG}'" />
               <div class="ms-item-meta">
-                <div class="ms-item-title">${escapeHtml(track.title)}</div>
-                <div class="ms-item-sub">${escapeHtml(track.artist)} · ${escapeHtml(track.album)}</div>
+                <div class="ms-item-title">${escapeHtml(t.title)}</div>
+                <div class="ms-item-sub">
+                  <span class="ms-src-tag p-${escapeHtml(t.provider)}">${badge}</span>
+                  <span>${escapeHtml(t.artist)}${isUnavail ? " · Restricted" : ""}</span>
+                </div>
               </div>
               <div class="ms-item-right">
-                <button type="button" class="ms-item-fav ${isFav ? "active" : ""}" data-fav-id="${track.id}" title="Favorite">${isFav ? "♥" : "♡"}</button>
+                <button type="button" class="ms-item-addpl" data-addpl-id="${escapeHtml(t.id)}" title="Add to active playlist">+</button>
+                <button type="button" class="ms-item-fav ${isFav ? "active" : ""}" data-fav-id="${escapeHtml(t.id)}" title="Favorite">${isFav ? "♥" : "♡"}</button>
                 <span class="ms-item-dur">${durText}</span>
-                ${track.sourceType === "local" ? `<button type="button" class="ms-item-del" data-del-id="${track.id}" title="Remove track">✕</button>` : ""}
+                ${remHtml}
               </div>
             </div>
           `;
@@ -1133,23 +1852,30 @@
 
       list.querySelectorAll(".ms-track-item").forEach((el) => {
         el.addEventListener("click", (e) => {
+          const addBtn = e.target.closest("[data-addpl-id]");
+          if (addBtn) {
+            e.stopPropagation();
+            const t = this.trackRefs[addBtn.getAttribute("data-addpl-id")];
+            if (t) this.addTrackToPlaylist(t, this.activePlaylistId);
+            return;
+          }
           const favBtn = e.target.closest("[data-fav-id]");
           if (favBtn) {
             e.stopPropagation();
             this.toggleFavorite(favBtn.getAttribute("data-fav-id"));
             return;
           }
-          const delBtn = e.target.closest("[data-del-id]");
-          if (delBtn) {
+          const remBtn = e.target.closest("[data-rem-id]");
+          if (remBtn) {
             e.stopPropagation();
-            this.removeLocalTrack(delBtn.getAttribute("data-del-id"));
+            this.removeTrackFromSection(remBtn.getAttribute("data-rem-id"));
             return;
           }
-          const idx = parseInt(el.getAttribute("data-idx"), 10);
-          if (idx === this.currentIndex) {
+          const tid = el.getAttribute("data-tid");
+          if (tid === this.currentTrackId) {
             this.togglePlay();
-          } else {
-            this.selectTrack(idx, true);
+          } else if (this.trackRefs[tid]) {
+            this.playTrack(this.trackRefs[tid]);
           }
         });
       });
@@ -1161,7 +1887,7 @@
       this.dom.miniPlayBtn.textContent = this.isPlaying ? "❚❚" : "▶";
       this.dom.artworkFrame.classList.toggle("playing", this.isPlaying);
       this.dom.playStateBadge.classList.toggle("playing", this.isPlaying);
-      this.dom.stateBadgeText.textContent = this.isPlaying ? "Playing" : "Paused";
+      this.dom.stateBadgeText.textContent = this.isPlaying ? "Playing" : "Standby";
 
       this.dom.shuffleBtn.classList.toggle("active", this.shuffle);
       this.dom.repeatBtn.classList.toggle("active", this.repeatMode !== "off");
@@ -1183,42 +1909,34 @@
     }
 
     _updateProgressUI() {
+      const adapter = this._getActiveAdapter();
       const cur = this.getCurrentTrack();
-      const dur = this._getEffectiveDuration(cur);
-      const ratio = dur > 0 ? Math.max(0, Math.min(1, this.currentTime / dur)) : 0;
+      const st = adapter ? adapter.getState() : { currentTime: 0, duration: 0 };
+      const dur = st.duration || (cur && cur.duration) || 0;
+      const pos = Math.max(0, st.currentTime || 0);
+      const ratio = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
       const val = Math.round(ratio * 1000);
       this.dom.mainSeek.value = val;
       this.dom.miniSeek.value = val;
       this.dom.miniFill.style.width = (ratio * 100).toFixed(2) + "%";
       this.dom.mainSeek.style.setProperty("--seek-pct", (ratio * 100).toFixed(2) + "%");
-      this.dom.timeCurrent.textContent = formatTime(this.currentTime);
+      this.dom.timeCurrent.textContent = formatTime(pos);
       this.dom.timeTotal.textContent = dur > 0 ? formatTime(dur) : "--:--";
     }
 
     _renderVisualizers(tNow) {
       if (!this.isExpanded) return;
-
-      // Read live audio spectrum or idle gentle cosine shimmer when paused
       const bins = 48;
       let energySum = 0;
-      if (this.analyser && this.freqData && this.isPlaying) {
-        this.analyser.getByteFrequencyData(this.freqData);
-        for (let i = 0; i < bins; i++) {
-          const idx = Math.min(this.freqData.length - 1, Math.floor((i / bins) * (this.freqData.length * 0.78)));
-          const v = this.freqData[idx] / 255.0;
-          this.specPeaks[i] += (v - this.specPeaks[i]) * 0.28;
-          energySum += this.specPeaks[i];
-        }
-      } else {
-        for (let i = 0; i < bins; i++) {
-          const idle = 0.04 + 0.03 * Math.sin(tNow * 1.4 + i * 0.35);
-          this.specPeaks[i] += (idle - this.specPeaks[i]) * 0.12;
-          energySum += this.specPeaks[i];
-        }
+      for (let i = 0; i < bins; i++) {
+        const wave = this.isPlaying
+          ? 0.25 + 0.52 * (0.5 + 0.5 * Math.sin(tNow * (3.2 + (i % 5) * 0.7) + i * 0.42)) * (0.6 + 0.4 * Math.cos(tNow * 2.1 - i * 0.25))
+          : 0.04 + 0.03 * Math.sin(tNow * 1.4 + i * 0.35);
+        this.specPeaks[i] += (wave - this.specPeaks[i]) * (this.isPlaying ? 0.22 : 0.12);
+        energySum += this.specPeaks[i];
       }
       const avgEnergy = energySum / bins;
 
-      // 1. Crisp Spectrum Visualizer inside Expanded Dashboard
       const vc = this.dom.vizCanvas;
       const vctx = vc.getContext("2d");
       const vw = vc.width;
@@ -1239,60 +1957,31 @@
         const x = i * (barW + barGap);
         const y = vh - bh;
         vctx.beginPath();
-        if (vctx.roundRect) {
-          vctx.roundRect(x, y, barW, bh, 2);
-        } else {
-          vctx.rect(x, y, barW, bh);
-        }
+        if (vctx.roundRect) vctx.roundRect(x, y, barW, bh, 2);
+        else vctx.rect(x, y, barW, bh);
         vctx.fill();
       }
 
-      // 2. Reactive Ambient Backdrop Glow in Full-Screen Music Environment
-      const ac = this.dom.ambientCanvas;
-      const aw = ac.clientWidth || window.innerWidth;
-      const ah = ac.clientHeight || window.innerHeight;
-      if (ac.width !== aw || ac.height !== ah) {
-        ac.width = aw;
-        ac.height = ah;
+      if (this.spaceRenderer) {
+        this.spaceRenderer.render(tNow * 1000, this.isPlaying ? Math.max(0.24, avgEnergy) : 0.14);
+      } else {
+        const ac = this.dom.ambientCanvas;
+        const aw = ac.clientWidth || global.innerWidth;
+        const ah = ac.clientHeight || global.innerHeight;
+        if (ac.width !== aw || ac.height !== ah) {
+          ac.width = aw;
+          ac.height = ah;
+        }
+        const actx = ac.getContext("2d");
+        actx.clearRect(0, 0, aw, ah);
       }
-      const actx = ac.getContext("2d");
-      actx.clearRect(0, 0, aw, ah);
-
-      const pulseR = Math.max(aw, ah) * (0.42 + avgEnergy * 0.25);
-      const gx = aw * (0.34 + 0.04 * Math.sin(tNow * 0.35));
-      const gy = ah * (0.45 + 0.04 * Math.cos(tNow * 0.28));
-      const g1 = actx.createRadialGradient(gx, gy, 0, gx, gy, pulseR);
-      g1.addColorStop(0, `rgba(126, 94, 248, ${(0.16 + avgEnergy * 0.24).toFixed(3)})`);
-      g1.addColorStop(0.5, `rgba(34, 52, 118, ${(0.12 + avgEnergy * 0.14).toFixed(3)})`);
-      g1.addColorStop(1, "rgba(0, 0, 0, 0)");
-      actx.fillStyle = g1;
-      actx.fillRect(0, 0, aw, ah);
     }
 
     _startTicker() {
       const tick = (now) => {
-        const dtSec = Math.min(0.1, Math.max(0.001, (now - this.lastTickMs) * 0.001));
-        this.lastTickMs = now;
-        const cur = this.getCurrentTrack();
-
-        if (this.isPlaying && cur) {
-          if (cur.sourceType === "curated") {
-            this._scheduleSynthBeat(cur);
-            this.currentTime += dtSec;
-            const dur = this._getEffectiveDuration(cur);
-            if (dur > 0 && this.currentTime >= dur) {
-              if (this.repeatMode === "one") {
-                this.seek(0);
-              } else {
-                this.next(true);
-              }
-            }
-          } else if (this.htmlAudio.src) {
-            this.currentTime = this.htmlAudio.currentTime || 0;
-          }
+        if (this.isPlaying) {
           this._updateProgressUI();
         }
-
         this._renderVisualizers(now * 0.001);
         this.rafId = requestAnimationFrame(tick);
       };
@@ -1301,4 +1990,11 @@
   }
 
   global.MusicStudio = MusicStudio;
+  global.MusicStudioAdapters = {
+    BaseSourceAdapter,
+    YouTubeSourceAdapter,
+    SpotifySourceAdapter,
+    DirectAudioAdapter,
+    SourceAdapterRegistry,
+  };
 })(window);

@@ -13,6 +13,7 @@ import json
 import mimetypes
 from pathlib import Path
 import threading
+import urllib.parse
 import uuid
 
 from PIL import Image
@@ -34,6 +35,11 @@ from ascii_generator import (
     save_txt,
 )
 from image_processor import process_image
+from music_providers import (
+    get_provider_capabilities,
+    resolve_external_url,
+    search_external_music,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -194,27 +200,19 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
             self._send_bytes(index_file.read_bytes(), content_type="text/html; charset=utf-8")
             return
 
-        if path == "/api/music/library":
-            music_dir = STATIC_DIR / "music"
-            tracks = []
-            if music_dir.is_dir():
-                exts = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".webm"}
-                for idx, entry in enumerate(sorted(music_dir.iterdir())):
-                    if entry.is_file() and entry.suffix.lower() in exts:
-                        stem = entry.stem.replace("_", " ")
-                        if " - " in stem:
-                            artist, title = [p.strip() for p in stem.split(" - ", 1)]
-                        else:
-                            artist, title = "Studio Vault", stem
-                        tracks.append({
-                            "id": f"vault_{idx}_{entry.name}",
-                            "title": title,
-                            "artist": artist,
-                            "album": "Studio Vault",
-                            "filename": entry.name,
-                            "url": f"/static/music/{entry.name}",
-                        })
-            self._send_json({"tracks": tracks})
+        if path == "/api/music/providers":
+            self._send_json({"providers": get_provider_capabilities()})
+            return
+
+        if path == "/api/music/search":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            q = (qs.get("q") or [""])[0]
+            provider = (qs.get("provider") or ["all"])[0]
+            try:
+                res = search_external_music(query=q, provider=provider, limit=12)
+                self._send_json(res)
+            except Exception as exc:
+                self._send_json({"error": f"External search failed: {exc}"}, HTTPStatus.BAD_REQUEST)
             return
 
         if path.startswith("/static/"):
@@ -231,6 +229,19 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
+
+        if path == "/api/music/resolve":
+            try:
+                body = self._read_body()
+                params = json.loads(body.decode("utf-8")) if body else {}
+                raw_url = str(params.get("url", "")).strip()
+                track = resolve_external_url(raw_url)
+                self._send_json({"track": track})
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except Exception as exc:
+                self._send_json({"error": f"Could not resolve music URL: {exc}"}, HTTPStatus.BAD_REQUEST)
+            return
 
         if path == "/api/upload":
             try:

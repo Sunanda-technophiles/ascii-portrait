@@ -211,6 +211,63 @@
           <input id="introSoundToggle" type="checkbox" />
         </label>
       </div>
+
+      <details class="orbital-studio-box" id="orbitalStudioDetails">
+        <summary class="orbital-studio-summary">
+          <span>3D Orbital Mechanism</span>
+          <span style="font-size: 10px; color: #a799d8;">▾ Tune</span>
+        </summary>
+        <div class="orbital-studio-body">
+          <button type="button" class="orbital-hold-btn" id="orbitalHoldBtn" title="Hold 3D Energy Portal open for live tuning">
+            Hold 3D Portal Preview
+          </button>
+
+          <div class="orbital-toggles">
+            <label class="toggle-chip"><span>Ring 1 (Gold)</span><input id="orbR1Toggle" type="checkbox" checked /></label>
+            <label class="toggle-chip"><span>Ring 2 (Ivory)</span><input id="orbR2Toggle" type="checkbox" checked /></label>
+            <label class="toggle-chip"><span>Ring 3 (Violet)</span><input id="orbR3Toggle" type="checkbox" checked /></label>
+            <label class="toggle-chip"><span>Central Core</span><input id="orbCoreToggle" type="checkbox" checked /></label>
+            <label class="toggle-chip"><span>Energy Trails</span><input id="orbTrailsToggle" type="checkbox" checked /></label>
+            <label class="toggle-chip"><span>Depth Particles</span><input id="orbParticlesToggle" type="checkbox" checked /></label>
+            <label class="toggle-chip" style="grid-column: span 2;"><span>Volumetric Light Rays</span><input id="orbRaysToggle" type="checkbox" checked /></label>
+          </div>
+
+          <div class="field">
+            <div class="field-head"><label for="orbSpeedInput">Overall Orbital Speed</label><span class="field-val" id="orbSpeedVal">1.00x</span></div>
+            <input id="orbSpeedInput" type="range" min="0.2" max="3.0" step="0.05" value="1.00" />
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTiltInput">3D Tilt</label><span class="field-val" id="orbTiltVal">1.00x</span></div><input id="orbTiltInput" type="range" min="0.0" max="1.5" step="0.05" value="1.00" /></div>
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbAngleInput">Orbital Angle</label><span class="field-val" id="orbAngleVal">0°</span></div><input id="orbAngleInput" type="range" min="-180" max="180" step="5" value="0" /></div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1SpeedInput">Ring 1 Speed</label><span class="field-val" id="orbR1SpeedVal">1.15x</span></div><input id="orbR1SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="1.15" /></div>
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1GlowInput">Ring 1 Glow</label><span class="field-val" id="orbR1GlowVal">1.00x</span></div><input id="orbR1GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2SpeedInput">Ring 2 Speed</label><span class="field-val" id="orbR2SpeedVal">-1.35x</span></div><input id="orbR2SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="-1.35" /></div>
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2GlowInput">Ring 2 Glow</label><span class="field-val" id="orbR2GlowVal">1.00x</span></div><input id="orbR2GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3SpeedInput">Ring 3 Speed</label><span class="field-val" id="orbR3SpeedVal">0.85x</span></div><input id="orbR3SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="0.85" /></div>
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3GlowInput">Ring 3 Glow</label><span class="field-val" id="orbR3GlowVal">1.00x</span></div><input id="orbR3GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbCoreInput">Central Core</label><span class="field-val" id="orbCoreVal">1.00x</span></div><input id="orbCoreInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTrailsInput">Trail Glow</label><span class="field-val" id="orbTrailsVal">1.00x</span></div><input id="orbTrailsInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          </div>
+
+          <div class="field" style="margin-bottom:0;">
+            <div class="field-head"><label for="orbDensityInput">Particle Density</label><span class="field-val" id="orbDensityVal">1.00x</span></div>
+            <input id="orbDensityInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+          </div>
+        </div>
+      </details>
     </section>
 
     <section class="section">
@@ -441,6 +498,7 @@
   <div class="status-toast" id="statusToast"></div>
 
   <script src="/static/js/animation.js"></script>
+  <script src="/static/js/space_environment.js"></script>
   <script src="/static/js/music_studio.js"></script>
   <script>
     (function () {
@@ -758,10 +816,63 @@
         sceneList: document.getElementById("introSceneList"),
         totalDurVal: document.getElementById("introTotalDurVal"),
         floatingSkipBtn: document.getElementById("floatingSkipIntroBtn"),
+        orbHoldBtn: document.getElementById("orbitalHoldBtn"),
+        orbR1: document.getElementById("orbR1Toggle"),
+        orbR2: document.getElementById("orbR2Toggle"),
+        orbR3: document.getElementById("orbR3Toggle"),
+        orbCoreT: document.getElementById("orbCoreToggle"),
+        orbTrailsT: document.getElementById("orbTrailsToggle"),
+        orbParticlesT: document.getElementById("orbParticlesToggle"),
+        orbRaysT: document.getElementById("orbRaysToggle"),
+        orbSpeed: document.getElementById("orbSpeedInput"),
+        orbSpeedVal: document.getElementById("orbSpeedVal"),
+        orbTilt: document.getElementById("orbTiltInput"),
+        orbTiltVal: document.getElementById("orbTiltVal"),
+        orbAngle: document.getElementById("orbAngleInput"),
+        orbAngleVal: document.getElementById("orbAngleVal"),
+        orbR1Speed: document.getElementById("orbR1SpeedInput"),
+        orbR1SpeedVal: document.getElementById("orbR1SpeedVal"),
+        orbR1Glow: document.getElementById("orbR1GlowInput"),
+        orbR1GlowVal: document.getElementById("orbR1GlowVal"),
+        orbR2Speed: document.getElementById("orbR2SpeedInput"),
+        orbR2SpeedVal: document.getElementById("orbR2SpeedVal"),
+        orbR2Glow: document.getElementById("orbR2GlowInput"),
+        orbR2GlowVal: document.getElementById("orbR2GlowVal"),
+        orbR3Speed: document.getElementById("orbR3SpeedInput"),
+        orbR3SpeedVal: document.getElementById("orbR3SpeedVal"),
+        orbR3Glow: document.getElementById("orbR3GlowInput"),
+        orbR3GlowVal: document.getElementById("orbR3GlowVal"),
+        orbCore: document.getElementById("orbCoreInput"),
+        orbCoreVal: document.getElementById("orbCoreVal"),
+        orbTrails: document.getElementById("orbTrailsInput"),
+        orbTrailsVal: document.getElementById("orbTrailsVal"),
+        orbDensity: document.getElementById("orbDensityInput"),
+        orbDensityVal: document.getElementById("orbDensityVal"),
       };
 
       const INTRO_STORAGE_KEY = "ascii_awakening_intro_v1";
       const INTRO_SEEN_KEY = "ascii_awakening_seen_v1";
+      const DEFAULT_ORBITAL_CONFIG = {
+        overall_speed: 1.0,
+        tilt: 1.0,
+        orbital_angle: 0,
+        particle_density: 1.0,
+        trail_intensity: 1.0,
+        core_intensity: 1.0,
+        ring1_enabled: true,
+        ring1_speed: 1.15,
+        ring1_glow: 1.0,
+        ring2_enabled: true,
+        ring2_speed: -1.35,
+        ring2_glow: 1.0,
+        ring3_enabled: true,
+        ring3_speed: 0.85,
+        ring3_glow: 1.0,
+        core_enabled: true,
+        trails_enabled: true,
+        particles_enabled: true,
+        rays_enabled: true,
+      };
       const DEFAULT_INTRO_CONFIG = {
         enabled: true,
         frequency: "every_launch",
@@ -774,6 +885,7 @@
         particle_direction: "converge",
         background_atmosphere: "obsidian_dark",
         sound_enabled: false,
+        orbital_config: cloneIntroObj(DEFAULT_ORBITAL_CONFIG),
         scenes: [
           { id: "particle_awakening", label: "Infinite Void / Awakening", enabled: true, duration: 1.2 },
           { id: "cosmic_vortex", label: "Cosmic Vortex", enabled: true, duration: 1.4 },
@@ -795,6 +907,7 @@
           if (!raw) return cloneIntroObj(DEFAULT_INTRO_CONFIG);
           const parsed = JSON.parse(raw);
           const merged = Object.assign(cloneIntroObj(DEFAULT_INTRO_CONFIG), parsed || {});
+          merged.orbital_config = Object.assign(cloneIntroObj(DEFAULT_ORBITAL_CONFIG), (parsed && parsed.orbital_config) || {});
           if (Array.isArray(parsed && parsed.scenes)) {
             const seen = new Set();
             const outScenes = [];
@@ -987,9 +1100,44 @@
         introControls.glow.value = draftIntroConfig.glow_intensity.toFixed(2);
         introControls.glowVal.textContent = draftIntroConfig.glow_intensity.toFixed(2) + "x";
         introControls.sound.checked = Boolean(draftIntroConfig.sound_enabled);
+        const orb = Object.assign(cloneIntroObj(DEFAULT_ORBITAL_CONFIG), draftIntroConfig.orbital_config || {});
+        draftIntroConfig.orbital_config = orb;
+        introControls.orbR1.checked = Boolean(orb.ring1_enabled);
+        introControls.orbR2.checked = Boolean(orb.ring2_enabled);
+        introControls.orbR3.checked = Boolean(orb.ring3_enabled);
+        introControls.orbCoreT.checked = Boolean(orb.core_enabled);
+        introControls.orbTrailsT.checked = Boolean(orb.trails_enabled);
+        introControls.orbParticlesT.checked = Boolean(orb.particles_enabled);
+        introControls.orbRaysT.checked = Boolean(orb.rays_enabled);
+        introControls.orbSpeed.value = orb.overall_speed.toFixed(2);
+        introControls.orbSpeedVal.textContent = orb.overall_speed.toFixed(2) + "x";
+        introControls.orbTilt.value = orb.tilt.toFixed(2);
+        introControls.orbTiltVal.textContent = orb.tilt.toFixed(2) + "x";
+        introControls.orbAngle.value = Math.round(orb.orbital_angle);
+        introControls.orbAngleVal.textContent = Math.round(orb.orbital_angle) + "°";
+        introControls.orbR1Speed.value = orb.ring1_speed.toFixed(2);
+        introControls.orbR1SpeedVal.textContent = orb.ring1_speed.toFixed(2) + "x";
+        introControls.orbR1Glow.value = orb.ring1_glow.toFixed(2);
+        introControls.orbR1GlowVal.textContent = orb.ring1_glow.toFixed(2) + "x";
+        introControls.orbR2Speed.value = orb.ring2_speed.toFixed(2);
+        introControls.orbR2SpeedVal.textContent = orb.ring2_speed.toFixed(2) + "x";
+        introControls.orbR2Glow.value = orb.ring2_glow.toFixed(2);
+        introControls.orbR2GlowVal.textContent = orb.ring2_glow.toFixed(2) + "x";
+        introControls.orbR3Speed.value = orb.ring3_speed.toFixed(2);
+        introControls.orbR3SpeedVal.textContent = orb.ring3_speed.toFixed(2) + "x";
+        introControls.orbR3Glow.value = orb.ring3_glow.toFixed(2);
+        introControls.orbR3GlowVal.textContent = orb.ring3_glow.toFixed(2) + "x";
+        introControls.orbCore.value = orb.core_intensity.toFixed(2);
+        introControls.orbCoreVal.textContent = orb.core_intensity.toFixed(2) + "x";
+        introControls.orbTrails.value = orb.trail_intensity.toFixed(2);
+        introControls.orbTrailsVal.textContent = orb.trail_intensity.toFixed(2) + "x";
+        introControls.orbDensity.value = orb.particle_density.toFixed(2);
+        introControls.orbDensityVal.textContent = orb.particle_density.toFixed(2) + "x";
         renderIntroTimelineAndScenes();
         markIntroDirty();
       }
+
+      let orbitalHoldActive = false;
 
       function readIntroControlsIntoDraft() {
         draftIntroConfig.enabled = introControls.enabled.checked;
@@ -1003,6 +1151,30 @@
         draftIntroConfig.particle_size = parseFloat(introControls.size.value);
         draftIntroConfig.glow_intensity = parseFloat(introControls.glow.value);
         draftIntroConfig.sound_enabled = introControls.sound.checked;
+        draftIntroConfig.orbital_config = {
+          overall_speed: parseFloat(introControls.orbSpeed.value),
+          tilt: parseFloat(introControls.orbTilt.value),
+          orbital_angle: parseFloat(introControls.orbAngle.value),
+          particle_density: parseFloat(introControls.orbDensity.value),
+          trail_intensity: parseFloat(introControls.orbTrails.value),
+          core_intensity: parseFloat(introControls.orbCore.value),
+          ring1_enabled: introControls.orbR1.checked,
+          ring1_speed: parseFloat(introControls.orbR1Speed.value),
+          ring1_glow: parseFloat(introControls.orbR1Glow.value),
+          ring2_enabled: introControls.orbR2.checked,
+          ring2_speed: parseFloat(introControls.orbR2Speed.value),
+          ring2_glow: parseFloat(introControls.orbR2Glow.value),
+          ring3_enabled: introControls.orbR3.checked,
+          ring3_speed: parseFloat(introControls.orbR3Speed.value),
+          ring3_glow: parseFloat(introControls.orbR3Glow.value),
+          core_enabled: introControls.orbCoreT.checked,
+          trails_enabled: introControls.orbTrailsT.checked,
+          particles_enabled: introControls.orbParticlesT.checked,
+          rays_enabled: introControls.orbRaysT.checked,
+        };
+        if (animator && orbitalHoldActive) {
+          animator.setIntroConfig(draftIntroConfig);
+        }
         syncIntroStudioUIFromDraft();
       }
 
@@ -1018,12 +1190,49 @@
         introControls.size,
         introControls.glow,
         introControls.sound,
+        introControls.orbR1,
+        introControls.orbR2,
+        introControls.orbR3,
+        introControls.orbCoreT,
+        introControls.orbTrailsT,
+        introControls.orbParticlesT,
+        introControls.orbRaysT,
+        introControls.orbSpeed,
+        introControls.orbTilt,
+        introControls.orbAngle,
+        introControls.orbR1Speed,
+        introControls.orbR1Glow,
+        introControls.orbR2Speed,
+        introControls.orbR2Glow,
+        introControls.orbR3Speed,
+        introControls.orbR3Glow,
+        introControls.orbCore,
+        introControls.orbTrails,
+        introControls.orbDensity,
       ].forEach((el) => {
         el.addEventListener("input", readIntroControlsIntoDraft);
         el.addEventListener("change", readIntroControlsIntoDraft);
       });
 
+      introControls.orbHoldBtn.addEventListener("click", () => {
+        orbitalHoldActive = !orbitalHoldActive;
+        introControls.orbHoldBtn.classList.toggle("active", orbitalHoldActive);
+        introControls.orbHoldBtn.textContent = orbitalHoldActive ? "Exit 3D Portal Preview" : "Hold 3D Portal Preview";
+        animator.setIntroConfig(draftIntroConfig);
+        animator.setOrbitalHoldPreview(orbitalHoldActive);
+        showToast(orbitalHoldActive ? "Holding 3D Orbital Portal for live tuning" : "Exited 3D Portal Preview");
+      });
+
+      const clearOrbHold = () => {
+        if (orbitalHoldActive) {
+          orbitalHoldActive = false;
+          introControls.orbHoldBtn.classList.remove("active");
+          introControls.orbHoldBtn.textContent = "Hold 3D Portal Preview";
+        }
+      };
+
       document.getElementById("introPreviewBtn").addEventListener("click", () => {
+        clearOrbHold();
         animator.previewIntro(draftIntroConfig);
         showToast("Previewing draft intro (unsaved)");
       });
@@ -1035,22 +1244,26 @@
         } catch (_) {}
         animator.setIntroConfig(savedIntroConfig);
         markIntroDirty();
-        showToast("Intro settings saved");
+        showToast("Intro & 3D Orbital settings saved");
       });
 
       document.getElementById("introSkipBtn").addEventListener("click", () => {
+        clearOrbHold();
         animator.skipIntro();
         showToast("Skipped intro");
       });
       introControls.floatingSkipBtn.addEventListener("click", () => {
+        clearOrbHold();
         animator.skipIntro();
       });
 
       document.getElementById("introReplayBtn").addEventListener("click", () => {
+        clearOrbHold();
         animator.previewIntro(draftIntroConfig);
       });
 
       document.getElementById("introResetBtn").addEventListener("click", () => {
+        clearOrbHold();
         draftIntroConfig = cloneIntroObj(DEFAULT_INTRO_CONFIG);
         savedIntroConfig = cloneIntroObj(DEFAULT_INTRO_CONFIG);
         try {
@@ -1058,7 +1271,7 @@
         } catch (_) {}
         syncIntroStudioUIFromDraft();
         animator.previewIntro(savedIntroConfig);
-        showToast("Intro reset to defaults");
+        showToast("Intro & Orbital Mechanism reset to defaults");
       });
 
       syncIntroStudioUIFromDraft();
