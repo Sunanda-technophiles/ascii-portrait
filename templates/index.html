@@ -212,6 +212,14 @@
         </label>
       </div>
 
+      <div class="field">
+        <div class="field-head">
+          <label for="introSfxVolInput">Intro SFX Volume</label>
+          <span class="field-val" id="introSfxVolVal">75%</span>
+        </div>
+        <input id="introSfxVolInput" type="range" min="0" max="1" step="0.01" value="0.75" />
+      </div>
+
       <details class="orbital-studio-box" id="orbitalStudioDetails">
         <summary class="orbital-studio-summary">
           <span>3D Orbital Mechanism</span>
@@ -812,6 +820,8 @@
         glow: document.getElementById("introGlowInput"),
         glowVal: document.getElementById("introGlowVal"),
         sound: document.getElementById("introSoundToggle"),
+        sfxVol: document.getElementById("introSfxVolInput"),
+        sfxVolVal: document.getElementById("introSfxVolVal"),
         timelineTrack: document.getElementById("introTimelineTrack"),
         playhead: document.getElementById("introPlayhead"),
         sceneList: document.getElementById("introSceneList"),
@@ -886,6 +896,7 @@
         particle_direction: "converge",
         background_atmosphere: "obsidian_dark",
         sound_enabled: false,
+        sfx_volume: 0.75,
         orbital_config: cloneIntroObj(DEFAULT_ORBITAL_CONFIG),
         scenes: [
           { id: "particle_awakening", label: "Infinite Void / Awakening", enabled: true, duration: 1.2 },
@@ -1101,6 +1112,12 @@
         introControls.glow.value = draftIntroConfig.glow_intensity.toFixed(2);
         introControls.glowVal.textContent = draftIntroConfig.glow_intensity.toFixed(2) + "x";
         introControls.sound.checked = Boolean(draftIntroConfig.sound_enabled);
+        const sfxVal = draftIntroConfig.sfx_volume !== undefined ? Number(draftIntroConfig.sfx_volume) : 0.75;
+        if (introControls.sfxVol) introControls.sfxVol.value = sfxVal.toFixed(2);
+        if (introControls.sfxVolVal) introControls.sfxVolVal.textContent = Math.round(sfxVal * 100) + "%";
+        if (window.musicStudio && typeof window.musicStudio.syncSfxVolume === "function") {
+          window.musicStudio.syncSfxVolume(sfxVal, Boolean(draftIntroConfig.sound_enabled));
+        }
         const orb = Object.assign(cloneIntroObj(DEFAULT_ORBITAL_CONFIG), draftIntroConfig.orbital_config || {});
         draftIntroConfig.orbital_config = orb;
         introControls.orbR1.checked = Boolean(orb.ring1_enabled);
@@ -1152,6 +1169,9 @@
         draftIntroConfig.particle_size = parseFloat(introControls.size.value);
         draftIntroConfig.glow_intensity = parseFloat(introControls.glow.value);
         draftIntroConfig.sound_enabled = introControls.sound.checked;
+        if (introControls.sfxVol) {
+          draftIntroConfig.sfx_volume = parseFloat(introControls.sfxVol.value);
+        }
         draftIntroConfig.orbital_config = {
           overall_speed: parseFloat(introControls.orbSpeed.value),
           tilt: parseFloat(introControls.orbTilt.value),
@@ -1191,6 +1211,7 @@
         introControls.size,
         introControls.glow,
         introControls.sound,
+        introControls.sfxVol,
         introControls.orbR1,
         introControls.orbR2,
         introControls.orbR3,
@@ -1656,7 +1677,25 @@
       generatePortrait(false);
 
       if (window.MusicStudio) {
-        window.musicStudio = new window.MusicStudio({ onStatus: showToast });
+        window.musicStudio = new window.MusicStudio({
+          onStatus: showToast,
+          getSfxState: () => ({
+            enabled: Boolean(draftIntroConfig.sound_enabled),
+            volume: draftIntroConfig.sfx_volume !== undefined ? Number(draftIntroConfig.sfx_volume) : 0.75,
+          }),
+          setSfxState: ({ enabled, volume }) => {
+            if (enabled !== undefined) draftIntroConfig.sound_enabled = Boolean(enabled);
+            if (volume !== undefined) draftIntroConfig.sfx_volume = Math.max(0, Math.min(1, Number(volume)));
+            savedIntroConfig.sound_enabled = draftIntroConfig.sound_enabled;
+            savedIntroConfig.sfx_volume = draftIntroConfig.sfx_volume;
+            try {
+              localStorage.setItem(INTRO_STORAGE_KEY, JSON.stringify(savedIntroConfig));
+            } catch (_) {}
+            if (animator) animator.setIntroConfig(draftIntroConfig);
+            syncIntroStudioUIFromDraft();
+          },
+          isIntroActive: () => Boolean(animator && animator.getIntroPlaybackState && animator.getIntroPlaybackState().playing),
+        });
       }
     })();
   </script>

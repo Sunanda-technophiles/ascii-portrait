@@ -9,6 +9,22 @@
 
   const STORAGE_KEY = "ascii_music_studio_v2";
 
+  const MUSIC_MOODS = [
+    { id: "cinematic", label: "Cinematic", query: "cinematic orchestral space soundtrack" },
+    { id: "romantic", label: "Romantic", query: "romantic instrumental piano strings" },
+    { id: "dark_ambient", label: "Dark Ambient", query: "dark ambient cosmic atmospheric drone" },
+    { id: "emotional_piano", label: "Emotional Piano", query: "emotional solo piano soundtrack" },
+    { id: "cosmic", label: "Cosmic", query: "interstellar space ambient synth" },
+    { id: "electronic", label: "Electronic", query: "melodic chillwave electronic ambient" },
+    { id: "nature", label: "Nature Atmosphere", query: "nature rain forest ambient soundscape" },
+  ];
+
+  const DEFAULT_INTRO_MUSIC_CONFIG = {
+    enabled: false,
+    fadeIn: true,
+    fadeOut: true,
+  };
+
   const FALLBACK_ART_SVG =
     "data:image/svg+xml;utf8," +
     encodeURIComponent(
@@ -207,6 +223,7 @@
 
     async play(track, startSec = 0, opts = {}) {
       this._activeTrack = track;
+      this._loadedTrackId = track.id;
       this.pendingVol = { vol: opts.volume ?? 0.72, muted: Boolean(opts.muted) };
       if (this.hostEl) this.hostEl.classList.add("active");
       if (!this.player || !this.ready) {
@@ -249,6 +266,10 @@
       }
     }
 
+    getLoadedTrackId() {
+      return this._loadedTrackId || null;
+    }
+
     setVolume(vol, muted) {
       this.pendingVol = { vol, muted };
       if (!this.player || !this.ready) return;
@@ -260,6 +281,36 @@
           this.player.setVolume(Math.round(Math.max(0, Math.min(1, vol)) * 100));
         }
       } catch (_) {}
+    }
+
+    fadeTo(fromVol, toVol, durationMs, muted, onDone) {
+      this._cancelFade();
+      if (muted || durationMs <= 0) {
+        this.setVolume(toVol, muted);
+        if (onDone) onDone();
+        return;
+      }
+      const start = performance.now();
+      this.setVolume(fromVol, false);
+      const step = (now) => {
+        const u = Math.min(1, (now - start) / durationMs);
+        const eased = u * u * (3 - 2 * u);
+        this.setVolume(fromVol + (toVol - fromVol) * eased, false);
+        if (u < 1) {
+          this._fadeRaf = requestAnimationFrame(step);
+        } else {
+          this._fadeRaf = null;
+          if (onDone) onDone();
+        }
+      };
+      this._fadeRaf = requestAnimationFrame(step);
+    }
+
+    _cancelFade() {
+      if (this._fadeRaf) {
+        cancelAnimationFrame(this._fadeRaf);
+        this._fadeRaf = null;
+      }
     }
 
     getState() {
@@ -338,8 +389,14 @@
       container.appendChild(this.hostEl);
     }
 
+    getLoadedTrackId() {
+      return this._loadedTrackId || null;
+    }
+
     async play(track) {
       if (!this.hostEl) return;
+      this._activeTrack = track;
+      this._loadedTrackId = track.id;
       this.hostEl.classList.add("active");
       const kind = track.kind || "track";
       const uri = `spotify:${kind}:${track.mediaId}`;
@@ -500,8 +557,10 @@
           await this.audioEngine.prepareDirectAudioElement(this.audio, streamUrl);
         }
         this.audio.dataset.trackId = track.id;
+        this._loadedTrackId = track.id;
         this.audio.src = streamUrl;
       }
+      this._cancelFade();
       this.setVolume(opts.volume ?? 0.72, Boolean(opts.muted));
       if (startSec > 0 && Number.isFinite(startSec)) {
         try {
@@ -523,21 +582,58 @@
     }
 
     pause() {
+      this._cancelFade();
       this._playing = false;
       this.audio.pause();
     }
 
     resume() {
+      this._cancelFade();
       if (this.audioEngine) this.audioEngine.resumeContext();
       this.audio.play().catch(() => {});
     }
 
     stop() {
+      this._cancelFade();
       this._playing = false;
       this.audio.pause();
       try {
         this.audio.currentTime = 0;
       } catch (_) {}
+    }
+
+    getLoadedTrackId() {
+      return this._loadedTrackId || null;
+    }
+
+    _cancelFade() {
+      if (this._fadeRaf) {
+        cancelAnimationFrame(this._fadeRaf);
+        this._fadeRaf = null;
+      }
+    }
+
+    fadeTo(fromVol, toVol, durationMs, muted, onDone) {
+      this._cancelFade();
+      if (muted || durationMs <= 0) {
+        this.setVolume(toVol, muted);
+        if (onDone) onDone();
+        return;
+      }
+      const start = performance.now();
+      this.setVolume(fromVol, false);
+      const step = (now) => {
+        const u = Math.min(1, (now - start) / durationMs);
+        const eased = u * u * (3 - 2 * u);
+        this.setVolume(fromVol + (toVol - fromVol) * eased, false);
+        if (u < 1) {
+          this._fadeRaf = requestAnimationFrame(step);
+        } else {
+          this._fadeRaf = null;
+          if (onDone) onDone();
+        }
+      };
+      this._fadeRaf = requestAnimationFrame(step);
     }
 
     seek(sec) {
@@ -588,6 +684,7 @@
 
   class MusicStudio {
     constructor(options = {}) {
+      this.options = options || {};
       this.onStatus = typeof options.onStatus === "function" ? options.onStatus : () => {};
 
       const saved = this._loadState();
@@ -606,6 +703,15 @@
       this.muted = Boolean(saved.muted);
       this.shuffle = Boolean(saved.shuffle);
       this.repeatMode = ["off", "all", "one"].includes(saved.repeatMode) ? saved.repeatMode : "all";
+      this.selectedMood = typeof saved.selectedMood === "string" ? saved.selectedMood : "";
+      this.introMusicConfig = {
+        ...DEFAULT_INTRO_MUSIC_CONFIG,
+        ...(saved.introMusicConfig && typeof saved.introMusicConfig === "object" ? saved.introMusicConfig : {}),
+      };
+      this.settingsPanelOpen = false;
+      this.userHasInteracted = false;
+      this._pendingIntroMusic = false;
+      this._fadeOutLock = false;
 
       const defaultSpace = global.SpaceEnvironmentRenderer
         ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
@@ -664,8 +770,10 @@
       }
       this._syncSpaceControlsUI();
       this._renderVizControlsList();
+      this._syncSettingsUI();
       this._mountAdapters();
       this._bindDOMEvents();
+      this._bindIntroContinuity();
       this._fetchProviderCaps();
       this._renderTrackInfo();
       this._renderPlaylistBar();
@@ -702,6 +810,8 @@
             muted: this.muted,
             shuffle: this.shuffle,
             repeatMode: this.repeatMode,
+            selectedMood: this.selectedMood,
+            introMusicConfig: this.introMusicConfig,
             spaceConfig: this.spaceConfig,
             vizConfig: this.vizConfig,
           })
@@ -811,6 +921,9 @@
               </button>
               <button type="button" class="ms-head-btn ms-viz-toggle" id="msVizToggleBtn" title="Customize Audio Visualizers">
                 ⚡ Visualizers
+              </button>
+              <button type="button" class="ms-head-btn ms-settings-toggle" id="msSettingsToggleBtn" title="Music Studio Settings & Intro Sync">
+                ⚙ Settings
               </button>
               <div class="ms-live-pill" id="msPlayStateBadge">
                 <span class="ms-live-dot"></span>
@@ -935,6 +1048,94 @@
             </div>
           </aside>
 
+          <!-- Floating Music Studio Settings, Intro Continuity & Volume Mixing Drawer -->
+          <aside class="ms-env-panel ms-settings-panel glass-card" id="msSettingsPanel" aria-label="Music Studio Settings" aria-hidden="true">
+            <div class="ms-env-panel-head">
+              <div>
+                <h3>Studio Settings</h3>
+                <p>Intro continuity, fade transitions & independent mixing</p>
+              </div>
+              <button type="button" class="ms-icon-btn ms-env-close" id="msSettingsCloseBtn" title="Close Studio Settings">✕</button>
+            </div>
+
+            <div class="ms-settings-section">
+              <h4>Cinematic Intro Continuity</h4>
+              <label class="ms-settings-toggle-row">
+                <div>
+                  <strong>Play Music During Intro</strong>
+                  <small>Starts after user interaction & continues seamlessly into the portrait</small>
+                </div>
+                <label class="ms-switch">
+                  <input type="checkbox" id="msIntroMusicToggle" />
+                  <span class="ms-switch-slider"></span>
+                </label>
+              </label>
+              <label class="ms-settings-toggle-row">
+                <div>
+                  <strong>Smooth Music Fade-In</strong>
+                  <small>Gently raises volume when intro or new tracks begin</small>
+                </div>
+                <label class="ms-switch">
+                  <input type="checkbox" id="msFadeInToggle" />
+                  <span class="ms-switch-slider"></span>
+                </label>
+              </label>
+              <label class="ms-settings-toggle-row">
+                <div>
+                  <strong>Smooth Pause / Stop Fade-Out</strong>
+                  <small>Gradually softens volume instead of abrupt silence</small>
+                </div>
+                <label class="ms-switch">
+                  <input type="checkbox" id="msFadeOutToggle" />
+                  <span class="ms-switch-slider"></span>
+                </label>
+              </label>
+            </div>
+
+            <div class="ms-settings-section">
+              <h4>Independent Audio Mixing</h4>
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Music Master Volume</span><span id="msSettingsMusicVolVal">72%</span></div>
+                <input id="msSettingsMusicVol" class="ms-range" type="range" min="0" max="1" step="0.01" value="0.72" />
+              </label>
+              <label class="ms-settings-toggle-row" style="margin-top:4px;">
+                <div>
+                  <strong>Intro Web Audio SFX</strong>
+                  <small>Chimes & portal resonance during THE AWAKENING</small>
+                </div>
+                <label class="ms-switch">
+                  <input type="checkbox" id="msSettingsSfxToggle" />
+                  <span class="ms-switch-slider"></span>
+                </label>
+              </label>
+              <label class="ms-env-field">
+                <div class="ms-env-label-row"><span>Intro SFX Volume</span><span id="msSettingsSfxVolVal">75%</span></div>
+                <input id="msSettingsSfxVol" class="ms-range" type="range" min="0" max="1" step="0.01" value="0.75" />
+              </label>
+            </div>
+
+            <div class="ms-settings-section">
+              <h4>Keyboard Shortcuts</h4>
+              <div class="ms-shortcuts-grid">
+                <span><b>U</b> Open / Minimize Studio</span>
+                <span><b>Space</b> Play / Pause</span>
+                <span><b>N / →</b> Next Track</span>
+                <span><b>P / ←</b> Previous Track</span>
+                <span><b>↑ / ↓</b> Volume ±5%</span>
+                <span><b>S / Y</b> Shuffle / Repeat</span>
+              </div>
+            </div>
+
+            <div class="ms-settings-section">
+              <h4>Persistent Storage & Reset</h4>
+              <p class="ms-settings-note">Environment, visualizers, volume, intro sync, playlists, favorites & track links are saved automatically.</p>
+              <div class="ms-env-panel-foot ms-viz-foot" style="border-top:none;padding-top:4px;">
+                <button type="button" class="ms-pl-btn" id="msResetPrefsBtn">Reset Preferences</button>
+                <button type="button" class="ms-pl-btn danger" id="msResetAllBtn">Reset All & Library</button>
+              </div>
+            </div>
+          </aside>
+
           <div class="ms-workspace">
             <!-- Left Showcase: Artwork / Official Embed Player / Transport -->
             <div class="ms-showcase glass-card">
@@ -1038,6 +1239,10 @@
                 <input type="url" id="msUrlInput" placeholder="Paste YouTube, Spotify Track/Album/Playlist, or MP3/WAV/OGG URL..." aria-label="Paste music URL" />
                 <button type="button" class="ms-url-btn" id="msUrlPlayBtn" title="Resolve and play URL">Play Link</button>
                 <button type="button" class="ms-url-btn secondary" id="msUrlAddPlBtn" title="Resolve and add to active playlist">+ Playlist</button>
+              </div>
+
+              <div class="ms-mood-strip" id="msMoodBar" role="group" aria-label="Discover Music Moods">
+                ${MUSIC_MOODS.map((m) => `<button type="button" class="ms-mood-chip" data-mood="${m.id}" title="Discover ${escapeHtml(m.label)} music">${escapeHtml(m.label)}</button>`).join("")}
               </div>
 
               <div class="ms-provider-status" id="msProviderStatusBar"></div>
@@ -1187,7 +1392,112 @@
         meterBass: document.getElementById("msMeterBass"),
         meterMid: document.getElementById("msMeterMid"),
         meterTreble: document.getElementById("msMeterTreble"),
+        moodBar: document.getElementById("msMoodBar"),
+        settingsToggleBtn: document.getElementById("msSettingsToggleBtn"),
+        settingsPanel: document.getElementById("msSettingsPanel"),
+        settingsCloseBtn: document.getElementById("msSettingsCloseBtn"),
+        introMusicToggle: document.getElementById("msIntroMusicToggle"),
+        fadeInToggle: document.getElementById("msFadeInToggle"),
+        fadeOutToggle: document.getElementById("msFadeOutToggle"),
+        settingsMusicVol: document.getElementById("msSettingsMusicVol"),
+        settingsMusicVolVal: document.getElementById("msSettingsMusicVolVal"),
+        settingsSfxToggle: document.getElementById("msSettingsSfxToggle"),
+        settingsSfxVol: document.getElementById("msSettingsSfxVol"),
+        settingsSfxVolVal: document.getElementById("msSettingsSfxVolVal"),
+        resetPrefsBtn: document.getElementById("msResetPrefsBtn"),
+        resetAllBtn: document.getElementById("msResetAllBtn"),
       };
+    }
+
+    syncSfxVolume(vol, enabled) {
+      if (!this.dom) return;
+      if (this.dom.settingsSfxToggle) this.dom.settingsSfxToggle.checked = Boolean(enabled);
+      if (this.dom.settingsSfxVol) this.dom.settingsSfxVol.value = Number(vol).toFixed(2);
+      if (this.dom.settingsSfxVolVal) this.dom.settingsSfxVolVal.textContent = Math.round(Number(vol) * 100) + "%";
+    }
+
+    _syncSettingsUI() {
+      if (!this.dom) return;
+      if (this.dom.introMusicToggle) this.dom.introMusicToggle.checked = Boolean(this.introMusicConfig.enabled);
+      if (this.dom.fadeInToggle) this.dom.fadeInToggle.checked = Boolean(this.introMusicConfig.fadeIn);
+      if (this.dom.fadeOutToggle) this.dom.fadeOutToggle.checked = Boolean(this.introMusicConfig.fadeOut);
+      const effVol = this.muted ? 0 : this.volume;
+      if (this.dom.settingsMusicVol) this.dom.settingsMusicVol.value = effVol.toFixed(2);
+      if (this.dom.settingsMusicVolVal) this.dom.settingsMusicVolVal.textContent = Math.round(effVol * 100) + "%";
+      if (typeof this.options.getSfxState === "function") {
+        const sfx = this.options.getSfxState();
+        this.syncSfxVolume(sfx.volume, sfx.enabled);
+      }
+      if (this.dom.moodBar) {
+        this.dom.moodBar.querySelectorAll("[data-mood]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-mood") === this.selectedMood);
+        });
+      }
+    }
+
+    _toggleSettingsPanel(forceState = null) {
+      this.settingsPanelOpen = forceState !== null ? Boolean(forceState) : !this.settingsPanelOpen;
+      if (this.settingsPanelOpen) {
+        if (this.spacePanelOpen) this._toggleSpacePanel(false);
+        if (this.vizPanelOpen) this._toggleVizPanel(false);
+        this._syncSettingsUI();
+      }
+      if (this.dom.settingsPanel) {
+        this.dom.settingsPanel.classList.toggle("open", this.settingsPanelOpen);
+        this.dom.settingsPanel.setAttribute("aria-hidden", this.settingsPanelOpen ? "false" : "true");
+      }
+      if (this.dom.settingsToggleBtn) {
+        this.dom.settingsToggleBtn.classList.toggle("active", this.settingsPanelOpen);
+      }
+    }
+
+    _bindIntroContinuity() {
+      const unlockInteraction = () => {
+        if (this.userHasInteracted) return;
+        this.userHasInteracted = true;
+        if (this.audioEngine) this.audioEngine.resumeContext();
+        if (
+          this._pendingIntroMusic &&
+          this.introMusicConfig.enabled &&
+          !this.isPlaying &&
+          (typeof this.options.isIntroActive !== "function" || this.options.isIntroActive())
+        ) {
+          this._pendingIntroMusic = false;
+          this._startIntroMusicIfNeeded();
+        }
+      };
+      ["pointerdown", "keydown"].forEach((evt) => {
+        document.addEventListener(evt, unlockInteraction, { once: true, passive: true });
+      });
+
+      global.addEventListener("ascii:intro-state", (e) => {
+        const detail = (e && e.detail) || {};
+        if (detail.phase === "start") {
+          this._pendingIntroMusic = false;
+          if (this.introMusicConfig.enabled && !this.isPlaying) {
+            if (this.userHasInteracted) {
+              this._startIntroMusicIfNeeded();
+            } else {
+              this._pendingIntroMusic = true;
+            }
+          }
+        } else if (detail.phase === "complete") {
+          this._pendingIntroMusic = false;
+          this._syncEmbedStagePosition();
+          this._syncTransportUI();
+        }
+      });
+    }
+
+    _startIntroMusicIfNeeded() {
+      if (!this.introMusicConfig.enabled || this.isPlaying) return;
+      const queue = this._getPlaybackQueue();
+      const target = this.getCurrentTrack() || queue[0];
+      if (!target) {
+        this.onStatus("Intro Music ON — add or search a track in Music Studio to play during intro");
+        return;
+      }
+      this.playTrack(target, { fadeIn: Boolean(this.introMusicConfig.fadeIn) });
     }
 
     _renderVizControlsList() {
@@ -1260,8 +1570,9 @@
 
     _toggleVizPanel(forceState = null) {
       this.vizPanelOpen = forceState !== null ? Boolean(forceState) : !this.vizPanelOpen;
-      if (this.vizPanelOpen && this.spacePanelOpen) {
-        this._toggleSpacePanel(false);
+      if (this.vizPanelOpen) {
+        if (this.spacePanelOpen) this._toggleSpacePanel(false);
+        if (this.settingsPanelOpen) this._toggleSettingsPanel(false);
       }
       if (this.dom.vizPanel) {
         this.dom.vizPanel.classList.toggle("open", this.vizPanelOpen);
@@ -1305,8 +1616,9 @@
 
     _toggleSpacePanel(forceState = null) {
       this.spacePanelOpen = forceState !== null ? Boolean(forceState) : !this.spacePanelOpen;
-      if (this.spacePanelOpen && this.vizPanelOpen) {
-        this._toggleVizPanel(false);
+      if (this.spacePanelOpen) {
+        if (this.vizPanelOpen) this._toggleVizPanel(false);
+        if (this.settingsPanelOpen) this._toggleSettingsPanel(false);
       }
       if (this.dom.envPanel) {
         this.dom.envPanel.classList.toggle("open", this.spacePanelOpen);
@@ -1567,16 +1879,108 @@
         });
       }
 
+      // Music Moods Discovery Bar
+      if (this.dom.moodBar) {
+        this.dom.moodBar.querySelectorAll("[data-mood]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            this.selectMood(btn.getAttribute("data-mood"));
+          });
+        });
+      }
+
+      // Settings Drawer, Intro Continuity & Reset Controls
+      if (this.dom.settingsToggleBtn) {
+        this.dom.settingsToggleBtn.addEventListener("click", () => this._toggleSettingsPanel());
+      }
+      if (this.dom.settingsCloseBtn) {
+        this.dom.settingsCloseBtn.addEventListener("click", () => this._toggleSettingsPanel(false));
+      }
+      if (this.dom.introMusicToggle) {
+        this.dom.introMusicToggle.addEventListener("change", () => {
+          this.introMusicConfig.enabled = this.dom.introMusicToggle.checked;
+          this._saveState();
+          this.onStatus(this.introMusicConfig.enabled ? "Intro Music enabled (starts on intro/interaction)" : "Intro Music disabled");
+        });
+      }
+      if (this.dom.fadeInToggle) {
+        this.dom.fadeInToggle.addEventListener("change", () => {
+          this.introMusicConfig.fadeIn = this.dom.fadeInToggle.checked;
+          this._saveState();
+        });
+      }
+      if (this.dom.fadeOutToggle) {
+        this.dom.fadeOutToggle.addEventListener("change", () => {
+          this.introMusicConfig.fadeOut = this.dom.fadeOutToggle.checked;
+          this._saveState();
+        });
+      }
+      if (this.dom.settingsMusicVol) {
+        this.dom.settingsMusicVol.addEventListener("input", () => {
+          setVol(this.dom.settingsMusicVol.value);
+        });
+      }
+      if (this.dom.settingsSfxToggle) {
+        this.dom.settingsSfxToggle.addEventListener("change", () => {
+          if (typeof this.options.setSfxState === "function") {
+            this.options.setSfxState({ enabled: this.dom.settingsSfxToggle.checked });
+          }
+        });
+      }
+      if (this.dom.settingsSfxVol) {
+        this.dom.settingsSfxVol.addEventListener("input", () => {
+          const val = parseFloat(this.dom.settingsSfxVol.value);
+          if (typeof this.options.setSfxState === "function") {
+            this.options.setSfxState({ volume: val });
+          }
+          if (this.dom.settingsSfxVolVal) {
+            this.dom.settingsSfxVolVal.textContent = Math.round(val * 100) + "%";
+          }
+        });
+      }
+      if (this.dom.resetPrefsBtn) {
+        this.dom.resetPrefsBtn.addEventListener("click", () => this.resetSettings(false));
+      }
+      if (this.dom.resetAllBtn) {
+        this.dom.resetAllBtn.addEventListener("click", () => this.resetSettings(true));
+      }
+
       document.addEventListener("keydown", (e) => {
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        this.userHasInteracted = true;
         if (e.key === "u" || e.key === "U") {
           this.toggleOverlay();
         } else if (e.key === "Escape" && this.isExpanded) {
-          this.minimizeToPortrait();
-        } else if (e.code === "Space" && this.isExpanded) {
-          e.preventDefault();
-          this.togglePlay();
+          if (this.spacePanelOpen) {
+            this._toggleSpacePanel(false);
+          } else if (this.vizPanelOpen) {
+            this._toggleVizPanel(false);
+          } else if (this.settingsPanelOpen) {
+            this._toggleSettingsPanel(false);
+          } else {
+            this.minimizeToPortrait();
+          }
+        } else if (this.isExpanded) {
+          if (e.code === "Space") {
+            e.preventDefault();
+            this.togglePlay();
+          } else if (e.key === "n" || e.key === "N" || e.key === "ArrowRight") {
+            e.preventDefault();
+            this.next(false);
+          } else if (e.key === "p" || e.key === "P" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            this.prev();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setVol(this.volume + 0.05);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setVol(this.volume - 0.05);
+          } else if (e.key === "s" || e.key === "S") {
+            this.dom.shuffleBtn.click();
+          } else if (e.key === "y" || e.key === "Y") {
+            this.dom.repeatBtn.click();
+          }
         }
       });
     }
@@ -1598,6 +2002,7 @@
       if (this.navBtn) this.navBtn.classList.add("active");
       this._syncEmbedStagePosition();
       this._syncTransportUI();
+      this._ensureTickerRunning();
     }
 
     minimizeToPortrait() {
@@ -1785,8 +2190,65 @@
       this.recentIds = [trackId, ...this.recentIds.filter((id) => id !== trackId)].slice(0, 30);
     }
 
-    playTrack(track) {
+    async selectMood(moodId) {
+      const mood = MUSIC_MOODS.find((m) => m.id === moodId);
+      if (!mood) return;
+      this.selectedMood = this.selectedMood === mood.id ? "" : mood.id;
+      this._saveState();
+      this._syncSettingsUI();
+      if (!this.selectedMood) return;
+      this.dom.searchInput.value = mood.query;
+      this.onStatus(`Discovering ${mood.label} music...`);
+      await this.performExternalSearch();
+    }
+
+    resetSettings(clearLibrary = false) {
+      this.volume = 0.72;
+      this.muted = false;
+      this.shuffle = false;
+      this.repeatMode = "all";
+      this.selectedMood = "";
+      this.introMusicConfig = { ...DEFAULT_INTRO_MUSIC_CONFIG };
+      this.spaceConfig = global.SpaceEnvironmentRenderer
+        ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
+        : this.spaceConfig;
+      this.vizConfig = global.AudioVisualizerEngine
+        ? global.AudioVisualizerEngine.DEFAULT_VIZ_CONFIG
+        : this.vizConfig;
+
+      if (clearLibrary) {
+        this.stopAll();
+        this.trackRefs = {};
+        this.playlists = [{ id: "pl_default", name: "Midnight Mix", trackIds: [] }];
+        this.activePlaylistId = "pl_default";
+        this.favorites = new Set();
+        this.recentIds = [];
+        this.currentTrackId = null;
+        this.miniVisible = false;
+      }
+
+      if (this.spaceRenderer) {
+        this.spaceRenderer.setConfig(this.spaceConfig);
+        this.spaceRenderer.setVizConfig(this.vizConfig);
+      }
+      const adapter = this._getActiveAdapter();
+      if (adapter) adapter.setVolume(this.volume, this.muted);
+
+      this._saveState();
+      this._syncSpaceControlsUI();
+      this._renderVizControlsList();
+      this._syncSettingsUI();
+      this._renderTrackInfo();
+      this._renderPlaylistBar();
+      this._renderTrackList();
+      this._syncTransportUI();
+      this.onStatus(clearLibrary ? "Music Studio & library reset to factory defaults" : "Music Studio settings reset to defaults (library preserved)");
+    }
+
+    playTrack(track, opts = {}) {
       if (!track || !track.id) return;
+      this.userHasInteracted = true;
+      this._fadeOutLock = false;
       this.trackRefs[track.id] = track;
       const adapter = this.registry.get(track.provider);
       if (!adapter) {
@@ -1794,7 +2256,6 @@
         return;
       }
 
-      // Stop all other adapters cleanly before starting the new source
       for (const other of this.registry.list()) {
         if (other.id !== adapter.id) other.stop();
       }
@@ -1815,8 +2276,15 @@
       }
 
       this.isPlaying = track.provider !== "spotify";
-      adapter.play(track, 0, { volume: this.volume, muted: this.muted });
+      const useFadeIn = (opts.fadeIn !== undefined ? opts.fadeIn : this.introMusicConfig.fadeIn) && !this.muted;
+      if (useFadeIn && typeof adapter.fadeTo === "function") {
+        adapter.play(track, 0, { volume: 0.02, muted: this.muted });
+        adapter.fadeTo(0.02, this.volume, 1400, this.muted);
+      } else {
+        adapter.play(track, 0, { volume: this.volume, muted: this.muted });
+      }
       this._syncTransportUI();
+      this._ensureTickerRunning();
     }
 
     playCurrentTrack() {
@@ -1825,6 +2293,7 @@
     }
 
     stopAll() {
+      this._fadeOutLock = false;
       this.isPlaying = false;
       for (const adapter of this.registry.list()) {
         adapter.stop();
@@ -1834,25 +2303,51 @@
     }
 
     togglePlay() {
+      this.userHasInteracted = true;
       const cur = this.getCurrentTrack();
       if (!cur) {
         const list = this._getVisibleTracks();
         if (list.length > 0) this.playTrack(list[0]);
-        else this.onStatus("Search or paste a YouTube, Spotify, or audio link first");
+        else this.onStatus("Search, choose a Mood, or paste a YouTube/Spotify/MP3 link first");
         return;
       }
       const adapter = this._getActiveAdapter();
       if (!adapter) return;
       if (this.isPlaying) {
-        adapter.pause();
-        this.isPlaying = false;
+        if (this.introMusicConfig.fadeOut && !this.muted && typeof adapter.fadeTo === "function" && !this._fadeOutLock) {
+          this._fadeOutLock = true;
+          this.isPlaying = false;
+          this._syncTransportUI();
+          adapter.fadeTo(this.volume, 0.0, 520, false, () => {
+            this._fadeOutLock = false;
+            if (!this.isPlaying) {
+              adapter.pause();
+              adapter.setVolume(this.volume, this.muted);
+            }
+          });
+        } else {
+          adapter.pause();
+          this.isPlaying = false;
+        }
       } else {
         if (cur.available === false) {
           this.onStatus(cur.restrictedReason || "Track restricted or unavailable");
           return;
         }
+        const loadedId = typeof adapter.getLoadedTrackId === "function" ? adapter.getLoadedTrackId() : cur.id;
+        if (loadedId !== cur.id) {
+          this.playTrack(cur);
+          return;
+        }
+        this._fadeOutLock = false;
         adapter.resume();
+        if (this.introMusicConfig.fadeIn && !this.muted && typeof adapter.fadeTo === "function") {
+          adapter.fadeTo(0.05, this.volume, 900, this.muted);
+        } else {
+          adapter.setVolume(this.volume, this.muted);
+        }
         this.isPlaying = true;
+        this._ensureTickerRunning();
       }
       this._syncTransportUI();
       this._renderTrackList();
@@ -1864,6 +2359,10 @@
     }
 
     _getPlaybackQueue() {
+      const tabTracks = this._getVisibleTracks();
+      if (tabTracks.some((t) => t.id === this.currentTrackId)) {
+        return tabTracks;
+      }
       const pl = this.playlists.find((p) => p.id === this.activePlaylistId);
       const plTracks = pl ? pl.trackIds.map((id) => this.trackRefs[id]).filter(Boolean) : [];
       if (plTracks.length > 0) return plTracks;
@@ -2111,6 +2610,10 @@
       if (this.navBtn) {
         this.navBtn.classList.toggle("playing", this.isPlaying);
       }
+      const effVol = this.muted ? 0 : this.volume;
+      if (this.dom.settingsMusicVol) this.dom.settingsMusicVol.value = effVol.toFixed(2);
+      if (this.dom.settingsMusicVolVal) this.dom.settingsMusicVolVal.textContent = Math.round(effVol * 100) + "%";
+
       const showMini = this.miniVisible && !this.isExpanded;
       this.miniPlayer.classList.toggle("visible", showMini);
       this.miniPlayer.classList.toggle("playing", this.isPlaying);
@@ -2227,12 +2730,24 @@
       }
     }
 
+    _ensureTickerRunning() {
+      if (!this.rafId) {
+        this._startTicker();
+      }
+    }
+
     _startTicker() {
       const tick = (now) => {
         if (this.isPlaying) {
           this._updateProgressUI();
         }
-        this._renderVisualizers(now * 0.001);
+        if (this.isExpanded) {
+          this._renderVisualizers(now * 0.001);
+        }
+        if (!this.isExpanded && !this.isPlaying) {
+          this.rafId = null;
+          return;
+        }
         this.rafId = requestAnimationFrame(tick);
       };
       this.rafId = requestAnimationFrame(tick);

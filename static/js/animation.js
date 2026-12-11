@@ -235,6 +235,7 @@
       particle_direction: validDir.has(src.particle_direction) ? src.particle_direction : "converge",
       background_atmosphere: validAtm.has(src.background_atmosphere) ? src.background_atmosphere : "obsidian_dark",
       sound_enabled: Boolean(src.sound_enabled),
+      sfx_volume: num(src.sfx_volume, 0.0, 1.0, 0.75),
       orbital_config: cloneOrbitalConfig(src.orbital_config),
       scenes,
     };
@@ -579,6 +580,11 @@
       if (typeof this.config.onIntroState === "function") {
         this.config.onIntroState(this.getIntroPlaybackState());
       }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("ascii:intro-state", {
+          detail: { phase: "complete", skipped: true, state: this.getIntroPlaybackState() },
+        }));
+      }
     }
 
     getIntroPlaybackState() {
@@ -860,6 +866,11 @@
       this._introState.revealBloomBoost = 0;
       if (typeof this.config.onIntroState === "function") {
         this.config.onIntroState(this.getIntroPlaybackState());
+      }
+      if (typeof window !== "undefined" && this._introState.active) {
+        window.dispatchEvent(new CustomEvent("ascii:intro-state", {
+          detail: { phase: "start", skipped: false, state: this.getIntroPlaybackState() },
+        }));
       }
     }
 
@@ -1738,6 +1749,11 @@
               this.settledCtx.drawImage(this.staticBuffer, 0, 0, width, height);
             }
             backdropAlpha = 1.0;
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("ascii:intro-state", {
+                detail: { phase: "complete", skipped: false, state: this.getIntroPlaybackState() },
+              }));
+            }
           }
 
           if (typeof config.onIntroState === "function") {
@@ -2789,6 +2805,10 @@
           ctx.resume().catch(() => {});
         }
         const now = ctx.currentTime;
+        const introCfg = this.config.intro_config || {};
+        const sfxVol = Math.max(0, Math.min(1, introCfg.sfx_volume !== undefined ? Number(introCfg.sfx_volume) : 0.75));
+        if (sfxVol <= 0.001) return;
+        const peakGain = Math.max(0.0005, 0.045 * sfxVol);
         const notes = {
           particle_awakening: [196.0, 293.66],
           cosmic_vortex: [246.94, 369.99],
@@ -2805,7 +2825,7 @@
           osc.type = idx === 0 ? "sine" : "triangle";
           osc.frequency.setValueAtTime(freq, now + idx * 0.04);
           gain.gain.setValueAtTime(0.0001, now + idx * 0.04);
-          gain.gain.exponentialRampToValueAtTime(0.032, now + idx * 0.04 + 0.08);
+          gain.gain.exponentialRampToValueAtTime(peakGain, now + idx * 0.04 + 0.08);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.04 + 0.65);
           osc.connect(gain);
           gain.connect(ctx.destination);
