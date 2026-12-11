@@ -12,6 +12,7 @@ from io import BytesIO
 import json
 import mimetypes
 from pathlib import Path
+import re
 import threading
 import urllib.parse
 import uuid
@@ -36,9 +37,19 @@ from ascii_generator import (
 )
 from image_processor import process_image
 from music_providers import (
+    find_alternative_sources,
     get_provider_capabilities,
     resolve_external_url,
     search_external_music,
+)
+from youtube_oauth import (
+    disconnect_oauth,
+    fetch_playlist_tracks,
+    fetch_user_playlists,
+    get_oauth_status,
+    handle_oauth_callback,
+    render_oauth_callback_html,
+    start_oauth_flow,
 )
 
 
@@ -158,7 +169,9 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
     server_version = "TrueColorAsciiStudio/3.0"
 
     def log_message(self, format: str, *args) -> None:
-        print(f"[{self.log_date_time_string()}] {format % args}")
+        line = format % args
+        line = re.sub(r"((?:code|state|token|access_token|refresh_token|client_secret)=)([^&\s]+)", r"\1[REDACTED]", line, flags=re.I)
+        print(f"[{self.log_date_time_string()}] {line}")
 
     def _send_bytes(
         self,
@@ -171,6 +184,8 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if content_type.startswith("text/html"):
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -204,15 +219,91 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
             self._send_json({"providers": get_provider_capabilities()})
             return
 
+        if path == "/api/youtube/oauth/status":
+            self._send_json(get_oauth_status(self.headers.get("Host", "")))
+            return
+
+        if path == "/api/youtube/oauth/start":
+            try:
+                ref = self.headers.get("Referer", "")
+                opener_origin = ""
+                if ref:
+                    pr = urllib.parse.urlparse(ref)
+                    if pr.scheme and pr.netloc:
+                        opener_origin = f"{pr.scheme}://{pr.netloc}"
+                auth_url = start_oauth_flow(self.headers.get("Host", ""), opener_origin=opener_origin)
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", auth_url)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+            except Exception as exc:
+                body = render_oauth_callback_html(False, str(exc))
+                self._send_bytes(body, status=HTTPStatus.BAD_REQUEST, content_type="text/html; charset=utf-8")
+            return
+
+        if path == "/api/youtube/oauth/callback":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            try:
+                res = handle_oauth_callback(qs, self.headers.get("Host", ""))
+                acct = res.get("account") or {}
+                label = acct.get("title") or "YouTube Account"
+                body = render_oauth_callback_html(
+                    True,
+                    f"Signed in as {label}. Returning to Music Studio...",
+                    acct,
+                    target_origin=res.get("target_origin", ""),
+                )
+                self._send_bytes(body, content_type="text/html; charset=utf-8")
+            except Exception as exc:
+                body = render_oauth_callback_html(False, str(exc))
+                self._send_bytes(body, status=HTTPStatus.BAD_REQUEST, content_type="text/html; charset=utf-8")
+            return
+
+        if path == "/api/youtube/library/playlists":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            refresh = (qs.get("refresh") or ["0"])[0] == "1"
+            try:
+                self._send_json(fetch_user_playlists(force_refresh=refresh))
+            except PermissionError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+            except Exception as exc:
+                self._send_json({"error": f"Failed to load YouTube playlists: {exc}"}, HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/youtube/library/playlist-items":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            pid = (qs.get("playlistId") or [""])[0]
+            page_token = (qs.get("pageToken") or [""])[0]
+            refresh = (qs.get("refresh") or ["0"])[0] == "1"
+            try:
+                self._send_json(fetch_playlist_tracks(pid, page_token=page_token, force_refresh=refresh))
+            except PermissionError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+            except Exception as exc:
+                self._send_json({"error": f"Failed to load playlist items: {exc}"}, HTTPStatus.BAD_REQUEST)
+            return
+
         if path == "/api/music/search":
             qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             q = (qs.get("q") or [""])[0]
             provider = (qs.get("provider") or ["all"])[0]
+            playable_only = (qs.get("playable_only") or ["0"])[0] == "1"
             try:
-                res = search_external_music(query=q, provider=provider, limit=12)
+                res = search_external_music(query=q, provider=provider, limit=12, playable_only=playable_only)
                 self._send_json(res)
             except Exception as exc:
                 self._send_json({"error": f"External search failed: {exc}"}, HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/music/resolve-fallback":
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            title = (qs.get("title") or [""])[0]
+            artist = (qs.get("artist") or [""])[0]
+            exclude = (qs.get("exclude") or [""])[0]
+            try:
+                self._send_json(find_alternative_sources(title=title, artist=artist, exclude_media_id=exclude))
+            except Exception as exc:
+                self._send_json({"alternatives": [], "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
         if path.startswith("/static/"):
@@ -229,6 +320,10 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
+
+        if path == "/api/youtube/oauth/disconnect":
+            self._send_json(disconnect_oauth())
+            return
 
         if path == "/api/music/resolve":
             try:

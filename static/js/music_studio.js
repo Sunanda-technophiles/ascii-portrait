@@ -104,6 +104,7 @@
       this._bootTrackKey = "";
       this._bootKind = "";
       this._autoplayCheckTimer = null;
+      this._playlistErrorSkips = 0;
       this._playing = false;
       this._activeTrack = null;
       this._loadedTrackId = null;
@@ -296,6 +297,7 @@
           };
           if (global.location && global.location.origin && global.location.origin !== "null") {
             vars.origin = global.location.origin;
+            vars.widget_referrer = global.location.href;
           }
           if (isPlaylist) {
             vars.listType = "playlist";
@@ -351,6 +353,7 @@
                   if (state === YT.PlayerState.PLAYING) {
                     this._clearAutoplayCheck();
                     this._playing = true;
+                    this._playlistErrorSkips = 0;
                     this._syncLiveVideoMetadata();
                     if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
                     else if (this.callbacks.onStateChange) this.callbacks.onStateChange(true);
@@ -397,16 +400,37 @@
                   clearTimeout(initFailTimer);
                   this._clearAutoplayCheck();
                   this._playing = false;
+                  const active = this._activeTrack || track;
+                  // Auto-skip unavailable/restricted videos inside an embedded YouTube playlist cleanly
+                  if (active && active.kind === "playlist" && this.player) {
+                    try {
+                      const pl = typeof this.player.getPlaylist === "function" ? this.player.getPlaylist() : null;
+                      const curIdx = typeof this.player.getPlaylistIndex === "function" ? Number(this.player.getPlaylistIndex()) : 0;
+                      if (Array.isArray(pl) && pl.length > 1 && this._playlistErrorSkips < Math.min(10, pl.length - 1)) {
+                        this._playlistErrorSkips += 1;
+                        const nextIdx = (Math.max(0, curIdx) + 1) % pl.length;
+                        if (this.callbacks.onAutoSkip) {
+                          this.callbacks.onAutoSkip(`Skipped restricted item (${this._playlistErrorSkips}) in playlist...`);
+                        }
+                        if (typeof this.player.playVideoAt === "function") {
+                          this.player.playVideoAt(nextIdx);
+                        } else if (typeof this.player.nextVideo === "function") {
+                          this.player.nextVideo();
+                        }
+                        return;
+                      }
+                    } catch (_) {}
+                  }
                   const reasons = {
                     2: "Invalid YouTube video or playlist ID.",
                     5: "YouTube HTML5 player encountered a rendering error.",
                     100: "Video or playlist was removed or marked private on YouTube.",
-                    101: "Owner disabled embedded playback outside YouTube.",
-                    150: "Video is restricted from embedded or regional playback.",
+                    101: "Video cannot be embedded inside external players.",
+                    150: "Video cannot be embedded inside external players.",
                   };
                   const msg = reasons[ev.data] || `YouTube playback error (code ${ev.data}).`;
                   if (this.callbacks.onRestricted) {
-                    this.callbacks.onRestricted(this._activeTrack || track, msg);
+                    this.callbacks.onRestricted(active, msg);
                   }
                 },
               },
@@ -454,6 +478,7 @@
       this._activeTrack = track;
       this._loadedTrackId = track.id;
       this._pendingForcePlay = true;
+      this._playlistErrorSkips = 0;
       this.pendingVol = { vol: opts.volume ?? 0.72, muted: Boolean(opts.muted) };
       if (this.hostEl) this.hostEl.classList.add("active");
       if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
@@ -809,9 +834,235 @@
   }
 
   /**
-   * Direct Public Audio Stream Adapter (MP3, WAV, OGG)
-   * Keeps same-origin/CORS audio on a Web Audio element while non-CORS streams use a clean
-   * HTMLAudioElement synchronously on click so neither CORS nor user-gesture timing breaks playback.
+   * SoundCloud Widget Adapter (Official SoundCloud Widget IFrame API)
+   */
+  class SoundCloudSourceAdapter extends BaseSourceAdapter {
+    constructor() {
+      super("soundcloud", "SoundCloud Widget");
+      this.hostEl = null;
+      this.iframe = null;
+      this.widget = null;
+      this.callbacks = {};
+      this._loadedTrackId = null;
+      this._activeTrack = null;
+      this._playing = false;
+      this._pos = 0;
+      this._dur = 0;
+      this._volume = 0.72;
+      this._muted = false;
+    }
+
+    canHandleUrl(url) {
+      return /https?:\/\/(www\.|m\.|on\.)?soundcloud\.com\/.+/i.test(url || "");
+    }
+
+    _ensureWidgetAPI() {
+      if (global.SC && global.SC.Widget) return Promise.resolve(global.SC.Widget);
+      if (this._apiPromise) return this._apiPromise;
+      this._apiPromise = new Promise((resolve) => {
+        let done = false;
+        const finish = (val) => {
+          if (done) return;
+          done = true;
+          resolve(val);
+        };
+        const existing = document.querySelector('script[src*="w.soundcloud.com/player/api.js"]');
+        if (existing) {
+          const t = setInterval(() => {
+            if (global.SC && global.SC.Widget) {
+              clearInterval(t);
+              finish(global.SC.Widget);
+            }
+          }, 80);
+          setTimeout(() => { clearInterval(t); finish(null); }, 4000);
+          return;
+        }
+        const s = document.createElement("script");
+        s.src = "https://w.soundcloud.com/player/api.js";
+        s.async = true;
+        s.onload = () => finish(global.SC && global.SC.Widget ? global.SC.Widget : null);
+        s.onerror = () => finish(null);
+        document.head.appendChild(s);
+        setTimeout(() => finish(global.SC && global.SC.Widget ? global.SC.Widget : null), 4500);
+      });
+      return this._apiPromise;
+    }
+
+    mount(container, callbacks) {
+      this.callbacks = callbacks || {};
+      let host = document.getElementById("msScHost");
+      if (!host && container) {
+        host = document.createElement("div");
+        host.id = "msScHost";
+        host.className = "ms-embed-frame-wrap ms-sc-wrap";
+        host.style.display = "none";
+        container.appendChild(host);
+      }
+      this.hostEl = host;
+    }
+
+    async play(track, _startSec = 0, opts = {}) {
+      this._activeTrack = track;
+      this._loadedTrackId = track.id;
+      this._pos = 0;
+      this._dur = Number(track.duration) || 0;
+      this._volume = opts.volume ?? this._volume ?? 0.72;
+      this._muted = Boolean(opts.muted);
+      if (!this.hostEl) return;
+
+      this.hostEl.style.display = "block";
+      const targetUrl = track.externalUrl || track.mediaId || "";
+      const embedSrc =
+        track.embedUrl ||
+        `https://w.soundcloud.com/player/?url=${encodeURIComponent(targetUrl)}&color=%238d74ff&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=true`;
+
+      if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("loading");
+
+      this.hostEl.innerHTML = "";
+      const iframe = document.createElement("iframe");
+      iframe.className = "ms-sc-iframe";
+      iframe.allow = "autoplay; encrypted-media";
+      iframe.title = track.title || "SoundCloud Player";
+      iframe.src = embedSrc;
+      this.hostEl.appendChild(iframe);
+      this.iframe = iframe;
+      this.widget = null;
+
+      const SCWidget = await this._ensureWidgetAPI();
+      if (this.iframe !== iframe) return;
+
+      if (!SCWidget) {
+        this._playing = true;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+        return;
+      }
+
+      try {
+        const w = SCWidget(iframe);
+        this.widget = w;
+        const Events = SCWidget.Events || {};
+
+        w.bind(Events.READY || "ready", () => {
+          if (this.widget !== w) return;
+          try {
+            w.setVolume(this._muted ? 0 : Math.round(this._volume * 100));
+            w.getDuration((ms) => {
+              if (Number.isFinite(ms) && ms > 0) this._dur = ms / 1000;
+            });
+            w.getCurrentSound((snd) => {
+              if (snd && this._activeTrack && this.callbacks.onTrackInfoUpdate) {
+                this.callbacks.onTrackInfoUpdate(this._activeTrack, {
+                  title: snd.title || this._activeTrack.title,
+                  artist: (snd.user && snd.user.username) || this._activeTrack.artist,
+                  thumbnail: snd.artwork_url ? snd.artwork_url.replace("-large", "-t500x500") : this._activeTrack.thumbnail,
+                  duration: snd.duration ? snd.duration / 1000 : this._dur,
+                });
+              }
+            });
+            w.play();
+          } catch (_) {}
+        });
+
+        w.bind(Events.PLAY || "play", () => {
+          if (this.widget !== w) return;
+          this._playing = true;
+          try {
+            w.getDuration((ms) => {
+              if (Number.isFinite(ms) && ms > 0) this._dur = ms / 1000;
+            });
+          } catch (_) {}
+          if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+        });
+
+        w.bind(Events.PAUSE || "pause", () => {
+          if (this.widget !== w) return;
+          this._playing = false;
+          if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("paused");
+        });
+
+        w.bind(Events.FINISH || "finish", () => {
+          if (this.widget !== w) return;
+          this._playing = false;
+          if (this.callbacks.onEnded) this.callbacks.onEnded();
+        });
+
+        w.bind(Events.PLAY_PROGRESS || "playProgress", (ev) => {
+          if (this.widget !== w || !ev) return;
+          if (Number.isFinite(ev.currentPosition)) this._pos = ev.currentPosition / 1000;
+        });
+
+        w.bind(Events.ERROR || "error", () => {
+          if (this.widget !== w) return;
+          this._playing = false;
+          if (this._activeTrack && this.callbacks.onRestricted) {
+            this.callbacks.onRestricted(this._activeTrack, "SoundCloud track could not be streamed inside the embed.");
+          }
+        });
+      } catch (_) {
+        this._playing = true;
+        if (this.callbacks.onPlaybackState) this.callbacks.onPlaybackState("playing");
+      }
+    }
+
+    pause() {
+      this._playing = false;
+      if (this.widget && typeof this.widget.pause === "function") {
+        try { this.widget.pause(); } catch (_) {}
+      }
+    }
+
+    resume() {
+      if (this.widget && typeof this.widget.play === "function") {
+        try { this.widget.play(); return; } catch (_) {}
+      }
+      if (this._activeTrack) this.play(this._activeTrack);
+    }
+
+    stop() {
+      this._playing = false;
+      this._pos = 0;
+      this._dur = 0;
+      this.widget = null;
+      this.iframe = null;
+      if (this.hostEl) {
+        this.hostEl.innerHTML = "";
+        this.hostEl.style.display = "none";
+      }
+    }
+
+    seek(sec) {
+      if (this.widget && typeof this.widget.seekTo === "function") {
+        try { this.widget.seekTo(Math.max(0, sec) * 1000); } catch (_) {}
+      }
+    }
+
+    setVolume(vol, muted = false) {
+      this._volume = vol;
+      this._muted = Boolean(muted);
+      if (this.widget && typeof this.widget.setVolume === "function") {
+        try { this.widget.setVolume(this._muted ? 0 : Math.round(vol * 100)); } catch (_) {}
+      }
+    }
+
+    getLoadedTrackId() {
+      return this._loadedTrackId || null;
+    }
+
+    getState() {
+      return {
+        currentTime: this._pos,
+        duration: this._dur,
+        playing: this._playing,
+        supportsSeek: Boolean(this.widget),
+        supportsVolume: Boolean(this.widget),
+      };
+    }
+  }
+
+  /**
+   * Direct Public Audio Stream & Local Audio Adapter (MP3, WAV, OGG, M4A, AAC, FLAC, WEBM, Blob)
+   * Uses corsAudio (+ Web Audio FFT) for same-origin, local uploads, and CORS-enabled official previews,
+   * with automatic clean plainAudio fallback for third-party MP3/WAV/OGG streams.
    */
   class DirectAudioAdapter extends BaseSourceAdapter {
     constructor(audioEngine = null) {
@@ -826,11 +1077,12 @@
       this._activeTrack = null;
       this._loadedTrackId = null;
       this._playing = false;
+      this._corsFallbackTried = false;
       this._corsCache = new Map();
     }
 
     canHandleUrl(url) {
-      return /^https?:\/\/.+\.(mp3|wav|ogg)(\?.*)?$/i.test(url || "");
+      return /^(https?:\/\/.+\.(mp3|wav|ogg|m4a|aac|flac|webm)(\?.*)?|blob:.+|data:audio\/.+)$/i.test(url || "");
     }
 
     _wireAudioEvents(el) {
@@ -875,6 +1127,18 @@
       el.addEventListener("error", () => {
         if (el !== this.audio) return;
         this._playing = false;
+        const streamUrl = this._activeTrack && (this._activeTrack.embedUrl || this._activeTrack.externalUrl || this._activeTrack.mediaId);
+        if (
+          el === this.corsAudio &&
+          this._activeTrack &&
+          streamUrl &&
+          !this._isSameOriginUrl(streamUrl) &&
+          !this._corsFallbackTried
+        ) {
+          this._corsFallbackTried = true;
+          this.play(this._activeTrack, 0, { forcePlain: true });
+          return;
+        }
         const code = el.error ? el.error.code : 0;
         const msgMap = {
           1: "Audio loading was aborted.",
@@ -908,19 +1172,26 @@
       this._activeTrack = track;
       const streamUrl = track.embedUrl || track.externalUrl || track.mediaId;
       const sameOrigin = this._isSameOriginUrl(streamUrl);
+      if (!opts.forcePlain) this._corsFallbackTried = false;
 
       if (this.audioEngine) {
         this.audioEngine.resumeContext();
       }
 
-      // Same-origin/blob/data streams use corsAudio (+ live Web Audio FFT);
-      // third-party public MP3/WAV/OGG streams use plainAudio immediately without preflight CORS errors.
-      const nextEl = sameOrigin && this.audioEngine ? this.corsAudio : this.plainAudio;
+      // Same-origin/blob/data/CORS-enabled streams use corsAudio (+ live Web Audio FFT);
+      // non-CORS streams use plainAudio without preflight errors.
+      const useCors = !opts.forcePlain && (sameOrigin || Boolean(track.corsLiveFft)) && Boolean(this.audioEngine);
+      const nextEl = useCors ? this.corsAudio : this.plainAudio;
       const prevEl = nextEl === this.corsAudio ? this.plainAudio : this.corsAudio;
       prevEl.pause();
       if (nextEl === this.corsAudio && this.audioEngine) {
-        this.corsAudio.crossOrigin = "anonymous";
+        if (streamUrl.startsWith("blob:") || streamUrl.startsWith("data:")) {
+          this.corsAudio.removeAttribute("crossorigin");
+        } else {
+          this.corsAudio.crossOrigin = "anonymous";
+        }
         this.audioEngine.corsSupported = this.audioEngine._ensureGraphForAudio(this.corsAudio);
+        this.audioEngine.resumeContext();
       } else if (this.audioEngine) {
         this.audioEngine.corsSupported = false;
       }
@@ -952,10 +1223,18 @@
           }
           return;
         }
+        if (
+          this.audio === this.corsAudio &&
+          !sameOrigin &&
+          !this._corsFallbackTried
+        ) {
+          this._corsFallbackTried = true;
+          return this.play(track, startSec, { ...opts, forcePlain: true });
+        }
         if (this.callbacks.onRestricted) {
           this.callbacks.onRestricted(
             track,
-            err && err.message ? err.message : "Could not play direct MP3/WAV/OGG stream."
+            err && err.message ? err.message : "Could not play direct audio stream."
           );
         }
       }
@@ -1135,6 +1414,13 @@
       this.searchResults = [];
       this.searchWarnings = [];
       this.providerCaps = { youtube_search: false, spotify_search: false, youtube_embed: true, spotify_embed: true, direct_audio: true };
+      this.ytAuth = { configured: false, connected: false, account: null, redirect_uri: "", authorized_origin: "" };
+      this.ytPlaylists = [];
+      this.ytActiveCollection = null;
+      this.ytCollectionTracks = [];
+      this.ytNextPageToken = "";
+      this.ytLibLoading = false;
+      this.ytLibError = "";
 
       this.activeTab = "playlists"; // search | playlists | recent | favorites
       this.searchProvider = "all";
@@ -1143,6 +1429,13 @@
       this.isPlaying = false;
       this.playbackState = "standby"; // standby | loading | playing | paused | error
       this.playbackNotice = "";
+      this._autoSkipVisited = new Set();
+      this._fallbackSearchedIds = new Set();
+      this._activeFallbackList = [];
+      this._recoveryRootTrack = null;
+      this._recoveryInFlight = false;
+      this._playGeneration = 0;
+      this._localObjectUrls = new Set();
       this.isExpanded = false;
       this.miniVisible = true;
       this.diskExpanded = Boolean(saved.diskExpanded);
@@ -1163,6 +1456,7 @@
       this.registry = new SourceAdapterRegistry();
       this.registry.register(new YouTubeSourceAdapter());
       this.registry.register(new SpotifySourceAdapter());
+      this.registry.register(new SoundCloudSourceAdapter());
       this.registry.register(new DirectAudioAdapter(this.audioEngine));
 
       this._buildDOM();
@@ -1177,7 +1471,9 @@
       this._mountAdapters();
       this._bindDOMEvents();
       this._bindIntroContinuity();
+      this._bindYouTubeOAuthListener();
       this._fetchProviderCaps();
+      this._fetchYouTubeOAuthStatus();
       this._renderTrackInfo();
       this._renderPlaylistBar();
       this._renderTrackList();
@@ -1188,7 +1484,27 @@
     _loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.trackRefs) {
+            for (const [id, t] of Object.entries(parsed.trackRefs)) {
+              if (t && (t.isLocalUpload || String(t.embedUrl || "").startsWith("blob:"))) {
+                delete parsed.trackRefs[id];
+              }
+            }
+            if (Array.isArray(parsed.playlists)) {
+              parsed.playlists.forEach((pl) => {
+                if (Array.isArray(pl.trackIds)) {
+                  pl.trackIds = pl.trackIds.filter((tid) => Boolean(parsed.trackRefs[tid]));
+                }
+              });
+            }
+            if (Array.isArray(parsed.recentIds)) {
+              parsed.recentIds = parsed.recentIds.filter((tid) => Boolean(parsed.trackRefs[tid]));
+            }
+          }
+          return parsed;
+        }
         // Preserve volume/repeat/shuffle preferences from earlier storage cleanly
         const old = localStorage.getItem("ascii_music_studio_v1");
         if (old) {
@@ -1201,14 +1517,25 @@
 
     _saveState() {
       try {
+        const persistRefs = {};
+        for (const [id, t] of Object.entries(this.trackRefs || {})) {
+          if (t && !t.isLocalUpload && !String(t.embedUrl || "").startsWith("blob:")) {
+            persistRefs[id] = t;
+          }
+        }
+        const persistPlaylists = (this.playlists || []).map((pl) => ({
+          ...pl,
+          trackIds: (pl.trackIds || []).filter((tid) => Boolean(persistRefs[tid])),
+        }));
+        const persistRecent = (this.recentIds || []).filter((tid) => Boolean(persistRefs[tid]));
         localStorage.setItem(
           STORAGE_KEY,
           JSON.stringify({
-            trackRefs: this.trackRefs,
-            playlists: this.playlists,
+            trackRefs: persistRefs,
+            playlists: persistPlaylists,
             activePlaylistId: this.activePlaylistId,
-            favorites: Array.from(this.favorites),
-            recentIds: this.recentIds,
+            favorites: Array.from(this.favorites).filter((tid) => Boolean(persistRefs[tid])),
+            recentIds: persistRecent,
             volume: this.volume,
             muted: this.muted,
             shuffle: this.shuffle,
@@ -1245,6 +1572,9 @@
             : (this.isPlaying ? "playing" : "paused");
           this.playbackState = nextState;
           this.isPlaying = nextState === "playing";
+          if (this.isPlaying) {
+            this._autoSkipVisited.clear();
+          }
           if (notice) {
             this.playbackNotice = notice;
             this.onStatus(notice);
@@ -1257,6 +1587,13 @@
           if (this.isPlaying || this.playbackState === "loading") {
             this._ensureTickerRunning();
           }
+        },
+        onAutoSkip: (msg) => {
+          if (msg) {
+            this.playbackNotice = msg;
+            this.onStatus(msg);
+          }
+          this._renderTrackInfo();
         },
         onStateChange: (playing) => {
           this.isPlaying = Boolean(playing);
@@ -1305,19 +1642,7 @@
           this._renderTrackList();
         },
         onRestricted: (track, msg) => {
-          if (track && track.id && this.trackRefs[track.id]) {
-            this.trackRefs[track.id].available = false;
-            this.trackRefs[track.id].restrictedReason = msg;
-            this._saveState();
-          }
-          this.isPlaying = false;
-          this.playbackState = "error";
-          this.playbackNotice = msg;
-          this._setUrlFeedback(msg, "error");
-          this._renderTrackInfo();
-          this._renderTrackList();
-          this._syncTransportUI();
-          this.onStatus(msg);
+          this._handleUnplayableTrack(track, msg);
         },
       };
       for (const adapter of this.registry.list()) {
@@ -1608,7 +1933,7 @@
 
               <div class="ms-restricted-banner" id="msRestrictedBanner">
                 <span id="msRestrictedMsg">Playback unavailable or restricted on this track.</span>
-                <a id="msRestrictedExtLink" href="#" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
+                <button type="button" class="ms-fallback-upload-btn" id="msFallbackUploadBtn" title="Upload an audio file from your device to play directly in Music Studio">Upload Local Audio</button>
               </div>
 
               <div class="ms-viz-stage-wrap">
@@ -1620,7 +1945,6 @@
                 <div class="ms-track-titles">
                   <div class="ms-meta-badges">
                     <span class="ms-genre-pill" id="msTrackPlatform">EXTERNAL MUSIC</span>
-                    <a class="ms-ext-link" id="msOpenSourceLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Source ↗</a>
                   </div>
                   <h2 id="msMainTitle">Select or Paste an External Track</h2>
                   <p id="msMainArtist">YouTube · Spotify Embed · Direct MP3/WAV/OGG Stream</p>
@@ -1687,14 +2011,19 @@
                   <option value="all">All</option>
                   <option value="youtube">YouTube</option>
                   <option value="spotify">Spotify</option>
+                  <option value="audius">Audius / Previews</option>
                 </select>
                 <button type="button" class="ms-upload-btn" id="msSearchGoBtn">Search</button>
               </div>
 
               <div class="ms-url-bar">
-                <input type="url" id="msUrlInput" placeholder="Paste YouTube, Spotify Track/Album/Playlist, or MP3/WAV/OGG URL..." aria-label="Paste music URL" />
+                <input type="url" id="msUrlInput" placeholder="Paste YouTube, Spotify, SoundCloud, or MP3/WAV/M4A URL..." aria-label="Paste music URL" />
                 <button type="button" class="ms-url-btn" id="msUrlPlayBtn" title="Resolve, add to playlist, and play URL">Play Link</button>
                 <button type="button" class="ms-url-btn secondary" id="msUrlAddPlBtn" title="Resolve and add to active playlist">+ Playlist</button>
+                <label class="ms-local-upload-btn" for="msLocalFileInput" title="Upload local audio files (MP3, WAV, OGG, M4A, FLAC, AAC)">
+                  ↑ Upload
+                  <input type="file" id="msLocalFileInput" accept="audio/*" multiple hidden />
+                </label>
               </div>
               <div class="ms-url-feedback" id="msUrlFeedback" role="status" aria-live="polite"></div>
 
@@ -1707,10 +2036,14 @@
               <div class="ms-filter-row" role="tablist" aria-label="Music sections">
                 <button type="button" class="ms-filter-pill" data-tab="search">Search Results</button>
                 <button type="button" class="ms-filter-pill active" data-tab="playlists">Playlists</button>
+                <button type="button" class="ms-filter-pill" data-tab="youtube">My YouTube</button>
                 <button type="button" class="ms-filter-pill" data-tab="recent">Recent</button>
                 <button type="button" class="ms-filter-pill" data-tab="favorites">Favorites</button>
                 <span class="ms-track-count" id="msTrackCountLabel">0 Tracks</span>
               </div>
+
+              <!-- Official Google OAuth YouTube Account Bar -->
+              <div class="ms-yt-account-bar" id="msYtAccountBar"></div>
 
               <!-- Personal Playlist Manager Bar -->
               <div class="ms-playlist-manager" id="msPlaylistManager">
@@ -1753,6 +2086,7 @@
           <div class="ms-float-tabs">
             <button type="button" class="ms-filter-pill" data-float-tab="search">Search</button>
             <button type="button" class="ms-filter-pill active" data-float-tab="playlists">Playlists</button>
+            <button type="button" class="ms-filter-pill" data-float-tab="youtube">YouTube</button>
             <button type="button" class="ms-filter-pill" data-float-tab="recent">Recent</button>
             <button type="button" class="ms-filter-pill" data-float-tab="favorites">Favorites</button>
             <select id="msFloatPlaylistSelect" class="ms-pl-select ms-float-pl-sel" aria-label="Floating Playlist"></select>
@@ -1854,9 +2188,10 @@
         mainArtwork: document.getElementById("msMainArtwork"),
         restrictedBanner: document.getElementById("msRestrictedBanner"),
         restrictedMsg: document.getElementById("msRestrictedMsg"),
-        restrictedExtLink: document.getElementById("msRestrictedExtLink"),
+        fallbackUploadBtn: document.getElementById("msFallbackUploadBtn"),
+        localFileInput: document.getElementById("msLocalFileInput"),
+        libraryPanel: this.overlay.querySelector(".ms-library"),
         trackPlatform: document.getElementById("msTrackPlatform"),
-        openSourceLink: document.getElementById("msOpenSourceLink"),
         mainTitle: document.getElementById("msMainTitle"),
         mainArtist: document.getElementById("msMainArtist"),
         mainAddPlBtn: document.getElementById("msMainAddPlBtn"),
@@ -1885,6 +2220,7 @@
         urlAddPlBtn: document.getElementById("msUrlAddPlBtn"),
         urlFeedback: document.getElementById("msUrlFeedback"),
         providerStatusBar: document.getElementById("msProviderStatusBar"),
+        ytAccountBar: document.getElementById("msYtAccountBar"),
         playlistManager: document.getElementById("msPlaylistManager"),
         playlistSelect: document.getElementById("msPlaylistSelect"),
         newPlaylistInput: document.getElementById("msNewPlaylistInput"),
@@ -2518,6 +2854,39 @@
         }
       });
 
+      // Local Audio File Upload & Drag-and-Drop
+      if (this.dom.localFileInput) {
+        this.dom.localFileInput.addEventListener("change", (e) => {
+          if (e.target && e.target.files && e.target.files.length > 0) {
+            this.handleLocalAudioFiles(e.target.files);
+            e.target.value = "";
+          }
+        });
+      }
+      if (this.dom.fallbackUploadBtn && this.dom.localFileInput) {
+        this.dom.fallbackUploadBtn.addEventListener("click", () => {
+          this.dom.localFileInput.click();
+        });
+      }
+      if (this.dom.libraryPanel) {
+        this.dom.libraryPanel.addEventListener("dragover", (e) => {
+          if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+            e.preventDefault();
+            this.dom.libraryPanel.classList.add("drag-audio");
+          }
+        });
+        this.dom.libraryPanel.addEventListener("dragleave", () => {
+          this.dom.libraryPanel.classList.remove("drag-audio");
+        });
+        this.dom.libraryPanel.addEventListener("drop", (e) => {
+          this.dom.libraryPanel.classList.remove("drag-audio");
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            this.handleLocalAudioFiles(e.dataTransfer.files);
+          }
+        });
+      }
+
       // Section Tabs
       this.overlay.querySelectorAll(".ms-filter-pill[data-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -2784,6 +3153,15 @@
         });
       }
       this.dom.playlistManager.style.display = tabName === "playlists" ? "flex" : "none";
+      if (this.dom.ytAccountBar) {
+        this.dom.ytAccountBar.classList.toggle("visible", tabName === "youtube");
+      }
+      if (tabName === "youtube") {
+        this._renderYouTubeAccountBar();
+        if (this.ytAuth.connected && this.ytPlaylists.length === 0 && !this.ytLibLoading) {
+          this._loadYouTubePlaylists(false);
+        }
+      }
       this._renderProviderBanner();
       this._renderTrackList();
     }
@@ -2819,15 +3197,19 @@
     }
 
     _syncEmbedStagePosition() {
-      // Never use display:none on active YouTube/Spotify embeds so playback persists in Mini Player mode.
+      // Never use display:none on active YouTube/Spotify/SoundCloud embeds so playback persists in Mini Player mode.
       const cur = this.getCurrentTrack();
-      const isEmbed = Boolean(cur && (cur.provider === "youtube" || cur.provider === "spotify") && cur.available !== false);
+      const isEmbed = Boolean(
+        cur &&
+        (cur.provider === "youtube" || cur.provider === "spotify" || cur.provider === "soundcloud") &&
+        cur.available !== false
+      );
       this.dom.artworkStage.style.display = isEmbed ? "none" : "grid";
       this.dom.embedStage.style.display = isEmbed ? "block" : "none";
       const keepMiniEmbedAlive =
         !this.isExpanded &&
         isEmbed &&
-        (this.isPlaying || this.playbackState === "loading" || cur.provider === "spotify");
+        (this.isPlaying || this.playbackState === "loading" || cur.provider === "spotify" || cur.provider === "soundcloud");
       this.overlay.classList.toggle("ms-minimized-embed", keepMiniEmbedAlive);
     }
 
@@ -2897,7 +3279,7 @@
         return text;
       }
       if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(text)) {
-        if (/^(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com)(\/|$)/i.test(text)) {
+        if (/^(www\.|m\.|music\.|on\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com|soundcloud\.com)(\/|$)/i.test(text)) {
           text = "https://" + text;
         }
       }
@@ -3056,10 +3438,39 @@
         throw new Error("Invalid Spotify link. Supported: track, album, or playlist URLs.");
       }
 
-      const extMatch = pathClean.match(/\.(mp3|wav|ogg)$/i);
+      if (host === "soundcloud.com" || host === "www.soundcloud.com" || host === "m.soundcloud.com" || host === "on.soundcloud.com") {
+        const parts = pathClean.split("/").filter(Boolean);
+        const reserved = new Set(["discover", "stream", "search", "charts", "upload", "settings"]);
+        if (parts.length >= 1 && !reserved.has(parts[0].toLowerCase())) {
+          const isSet = parts.includes("sets");
+          const rawTitle = decodeURIComponent(parts[parts.length - 1] || "SoundCloud Track").replace(/[-_]+/g, " ").trim();
+          const niceTitle = rawTitle ? rawTitle.replace(/\b\w/g, (c) => c.toUpperCase()) : "SoundCloud Track";
+          const niceArtist = decodeURIComponent(parts[0] || "SoundCloud").replace(/[-_]+/g, " ").trim();
+          const scId = `sc_${btoa(unescape(encodeURIComponent(text))).replace(/[^A-Za-z0-9]/g, "").slice(0, 22)}`;
+          return {
+            id: scId,
+            provider: "soundcloud",
+            sourceLabel: isSet ? "SoundCloud Set" : "SoundCloud",
+            kind: isSet ? "playlist" : "track",
+            mediaId: text,
+            title: niceTitle,
+            artist: niceArtist || "SoundCloud",
+            album: "SoundCloud Stream",
+            thumbnail: "",
+            externalUrl: text,
+            embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(text)}&color=%238d74ff&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=true`,
+            duration: 0,
+            available: true,
+            restrictedReason: "",
+          };
+        }
+        throw new Error("Invalid SoundCloud link. Paste a SoundCloud track or playlist URL.");
+      }
+
+      const extMatch = pathClean.match(/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i);
       if (extMatch) {
         const fmt = extMatch[1].toUpperCase();
-        const rawName = decodeURIComponent((pathClean.split("/").pop() || "Audio Stream")).replace(/\.(mp3|wav|ogg)$/i, "");
+        const rawName = decodeURIComponent((pathClean.split("/").pop() || "Audio Stream")).replace(/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i, "");
         const cleanTitle = rawName.replace(/_/g, " ").replace(/-/g, " ").trim() || parsed.hostname || "Audio Stream";
         return {
           id: `dir_${btoa(unescape(encodeURIComponent(text))).replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`,
@@ -3079,7 +3490,69 @@
         };
       }
 
-      throw new Error("Unsupported link format. Paste a YouTube, Spotify, or direct MP3/WAV/OGG URL.");
+      throw new Error("Unsupported link format. Paste a YouTube, Spotify, SoundCloud, or MP3/WAV/M4A URL.");
+    }
+
+    handleLocalAudioFiles(fileList) {
+      const files = Array.from(fileList || []);
+      const accepted = files.filter((f) => {
+        if (!f) return false;
+        if (f.type && f.type.startsWith("audio/")) return true;
+        return /\.(mp3|wav|ogg|m4a|aac|flac|webm|opus)$/i.test(f.name || "");
+      });
+      if (accepted.length === 0) {
+        this._setUrlFeedback("Please select a valid audio file (MP3, WAV, OGG, M4A, FLAC, or AAC).", "error");
+        return;
+      }
+
+      const added = [];
+      for (const file of accepted) {
+        const blobUrl = URL.createObjectURL(file);
+        this._localObjectUrls.add(blobUrl);
+        const baseName = String(file.name || "Local Track").replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
+        let title = baseName || "Local Audio";
+        let artist = "Local Device File";
+        if (baseName.includes(" - ")) {
+          const parts = baseName.split(" - ");
+          if (parts[0].trim() && parts[1].trim()) {
+            artist = parts[0].trim();
+            title = parts.slice(1).join(" - ").trim();
+          }
+        }
+        const trackId = `loc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+        const track = {
+          id: trackId,
+          provider: "direct",
+          sourceLabel: "Local Audio",
+          kind: "local",
+          mediaId: blobUrl,
+          title,
+          artist,
+          album: "Uploaded Audio",
+          thumbnail: "",
+          externalUrl: blobUrl,
+          embedUrl: blobUrl,
+          duration: 0,
+          available: true,
+          isLocalUpload: true,
+          corsLiveFft: true,
+          restrictedReason: "",
+        };
+        this.trackRefs[track.id] = track;
+        this.addTrackToPlaylist(track, this.activePlaylistId, true);
+        added.push(track);
+      }
+
+      if (added.length > 0) {
+        this.switchTab("playlists");
+        this._setUrlFeedback(
+          added.length === 1
+            ? `Loaded local audio "${added[0].title}" — playing with live FFT visualizer.`
+            : `Added ${added.length} local audio files to active playlist.`,
+          "info"
+        );
+        this.playTrack(added[0]);
+      }
     }
 
     _enrichTrackInBackground(normalizedUrl, trackId) {
@@ -3098,23 +3571,23 @@
           const srv = data.track;
           const cur = this.trackRefs[trackId];
           // Merge richer oEmbed/API metadata without overriding live YouTube playlist video data
-          if (srv.title && (cur.title === "YouTube Track" || cur.title === "YouTube Playlist" || cur.title.startsWith("Spotify "))) {
+          if (srv.title && (cur.provider === "soundcloud" || cur.title === "YouTube Track" || cur.title === "YouTube Playlist" || cur.title.startsWith("Spotify "))) {
             cur.title = srv.title;
           }
-          if (srv.artist && (cur.artist === "YouTube" || cur.artist === "YouTube Playlist" || cur.artist === "Spotify")) {
+          if (srv.artist && (cur.provider === "soundcloud" || cur.artist === "YouTube" || cur.artist === "YouTube Playlist" || cur.artist === "Spotify")) {
             cur.artist = srv.artist;
           }
           if (srv.thumbnail && !cur.thumbnail) cur.thumbnail = srv.thumbnail;
           if (srv.duration > 0 && !cur.duration) cur.duration = srv.duration;
+          const enrichTrackId = trackId;
+          const curTrackNow = this.trackRefs[enrichTrackId];
           if (srv.available === false && srv.restrictedReason && this.playbackState !== "playing") {
             cur.available = false;
             cur.restrictedReason = srv.restrictedReason;
-            if (this.currentTrackId === trackId) {
-              this.playbackState = "error";
-              this.isPlaying = false;
-              this.playbackNotice = srv.restrictedReason;
-              this._setUrlFeedback(srv.restrictedReason, "error");
-              this._syncTransportUI();
+            this._saveState();
+            if (this.currentTrackId === enrichTrackId && curTrackNow && this.getCurrentTrack() === curTrackNow) {
+              this._handleUnplayableTrack(cur, srv.restrictedReason);
+              return;
             }
           }
           this._saveState();
@@ -3388,11 +3861,215 @@
       this.onStatus(clearLibrary ? "Music Studio & library reset to factory defaults" : "Music Studio settings reset to defaults (library preserved)");
     }
 
+    async _findAlternativeCandidates(failedTrack) {
+      if (!failedTrack) return [];
+      const genericTitles = new Set(["", "youtube track", "youtube video", "youtube playlist", "spotify track", "untitled track"]);
+      const genericArtists = new Set(["", "youtube", "youtube stream", "youtube playlist", "spotify"]);
+
+      let liveTrack = (failedTrack.id && this.trackRefs[failedTrack.id]) || failedTrack;
+      let rawTitle = String(liveTrack.title || "").trim();
+      let rawArtist = String(liveTrack.artist || "").trim();
+
+      // If metadata was still generic (e.g. pasted URL triggered error before background oEmbed finished), resolve title first
+      if (genericTitles.has(rawTitle.toLowerCase()) && liveTrack.externalUrl && liveTrack.externalUrl.startsWith("http")) {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const t = ctrl ? setTimeout(() => ctrl.abort(), 3200) : null;
+          const metaRes = await fetch("/api/music/resolve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: liveTrack.externalUrl }),
+            signal: ctrl ? ctrl.signal : undefined,
+          });
+          if (t) clearTimeout(t);
+          if (metaRes.ok) {
+            const metaData = await metaRes.json();
+            if (metaData && metaData.track) {
+              if (metaData.track.title && !genericTitles.has(String(metaData.track.title).toLowerCase())) {
+                liveTrack.title = metaData.track.title;
+                rawTitle = metaData.track.title;
+              }
+              if (metaData.track.artist && !genericArtists.has(String(metaData.track.artist).toLowerCase())) {
+                liveTrack.artist = metaData.track.artist;
+                rawArtist = metaData.track.artist;
+              }
+              if (metaData.track.thumbnail && !liveTrack.thumbnail) {
+                liveTrack.thumbnail = metaData.track.thumbnail;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      const titleClean = genericTitles.has(rawTitle.toLowerCase()) ? "" : rawTitle;
+      const artistClean = genericArtists.has(rawArtist.toLowerCase()) ? "" : rawArtist;
+      if (!titleClean) return [];
+
+      const candidates = [];
+      const seenMedia = new Set([failedTrack.id, failedTrack.mediaId].filter(Boolean));
+      const pushCandidate = (t) => {
+        if (!t || !t.id || t.available === false) return;
+        if (this._autoSkipVisited.has(t.id)) return;
+        const mKey = `${t.provider}:${t.mediaId || t.id}`;
+        if (seenMedia.has(t.id) || seenMedia.has(t.mediaId) || seenMedia.has(mKey)) return;
+        seenMedia.add(t.id);
+        if (t.mediaId) seenMedia.add(t.mediaId);
+        seenMedia.add(mKey);
+        this.trackRefs[t.id] = { ...(this.trackRefs[t.id] || {}), ...t };
+        candidates.push(this.trackRefs[t.id]);
+      };
+
+      // 1. Check already-loaded tracks across providers matching the song title
+      const needle = titleClean.toLowerCase().replace(/[^a-z0-9\s]/g, " ").trim().slice(0, 24);
+      if (needle) {
+        const localPool = [
+          ...(this.searchResults || []),
+          ...(this.ytCollectionTracks || []),
+          ...Object.values(this.trackRefs || {}),
+        ];
+        for (const t of localPool) {
+          if (!t || t.id === failedTrack.id || t.mediaId === failedTrack.mediaId) continue;
+          const hay = String(t.title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+          if (hay.includes(needle)) {
+            pushCandidate(t);
+          }
+        }
+      }
+
+      // 2. Query multi-provider resolver (Embeddable YouTube -> Audius Stream -> Spotify Embed -> iTunes Preview)
+      try {
+        const params = new URLSearchParams({
+          title: titleClean,
+          artist: artistClean,
+          exclude: String(failedTrack.mediaId || ""),
+        });
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const t = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
+        const res = await fetch(`/api/music/resolve-fallback?${params.toString()}`, {
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (t) clearTimeout(t);
+        if (res.ok) {
+          const data = await res.json();
+          const items = Array.isArray(data.alternatives)
+            ? data.alternatives
+            : (Array.isArray(data.candidates) ? data.candidates : []);
+          for (const item of items) {
+            pushCandidate(item);
+          }
+        }
+      } catch (_) {}
+
+      return candidates;
+    }
+
+    async _handleUnplayableTrack(track, msg) {
+      if (track && track.id) {
+        this._autoSkipVisited.add(track.id);
+        if (this.trackRefs[track.id]) {
+          this.trackRefs[track.id].available = false;
+          this.trackRefs[track.id].restrictedReason = msg;
+          this._saveState();
+        }
+      }
+      if (this.currentTrackId && track && track.id && this.currentTrackId !== track.id) {
+        return;
+      }
+      const gen = this._playGeneration;
+      this.isPlaying = false;
+
+      if (this._recoveryInFlight) return;
+      this._recoveryInFlight = true;
+      try {
+        const root = this._recoveryRootTrack || track;
+
+        // A. Filter remaining authorized alternative sources for this same song
+        this._activeFallbackList = (this._activeFallbackList || []).filter(
+          (c) => c && c.id && c.available !== false && !this._autoSkipVisited.has(c.id)
+        );
+
+        if (
+          this._activeFallbackList.length === 0 &&
+          root &&
+          root.kind !== "playlist" &&
+          !this._fallbackSearchedIds.has(root.id)
+        ) {
+          this._fallbackSearchedIds.add(root.id);
+          this.playbackState = "loading";
+          this.playbackNotice = "Original source restricted — resolving authorized playable source...";
+          this._setUrlFeedback(this.playbackNotice, "info");
+          this._renderTrackInfo();
+          this._syncTransportUI();
+          this.onStatus(this.playbackNotice);
+
+          const found = await this._findAlternativeCandidates(root);
+          if (gen !== this._playGeneration) return;
+          for (const alt of found) {
+            if (alt && !this._autoSkipVisited.has(alt.id)) {
+              this._activeFallbackList.push(alt);
+            }
+          }
+        }
+
+        if (gen !== this._playGeneration) return;
+        const nextAlt = this._activeFallbackList.shift();
+        if (nextAlt) {
+          const switchMsg = `Switched source → ${nextAlt.sourceLabel}: "${nextAlt.title}"`;
+          this.playbackNotice = switchMsg;
+          this._setUrlFeedback(switchMsg, "info");
+          this.onStatus(switchMsg);
+          this._recoveryInFlight = false;
+          this.playTrack(nextAlt, { isAutoRecovery: true });
+          return;
+        }
+
+        // B. If all alternatives for this song are unavailable, continue to next playable track in active playlist queue
+        const queue = this._getPlaybackQueue();
+        const nextPlayable = queue.find(
+          (t) =>
+            t &&
+            t.id !== (track && track.id) &&
+            t.id !== (root && root.id) &&
+            t.available !== false &&
+            !this._autoSkipVisited.has(t.id)
+        );
+        if (nextPlayable && gen === this._playGeneration) {
+          const skipMsg = `Source unavailable — continuing to "${nextPlayable.title}"`;
+          this.playbackNotice = skipMsg;
+          this.onStatus(skipMsg);
+          this._recoveryInFlight = false;
+          this.playTrack(nextPlayable, { isAutoRecovery: true });
+          return;
+        }
+      } finally {
+        this._recoveryInFlight = false;
+      }
+
+      if (gen !== this._playGeneration) return;
+      // C. No authorized remote source available — offer in-studio local audio upload without external redirects
+      const cleanErr = `${msg || "Track restricted from playback."} No authorized external stream found — upload a local audio file to play it here.`;
+      this.playbackState = "error";
+      this.playbackNotice = cleanErr;
+      this._setUrlFeedback(cleanErr, "error");
+      this._renderTrackInfo();
+      this._renderTrackList();
+      this._syncTransportUI();
+      this.onStatus(cleanErr);
+    }
+
     playTrack(track, opts = {}) {
       if (!track || !track.id) return;
       this.userHasInteracted = true;
       this._fadeOutLock = false;
-      this.playbackNotice = "";
+      if (!opts.isAutoRecovery) {
+        this._playGeneration += 1;
+        this._autoSkipVisited.clear();
+        this._fallbackSearchedIds.clear();
+        this._activeFallbackList = [];
+        this._recoveryRootTrack = track;
+        this.playbackNotice = "";
+      }
       this.trackRefs[track.id] = track;
       const adapter = this.registry.get(track.provider);
       if (!adapter) {
@@ -3413,14 +4090,7 @@
       this._saveState();
 
       if (track.available === false) {
-        this.isPlaying = false;
-        this.playbackState = "error";
-        this.playbackNotice = track.restrictedReason || "Track unavailable";
-        this._renderTrackInfo();
-        this._renderTrackList();
-        this._syncEmbedStagePosition();
-        this._syncTransportUI();
-        this.onStatus(this.playbackNotice);
+        this._handleUnplayableTrack(track, track.restrictedReason || "Video cannot be embedded inside external players.");
         return;
       }
 
@@ -3447,6 +4117,7 @@
     }
 
     stopAll() {
+      this._playGeneration += 1;
       this._fadeOutLock = false;
       this.isPlaying = false;
       this.playbackState = this.currentTrackId ? "paused" : "standby";
@@ -3582,6 +4253,8 @@
       } else if (this.activeTab === "playlists") {
         const pl = this.playlists.find((p) => p.id === this.activePlaylistId);
         base = pl ? pl.trackIds.map((id) => this.trackRefs[id]).filter(Boolean) : [];
+      } else if (this.activeTab === "youtube") {
+        base = this.ytCollectionTracks || [];
       } else if (this.activeTab === "recent") {
         base = this.recentIds.map((id) => this.trackRefs[id]).filter(Boolean);
       } else if (this.activeTab === "favorites") {
@@ -3595,6 +4268,280 @@
       );
     }
 
+    _isTrustedOAuthOrigin(originStr) {
+      if (!originStr) return false;
+      if (originStr === global.location.origin) return true;
+      try {
+        const a = new URL(originStr);
+        const b = new URL(global.location.origin);
+        const loop = new Set(["127.0.0.1", "localhost"]);
+        return a.protocol === b.protocol && a.port === b.port && loop.has(a.hostname) && loop.has(b.hostname);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    _bindYouTubeOAuthListener() {
+      global.addEventListener("message", (ev) => {
+        if (!this._isTrustedOAuthOrigin(ev.origin)) return;
+        const data = ev.data;
+        if (!data || data.type !== "ascii:yt-oauth") return;
+        if (data.ok) {
+          this.ytLibError = "";
+          this.onStatus(data.message || "YouTube account connected");
+          this._fetchProviderCaps();
+          this._fetchYouTubeOAuthStatus().then(() => {
+            if (this.ytAuth.connected) {
+              this.switchTab("youtube");
+              this._loadYouTubePlaylists(true);
+            }
+          });
+        } else {
+          this.ytLibError = data.message || "YouTube authorization cancelled or failed.";
+          this._renderYouTubeAccountBar();
+          this.onStatus(this.ytLibError);
+        }
+      });
+    }
+
+    async _fetchYouTubeOAuthStatus() {
+      try {
+        const res = await fetch("/api/youtube/oauth/status", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        this.ytAuth = data || this.ytAuth;
+        this._renderProviderBanner();
+        this._renderYouTubeAccountBar();
+        if (this.activeTab === "youtube" && this.ytAuth.connected && this.ytPlaylists.length === 0) {
+          this._loadYouTubePlaylists(false);
+        }
+      } catch (_) {}
+    }
+
+    async connectYouTubeAccount() {
+      this.switchTab("youtube");
+      if (!this.ytAuth.configured) {
+        await this._fetchYouTubeOAuthStatus();
+      }
+      if (!this.ytAuth.configured) {
+        const uri = this.ytAuth.redirect_uri || `${global.location.origin}/api/youtube/oauth/callback`;
+        const msg = `Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env (Redirect URI: ${uri})`;
+        this.ytLibError = msg;
+        this._renderYouTubeAccountBar();
+        this.onStatus("Google OAuth credentials required on server (.env)");
+        return;
+      }
+      this.ytLibError = "";
+      const popup = global.open(
+        "/api/youtube/oauth/start",
+        "ascii_yt_oauth",
+        "width=540,height=680,menubar=no,toolbar=no,location=yes,resizable=yes,scrollbars=yes"
+      );
+      if (!popup) {
+        this.ytLibError = "Popup blocked by browser. Allow popups for this site and click Connect YouTube again.";
+        this._renderYouTubeAccountBar();
+        this.onStatus(this.ytLibError);
+        return;
+      }
+      const poll = setInterval(() => {
+        if (popup.closed) {
+          clearInterval(poll);
+          this._fetchProviderCaps();
+          this._fetchYouTubeOAuthStatus();
+        }
+      }, 650);
+    }
+
+    async disconnectYouTubeAccount() {
+      try {
+        await fetch("/api/youtube/oauth/disconnect", { method: "POST" });
+      } catch (_) {}
+      this.ytAuth = { ...this.ytAuth, connected: false, account: null };
+      this.ytPlaylists = [];
+      this.ytActiveCollection = null;
+      this.ytCollectionTracks = [];
+      this.ytNextPageToken = "";
+      this.ytLibError = "";
+      this._fetchProviderCaps();
+      this._renderProviderBanner();
+      this._renderYouTubeAccountBar();
+      this._renderTrackList();
+      this.onStatus("Disconnected YouTube account");
+    }
+
+    async _loadYouTubePlaylists(forceRefresh = false) {
+      if (!this.ytAuth.connected) return;
+      this.ytLibLoading = true;
+      this.ytLibError = "";
+      this._renderYouTubeAccountBar();
+      this._renderTrackList();
+      try {
+        const res = await fetch(`/api/youtube/library/playlists?refresh=${forceRefresh ? "1" : "0"}`, { cache: "no-store" });
+        const data = await res.json();
+        if (res.status === 401) {
+          this.ytAuth.connected = false;
+          this.ytAuth.account = null;
+          throw new Error(data.error || "YouTube session expired. Reconnect your account.");
+        }
+        if (!res.ok) throw new Error(data.error || "Failed to load YouTube playlists.");
+        this.ytPlaylists = Array.isArray(data.playlists) ? data.playlists : [];
+        if (data.account) this.ytAuth.account = data.account;
+      } catch (err) {
+        this.ytLibError = err.message || "Could not load YouTube account playlists.";
+        this.onStatus(this.ytLibError);
+      } finally {
+        this.ytLibLoading = false;
+        this._renderYouTubeAccountBar();
+        this._renderTrackList();
+      }
+    }
+
+    async _openYouTubeCollection(collection, pageToken = "", append = false) {
+      if (!collection || !collection.playlistId) return;
+      this.ytActiveCollection = collection;
+      this.ytLibLoading = true;
+      this.ytLibError = "";
+      if (!append) {
+        this.ytCollectionTracks = [];
+        this.ytNextPageToken = "";
+      }
+      this._renderTrackList();
+      try {
+        const qs = new URLSearchParams({
+          playlistId: collection.playlistId,
+          pageToken: pageToken || "",
+        });
+        const res = await fetch(`/api/youtube/library/playlist-items?${qs.toString()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (res.status === 401) {
+          this.ytAuth.connected = false;
+          throw new Error(data.error || "YouTube session expired. Reconnect account.");
+        }
+        if (!res.ok) throw new Error(data.error || "Could not fetch playlist tracks.");
+        const fetched = Array.isArray(data.tracks) ? data.tracks : [];
+        for (const t of fetched) {
+          if (t && t.id && t.available !== false) {
+            this.trackRefs[t.id] = { ...(this.trackRefs[t.id] || {}), ...t };
+          } else if (t && t.id) {
+            this.trackRefs[t.id] = t;
+          }
+        }
+        this.ytCollectionTracks = append ? [...this.ytCollectionTracks, ...fetched] : fetched;
+        this.ytNextPageToken = data.nextPageToken || "";
+        this._saveState();
+      } catch (err) {
+        this.ytLibError = err.message || "Failed to fetch playlist items.";
+        this.onStatus(this.ytLibError);
+      } finally {
+        this.ytLibLoading = false;
+        this._renderTrackList();
+      }
+    }
+
+    _playYouTubeCollection(collection) {
+      if (!collection) return;
+      if (collection.playableAsIframePlaylist && collection.mediaId) {
+        const plTrack = {
+          id: `yt_playlist_${collection.mediaId}`,
+          provider: "youtube",
+          sourceLabel: "YouTube Playlist",
+          kind: "playlist",
+          mediaId: collection.mediaId,
+          playlistId: collection.mediaId,
+          title: collection.title || "YouTube Playlist",
+          artist: collection.artist || "YouTube",
+          album: "YouTube Account",
+          thumbnail: collection.thumbnail || "",
+          externalUrl: collection.externalUrl || `https://www.youtube.com/playlist?list=${collection.mediaId}`,
+          embedUrl: `https://www.youtube.com/embed/videoseries?list=${collection.mediaId}&enablejsapi=1`,
+          duration: 0,
+          available: true,
+          restrictedReason: "",
+        };
+        this.playTrack(plTrack);
+        return;
+      }
+      // Liked Videos (LL) or private playlists: play first playable track from fetched list
+      const playable = (this.ytCollectionTracks || []).find((t) => t.available !== false);
+      if (playable) {
+        this.playTrack(playable);
+      } else {
+        this._openYouTubeCollection(collection).then(() => {
+          const first = (this.ytCollectionTracks || []).find((t) => t.available !== false);
+          if (first) this.playTrack(first);
+          else this.onStatus("No embeddable videos found in this collection — try another playlist or search.");
+        });
+      }
+    }
+
+    _renderYouTubeAccountBar() {
+      const bar = this.dom && this.dom.ytAccountBar;
+      if (!bar) return;
+      if (this.activeTab !== "youtube") {
+        bar.classList.remove("visible");
+        return;
+      }
+      bar.classList.add("visible");
+
+      if (this.ytAuth.connected && this.ytAuth.account) {
+        const acct = this.ytAuth.account;
+        const avatar = acct.thumbnail || FALLBACK_ART_SVG;
+        const handleNote = acct.customUrl ? `${acct.customUrl} · ` : "";
+        bar.innerHTML = `
+          <div class="ms-yt-account-row">
+            <div class="ms-yt-acct-info">
+              <img class="ms-yt-acct-avatar" src="${escapeHtml(avatar)}" alt="" onerror="this.src='${FALLBACK_ART_SVG}'" />
+              <div class="ms-yt-acct-meta">
+                <strong>${escapeHtml(acct.title || "YouTube Account")}</strong>
+                <small>${escapeHtml(handleNote)}Google OAuth Connected · youtube.readonly</small>
+              </div>
+            </div>
+            <div class="ms-yt-acct-actions">
+              <button type="button" class="ms-pl-btn" id="msYtRefreshBtn" title="Refresh playlists">${this.ytLibLoading ? "Loading..." : "Refresh"}</button>
+              <button type="button" class="ms-pl-btn danger" id="msYtDisconnectBtn" title="Revoke & disconnect YouTube">Disconnect</button>
+            </div>
+          </div>
+          ${this.ytLibError ? `<div class="ms-url-feedback visible error">${escapeHtml(this.ytLibError)}</div>` : ""}
+        `;
+        const refBtn = document.getElementById("msYtRefreshBtn");
+        const disBtn = document.getElementById("msYtDisconnectBtn");
+        if (refBtn) refBtn.addEventListener("click", () => this._loadYouTubePlaylists(true));
+        if (disBtn) disBtn.addEventListener("click", () => this.disconnectYouTubeAccount());
+        return;
+      }
+
+      const origin = this.ytAuth.authorized_origin || global.location.origin;
+      const redirectUri = this.ytAuth.redirect_uri || `${origin}/api/youtube/oauth/callback`;
+      const setupHtml = !this.ytAuth.configured
+        ? `<div class="ms-yt-setup-note">
+             <strong>Google OAuth Setup Required (.env):</strong><br/>
+             Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> from Google Cloud Console (YouTube Data API v3).<br/>
+             Authorized JS Origin: <code>${escapeHtml(origin)}</code><br/>
+             Authorized Redirect URI: <code>${escapeHtml(redirectUri)}</code>
+           </div>`
+        : `<div class="ms-yt-setup-note">
+             Official Google OAuth 2.0 (<code>youtube.readonly</code>). Playlists &amp; Liked Videos load directly; creator embedding/age rules still apply.
+           </div>`;
+
+      bar.innerHTML = `
+        <div class="ms-yt-account-row">
+          <div class="ms-yt-acct-info">
+            <div class="ms-yt-acct-meta">
+              <strong>YouTube Account Library</strong>
+              <small>${this.ytAuth.configured ? "Ready for Google OAuth sign-in" : "Waiting for Google OAuth credentials in .env"}</small>
+            </div>
+          </div>
+          <div class="ms-yt-acct-actions">
+            <button type="button" class="ms-yt-connect-btn" id="msYtConnectBtn">Connect YouTube</button>
+          </div>
+        </div>
+        ${setupHtml}
+        ${this.ytLibError ? `<div class="ms-url-feedback visible error">${escapeHtml(this.ytLibError)}</div>` : ""}
+      `;
+      const conBtn = document.getElementById("msYtConnectBtn");
+      if (conBtn) conBtn.addEventListener("click", () => this.connectYouTubeAccount());
+    }
+
     _renderProviderBanner() {
       const el = this.dom.providerStatusBar;
       if (!el) return;
@@ -3605,8 +4552,24 @@
       }
       const yt = this.providerCaps.youtube_search ? "YT Search Ready" : "YT URLs Ready";
       const sp = this.providerCaps.spotify_search ? "Spotify Search Ready" : "Spotify Embeds Ready";
-      el.innerHTML = `<span class="ms-cap-pill">${yt}</span><span class="ms-cap-pill">${sp}</span><span class="ms-cap-pill">MP3 / WAV / OGG</span>`;
+      const ytAcctLabel = this.ytAuth.connected && this.ytAuth.account
+        ? `● YT: ${escapeHtml(this.ytAuth.account.title)}`
+        : "Connect YouTube";
+      el.innerHTML = `
+        <span class="ms-cap-pill">${yt}</span>
+        <span class="ms-cap-pill">${sp}</span>
+        <span class="ms-cap-pill">MP3 / WAV / OGG</span>
+        <button type="button" class="ms-cap-pill ms-yt-pill-trigger${this.ytAuth.connected ? " connected" : ""}" id="msBannerYtBtn" title="Connect or browse your YouTube account">${ytAcctLabel}</button>
+      `;
       el.style.display = "flex";
+      const bBtn = document.getElementById("msBannerYtBtn");
+      if (bBtn) {
+        bBtn.style.cursor = "pointer";
+        bBtn.addEventListener("click", () => {
+          if (this.ytAuth.connected) this.switchTab("youtube");
+          else this.connectYouTubeAccount();
+        });
+      }
     }
 
     _renderPlaylistBar() {
@@ -3625,11 +4588,13 @@
         this.dom.miniArtwork.src = FALLBACK_ART_SVG;
         this.dom.mainTitle.textContent = "Select or Paste an External Track";
         this.dom.miniTitle.textContent = "No Track Selected";
-        this.dom.mainArtist.textContent = "YouTube · Spotify Embed · Direct MP3/WAV/OGG Stream";
-        this.dom.miniArtist.textContent = "Music Studio · External";
+        this.dom.mainArtist.textContent = "YouTube · Spotify · SoundCloud · Direct & Local Audio";
+        this.dom.miniArtist.textContent = "Music Studio · Universal";
         this.dom.trackPlatform.textContent = "EXTERNAL MUSIC";
-        this.dom.openSourceLink.style.display = "none";
-        this.dom.restrictedBanner.classList.remove("visible");
+        this.dom.restrictedBanner.classList.remove("visible", "is-info");
+        if (this.dom.fallbackUploadBtn) {
+          this.dom.fallbackUploadBtn.classList.remove("visible");
+        }
         this.dom.mainFavBtn.textContent = "♡";
         this.dom.mainFavBtn.classList.remove("active");
         this._syncEmbedStagePosition();
@@ -3665,27 +4630,25 @@
         }
       }
 
-      if (cur.externalUrl) {
-        this.dom.openSourceLink.href = cur.externalUrl;
-        this.dom.openSourceLink.style.display = "inline-flex";
-      } else {
-        this.dom.openSourceLink.style.display = "none";
-      }
-
       if (cur.available === false || cur.restrictedReason) {
-        this.dom.restrictedMsg.textContent = cur.restrictedReason || "Track restricted or unavailable.";
-        this.dom.restrictedExtLink.href = cur.externalUrl || "#";
-        this.dom.restrictedExtLink.style.display = cur.externalUrl ? "inline-flex" : "none";
+        this.dom.restrictedMsg.textContent = cur.restrictedReason || "Track cannot be embedded or streamed here.";
         this.dom.restrictedBanner.classList.remove("is-info");
         this.dom.restrictedBanner.classList.add("visible");
+        if (this.dom.fallbackUploadBtn) {
+          this.dom.fallbackUploadBtn.classList.toggle("visible", this.playbackState === "error");
+        }
       } else if (this.playbackNotice) {
         this.dom.restrictedMsg.textContent = this.playbackNotice;
-        this.dom.restrictedExtLink.href = cur.externalUrl || "#";
-        this.dom.restrictedExtLink.style.display = cur.externalUrl ? "inline-flex" : "none";
         this.dom.restrictedBanner.classList.toggle("is-info", this.playbackState !== "error");
         this.dom.restrictedBanner.classList.add("visible");
+        if (this.dom.fallbackUploadBtn) {
+          this.dom.fallbackUploadBtn.classList.toggle("visible", this.playbackState === "error");
+        }
       } else {
         this.dom.restrictedBanner.classList.remove("visible", "is-info");
+        if (this.dom.fallbackUploadBtn) {
+          this.dom.fallbackUploadBtn.classList.remove("visible");
+        }
       }
 
       this.dom.mainFavBtn.textContent = isFav ? "♥" : "♡";
@@ -3696,23 +4659,96 @@
 
     _renderTrackList() {
       this._renderPlaylistBar();
-      const tracks = this._getVisibleTracks();
       const list = this.dom.playlistList;
+
+      if (this.activeTab === "youtube") {
+        this._renderYouTubeAccountBar();
+        if (!this.ytAuth.connected) {
+          this.dom.trackCountLabel.textContent = "Not Connected";
+          list.innerHTML = `<div class="ms-empty-state">Click <strong>Connect YouTube</strong> above to sign in with Google OAuth and browse your playlists &amp; liked videos.</div>`;
+          this._renderFloatingTrackList([]);
+          return;
+        }
+        if (this.ytLibLoading && !this.ytActiveCollection && this.ytPlaylists.length === 0) {
+          this.dom.trackCountLabel.textContent = "Loading...";
+          list.innerHTML = `<div class="ms-empty-state">Loading your YouTube playlists &amp; collections...</div>`;
+          return;
+        }
+        // Collections list view when no playlist is opened
+        if (!this.ytActiveCollection) {
+          this.dom.trackCountLabel.textContent = `${this.ytPlaylists.length} Collection${this.ytPlaylists.length === 1 ? "" : "s"}`;
+          if (this.ytPlaylists.length === 0) {
+            list.innerHTML = `<div class="ms-empty-state">No playlists returned for this YouTube channel.</div>`;
+            return;
+          }
+          list.innerHTML = this.ytPlaylists
+            .map((col) => {
+              const thumb = col.thumbnail || FALLBACK_ART_SVG;
+              const cnt = col.itemCount !== null && col.itemCount !== undefined ? `${col.itemCount} videos` : "Collection";
+              const priv = col.privacyStatus ? ` · ${escapeHtml(col.privacyStatus)}` : "";
+              return `
+                <div class="ms-yt-collection-card" data-ytcol="${escapeHtml(col.playlistId)}">
+                  <img src="${escapeHtml(thumb)}" alt="" onerror="this.src='${FALLBACK_ART_SVG}'" />
+                  <div class="ms-yt-collection-meta">
+                    <strong>${escapeHtml(col.title)}</strong>
+                    <span>${cnt}${priv}</span>
+                  </div>
+                  ${col.playableAsIframePlaylist ? `<button type="button" class="ms-pl-btn" data-ytplaycol="${escapeHtml(col.playlistId)}" title="Play entire playlist">▶ Play</button>` : ""}
+                </div>
+              `;
+            })
+            .join("");
+          list.querySelectorAll("[data-ytcol]").forEach((card) => {
+            card.addEventListener("click", (e) => {
+              const playBtn = e.target.closest("[data-ytplaycol]");
+              const pid = (playBtn || card).getAttribute(playBtn ? "data-ytplaycol" : "data-ytcol");
+              const col = this.ytPlaylists.find((c) => c.playlistId === pid);
+              if (!col) return;
+              if (playBtn) {
+                e.stopPropagation();
+                this._playYouTubeCollection(col);
+              } else {
+                this._openYouTubeCollection(col);
+              }
+            });
+          });
+          this._renderFloatingTrackList(this.ytCollectionTracks);
+          return;
+        }
+      }
+
+      const tracks = this._getVisibleTracks();
       this.dom.trackCountLabel.textContent = `${tracks.length} Track${tracks.length === 1 ? "" : "s"}`;
+
+      let ytCollectionHeader = "";
+      if (this.activeTab === "youtube" && this.ytActiveCollection) {
+        ytCollectionHeader = `
+          <div class="ms-yt-col-head">
+            <button type="button" class="ms-pl-btn" id="msYtBackBtn">← Collections</button>
+            <span class="ms-yt-col-title">${escapeHtml(this.ytActiveCollection.title)}</span>
+            <button type="button" class="ms-pl-btn" id="msYtPlayColBtn">▶ Play All</button>
+          </div>
+        `;
+      }
 
       if (tracks.length === 0) {
         const emptyMsgs = {
           search: "Enter a song/artist above and click Search, or paste a YouTube/Spotify/MP3 URL.",
           playlists: "This playlist is empty. Paste a YouTube, Spotify, or MP3 URL and click + Playlist.",
+          youtube: this.ytLibLoading ? "Fetching videos from YouTube Data API..." : "No tracks found in this YouTube collection.",
           recent: "No recently played external tracks yet.",
           favorites: "Click ♥ on any track to save it to Favorites.",
         };
-        list.innerHTML = `<div class="ms-empty-state">${emptyMsgs[this.activeTab] || "No tracks found."}</div>`;
+        list.innerHTML = ytCollectionHeader + `<div class="ms-empty-state">${emptyMsgs[this.activeTab] || "No tracks found."}</div>`;
+        const backBtn = document.getElementById("msYtBackBtn");
+        if (backBtn) backBtn.addEventListener("click", () => { this.ytActiveCollection = null; this._renderTrackList(); });
+        const playColBtn = document.getElementById("msYtPlayColBtn");
+        if (playColBtn) playColBtn.addEventListener("click", () => this._playYouTubeCollection(this.ytActiveCollection));
         return;
       }
 
       const canRemove = this.activeTab === "playlists" || this.activeTab === "recent";
-      list.innerHTML = tracks
+      list.innerHTML = ytCollectionHeader + tracks
         .map((t, idx) => {
           const isActive = t.id === this.currentTrackId;
           const isFav = this.favorites.has(t.id);
@@ -3724,7 +4760,7 @@
             : "";
           const badge = escapeHtml(t.sourceLabel || t.provider || "URL");
           return `
-            <div class="ms-track-item ${isActive ? "active" : ""} ${isActive && this.isPlaying ? "playing" : ""} ${isUnavail ? "unavailable" : ""}" data-tid="${escapeHtml(t.id)}" role="listitem">
+            <div class="ms-track-item ${isActive ? "active" : ""} ${isActive && this.isPlaying ? "playing" : ""} ${isUnavail ? "unavailable" : ""}" data-tid="${escapeHtml(t.id)}" role="listitem" title="${escapeHtml(t.restrictedReason || "")}">
               <div class="ms-track-idx">
                 <span class="ms-idx-num">${idx + 1}</span>
                 <span class="ms-eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -3734,7 +4770,7 @@
                 <div class="ms-item-title">${escapeHtml(t.title)}</div>
                 <div class="ms-item-sub">
                   <span class="ms-src-tag p-${escapeHtml(t.provider)}">${badge}</span>
-                  <span>${escapeHtml(t.artist)}${isUnavail ? " · Restricted" : ""}</span>
+                  <span>${escapeHtml(t.artist)}${isUnavail ? " · Unavailable in player" : ""}</span>
                 </div>
               </div>
               <div class="ms-item-right">
@@ -3746,7 +4782,14 @@
             </div>
           `;
         })
-        .join("");
+        .join("") + (this.activeTab === "youtube" && this.ytNextPageToken ? `<button type="button" class="ms-pl-btn" id="msYtMoreBtn" style="margin-top:6px;">Load More Tracks</button>` : "");
+
+      const backBtn = document.getElementById("msYtBackBtn");
+      if (backBtn) backBtn.addEventListener("click", () => { this.ytActiveCollection = null; this._renderTrackList(); });
+      const playColBtn = document.getElementById("msYtPlayColBtn");
+      if (playColBtn) playColBtn.addEventListener("click", () => this._playYouTubeCollection(this.ytActiveCollection));
+      const moreBtn = document.getElementById("msYtMoreBtn");
+      if (moreBtn) moreBtn.addEventListener("click", () => this._openYouTubeCollection(this.ytActiveCollection, this.ytNextPageToken, true));
 
       list.querySelectorAll(".ms-track-item").forEach((el) => {
         el.addEventListener("click", (e) => {
@@ -3854,6 +4897,35 @@
         this.dom.floatMoodBar.querySelectorAll("[data-float-mood]").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-float-mood") === this.selectedMood);
         });
+      }
+      if (this.activeTab === "youtube") {
+        if (!this.ytAuth.connected) {
+          fl.innerHTML = `<button type="button" class="ms-float-item" id="msFloatYtConBtn"><span class="ms-float-title">Connect YouTube Account</span><span class="ms-float-sub">Authorize read-only access via Google OAuth 2.0</span></button>`;
+          const btn = document.getElementById("msFloatYtConBtn");
+          if (btn) btn.addEventListener("click", () => { this.openOverlay(); this.connectYouTubeAccount(); });
+          return;
+        }
+        if (!this.ytActiveCollection) {
+          if (!this.ytPlaylists || this.ytPlaylists.length === 0) {
+            fl.innerHTML = `<div class="ms-float-empty">${this.ytLibLoading ? "Loading YouTube playlists..." : "No YouTube collections found."}</div>`;
+            return;
+          }
+          fl.innerHTML = this.ytPlaylists
+            .map((col) => `
+              <button type="button" class="ms-float-item" data-fcol="${escapeHtml(col.playlistId)}">
+                <span class="ms-float-title">${escapeHtml(col.title)}</span>
+                <span class="ms-float-sub">${col.itemCount !== null && col.itemCount !== undefined ? col.itemCount + " videos" : "Collection"} · Click to browse</span>
+              </button>
+            `)
+            .join("");
+          fl.querySelectorAll("[data-fcol]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const col = this.ytPlaylists.find((c) => c.playlistId === btn.getAttribute("data-fcol"));
+              if (col) this._openYouTubeCollection(col);
+            });
+          });
+          return;
+        }
       }
       if (!tracks || tracks.length === 0) {
         fl.innerHTML = `<div class="ms-float-empty">No tracks here — pick a Mood, Search, or paste a URL above.</div>`;
@@ -4223,6 +5295,7 @@
     BaseSourceAdapter,
     YouTubeSourceAdapter,
     SpotifySourceAdapter,
+    SoundCloudSourceAdapter,
     DirectAudioAdapter,
     SourceAdapterRegistry,
   };

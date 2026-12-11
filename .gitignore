@@ -6,3 +6,4 @@ venv/
 Thumbs.db
 .env
 .env.*
+.oauth_tokens*.json

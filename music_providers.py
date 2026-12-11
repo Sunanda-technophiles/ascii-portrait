@@ -25,7 +25,7 @@ import urllib.request
 BASE_DIR = Path(__file__).resolve().parent
 ENV_FILE = BASE_DIR / ".env"
 
-ALLOWED_DIRECT_EXTS = {".mp3", ".wav", ".ogg"}
+ALLOWED_DIRECT_EXTS = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".webm"}
 ALLOWED_AUDIO_MIMES = (
     "audio/mpeg",
     "audio/mp3",
@@ -34,28 +34,37 @@ ALLOWED_AUDIO_MIMES = (
     "audio/x-wav",
     "audio/ogg",
     "application/ogg",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/x-m4p",
+    "audio/aac",
+    "audio/flac",
+    "audio/webm",
 )
 
 _SPOTIFY_TOKEN_CACHE: Dict[str, Any] = {"token": "", "expires_at": 0.0}
 
 
 def _read_dotenv() -> Dict[str, str]:
-    """Read optional local .env key=value config without mutating process env."""
+    """Read optional .env key=value config from project or workspace root without mutating process env."""
     values: Dict[str, str] = {}
-    if not ENV_FILE.is_file():
-        return values
-    try:
-        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#") or "=" not in stripped:
-                continue
-            k, v = stripped.split("=", 1)
-            k = k.strip()
-            v = v.strip().strip('"').strip("'")
-            if k:
-                values[k] = v
-    except OSError:
-        pass
+    for env_path in (BASE_DIR.parent / ".env", ENV_FILE):
+        if not env_path.is_file():
+            continue
+        try:
+            for line in env_path.read_text(encoding="utf-8").splitlines():
+                stripped = line.strip()
+                if stripped.startswith("export "):
+                    stripped = stripped[len("export "):].strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                k, v = stripped.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k:
+                    values[k] = v
+        except OSError:
+            pass
     return values
 
 
@@ -69,18 +78,36 @@ def get_secret(name: str) -> str:
 
 def get_provider_capabilities() -> Dict[str, bool]:
     """Report which external providers have live search credentials configured."""
-    yt_key = bool(get_secret("YOUTUBE_API_KEY"))
+    yt_key, yt_hdr = _youtube_auth_params_or_headers()
+    yt_ok = bool(yt_key or yt_hdr)
     sp_ok = bool(get_secret("SPOTIFY_CLIENT_ID") and get_secret("SPOTIFY_CLIENT_SECRET"))
     return {
-        "youtube_search": yt_key,
+        "youtube_search": yt_ok,
         "spotify_search": sp_ok,
         "youtube_embed": True,
         "spotify_embed": True,
+        "soundcloud_embed": True,
+        "audius_stream": True,
+        "itunes_preview": True,
         "direct_audio": True,
+        "local_upload": True,
         "custom_url": True,
     }
 
 
+def _youtube_auth_params_or_headers() -> Tuple[Optional[str], Dict[str, str]]:
+    """Return (api_key, headers) using YOUTUBE_API_KEY or connected OAuth bearer token."""
+    yt_key = get_secret("YOUTUBE_API_KEY")
+    if yt_key:
+        return yt_key, {}
+    try:
+        import youtube_oauth
+        tok = youtube_oauth._get_valid_access_token()
+        if tok:
+            return None, {"Authorization": f"Bearer {tok}"}
+    except Exception:
+        pass
+    return None, {}
 def _parse_iso_duration(iso_dur: str) -> int:
     """Convert YouTube ISO-8601 duration like PT3M45S to integer seconds."""
     if not iso_dur:
@@ -181,8 +208,8 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
             "embed_url": f"https://open.spotify.com/embed/{kind}/{item_id}?utm_source=generator&theme=0",
         }
 
-    # Normalize bare domain links such as youtube.com/... or open.spotify.com/...
-    if "://" not in text and re.match(r"^(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com)(/|$)", text, re.I):
+    # Normalize bare domain links such as youtube.com/..., open.spotify.com/..., or soundcloud.com/...
+    if "://" not in text and re.match(r"^(www\.|m\.|music\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|open\.spotify\.com|soundcloud\.com)(/|$)", text, re.I):
         text = "https://" + text
 
     try:
@@ -266,6 +293,35 @@ def parse_music_url(raw_url: str) -> Optional[Dict[str, Any]]:
                     "embed_url": f"https://open.spotify.com/embed/{kind}/{item_id}?utm_source=generator&theme=0",
                 }
         raise ValueError("Invalid Spotify link. Supported: track, album, or playlist URLs.")
+
+    # 3b. SoundCloud tracks / sets: soundcloud.com/<user>/<track-or-set>
+    if host in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"):
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2:
+            kind = "playlist" if "sets" in parts else "track"
+            canonical = f"https://soundcloud.com/{'/'.join(parts[:4])}"
+            widget_url = (
+                "https://w.soundcloud.com/player/?"
+                + urllib.parse.urlencode({
+                    "url": canonical,
+                    "color": "#9a7eff",
+                    "auto_play": "true",
+                    "hide_related": "true",
+                    "show_comments": "false",
+                    "show_user": "true",
+                    "show_reposts": "false",
+                    "show_teaser": "false",
+                    "visual": "true",
+                })
+            )
+            return {
+                "provider": "soundcloud",
+                "kind": kind,
+                "media_id": canonical,
+                "canonical_url": canonical,
+                "embed_url": widget_url,
+            }
+        raise ValueError("Invalid SoundCloud link. Paste a track or playlist URL.")
 
     # 4. Direct Audio stream URLs (.mp3, .wav, .ogg or explicitly resolved as direct audio)
     ext = Path(parsed.path).suffix.lower()
@@ -375,15 +431,14 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
         except Exception:
             pass
 
-        yt_key = get_secret("YOUTUBE_API_KEY")
-        if yt_key and info["kind"] == "playlist":
+        yt_key, yt_headers = _youtube_auth_params_or_headers()
+        if (yt_key or yt_headers) and info["kind"] == "playlist":
             try:
-                pl_url = "https://www.googleapis.com/youtube/v3/playlists?" + urllib.parse.urlencode({
-                    "part": "snippet",
-                    "id": info["media_id"],
-                    "key": yt_key,
-                })
-                pl_res = _http_json(pl_url, timeout=6.0)
+                pl_qs = {"part": "snippet", "id": info["media_id"]}
+                if yt_key:
+                    pl_qs["key"] = yt_key
+                pl_url = "https://www.googleapis.com/youtube/v3/playlists?" + urllib.parse.urlencode(pl_qs)
+                pl_res = _http_json(pl_url, headers=yt_headers, timeout=6.0)
                 items = pl_res.get("items") or []
                 if items:
                     snip = items[0].get("snippet") or {}
@@ -397,14 +452,13 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
             except Exception:
                 pass
 
-        if yt_key and info["kind"] == "video":
+        if (yt_key or yt_headers) and info["kind"] == "video":
             try:
-                api_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode({
-                    "part": "snippet,contentDetails,status",
-                    "id": info["media_id"],
-                    "key": yt_key,
-                })
-                res = _http_json(api_url, timeout=6.0)
+                v_qs = {"part": "snippet,contentDetails,status", "id": info["media_id"]}
+                if yt_key:
+                    v_qs["key"] = yt_key
+                api_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode(v_qs)
+                res = _http_json(api_url, headers=yt_headers, timeout=6.0)
                 items = res.get("items") or []
                 if not items:
                     track["available"] = False
@@ -500,7 +554,45 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
 
         return track
 
-    # 3. Direct Audio URL (MP3, WAV, OGG stream verification via HEAD only — zero file download!)
+    # 2b. SoundCloud resolution via official SoundCloud oEmbed + Widget Player
+    if provider == "soundcloud":
+        slug = urllib.parse.unquote(canonical.rstrip("/").split("/")[-1]).replace("-", " ").strip()
+        track = {
+            "id": f"sc_{hash(canonical) & 0xffffffff:08x}",
+            "provider": "soundcloud",
+            "sourceLabel": "SoundCloud Widget",
+            "kind": info["kind"],
+            "mediaId": canonical,
+            "title": slug.title() or "SoundCloud Track",
+            "artist": "SoundCloud",
+            "album": "SoundCloud Stream",
+            "thumbnail": "",
+            "externalUrl": canonical,
+            "embedUrl": info["embed_url"],
+            "duration": 0,
+            "available": True,
+            "restrictedReason": "",
+        }
+        try:
+            oem_url = "https://soundcloud.com/oembed?" + urllib.parse.urlencode({"format": "json", "url": canonical})
+            oem = _http_json(oem_url, timeout=5.0)
+            raw_title = (oem.get("title") or "").strip()
+            author = (oem.get("author_name") or "").strip()
+            if raw_title and author and raw_title.lower().endswith(f" by {author.lower()}"):
+                raw_title = raw_title[: -(len(author) + 4)].strip()
+            track["title"] = raw_title or track["title"]
+            track["artist"] = author or track["artist"]
+            if oem.get("thumbnail_url"):
+                track["thumbnail"] = oem["thumbnail_url"]
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403, 404):
+                track["available"] = False
+                track["restrictedReason"] = f"SoundCloud track unavailable or private (HTTP {exc.code})"
+        except Exception:
+            pass
+        return track
+
+    # 3. Direct Audio URL (MP3, WAV, OGG, M4A, AAC stream)
     parsed = urllib.parse.urlparse(canonical)
     ext = Path(parsed.path).suffix.lower()
     raw_name = urllib.parse.unquote(Path(parsed.path).name or "Audio Stream")
@@ -572,7 +664,12 @@ def resolve_external_url(raw_url: str) -> Dict[str, Any]:
     }
 
 
-def search_external_music(query: str, provider: str = "all", limit: int = 12) -> Dict[str, Any]:
+def search_external_music(
+    query: str,
+    provider: str = "all",
+    limit: int = 12,
+    playable_only: bool = False,
+) -> Dict[str, Any]:
     """Search external YouTube & Spotify APIs cleanly using server-side credentials."""
     clean_q = (query or "").strip()
     caps = get_provider_capabilities()
@@ -584,49 +681,68 @@ def search_external_music(query: str, provider: str = "all", limit: int = 12) ->
 
     want_yt = provider in ("all", "youtube")
     want_sp = provider in ("all", "spotify")
+    want_aud = provider in ("all", "audius", "authorized")
+    want_it = provider in ("all", "itunes", "authorized")
 
-    # 1. Official YouTube Data API v3 Search
+    # 1. Official YouTube Data API v3 Search (filtered to embeddable playable videos)
     if want_yt:
-        yt_key = get_secret("YOUTUBE_API_KEY")
-        if not yt_key:
-            warnings.append("YouTube search requires YOUTUBE_API_KEY in server env / .env (direct YouTube URLs work without a key).")
+        yt_key, yt_headers = _youtube_auth_params_or_headers()
+        if not yt_key and not yt_headers:
+            warnings.append("YouTube search requires YOUTUBE_API_KEY in .env or a connected YouTube account.")
         else:
             try:
-                per_yt = max(4, min(12, limit if provider == "youtube" else limit // 2))
-                s_url = "https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode({
+                per_yt = max(6, min(18, limit if provider == "youtube" else max(8, limit // 2)))
+                s_qs: Dict[str, Any] = {
                     "part": "snippet",
                     "type": "video",
                     "videoEmbeddable": "true",
+                    "videoSyndicated": "true",
                     "q": clean_q,
                     "maxResults": per_yt,
-                    "key": yt_key,
-                })
-                s_data = _http_json(s_url, timeout=6.0)
+                }
+                if yt_key:
+                    s_qs["key"] = yt_key
+                s_url = "https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode(s_qs)
+                s_data = _http_json(s_url, headers=yt_headers, timeout=6.0)
                 items = s_data.get("items") or []
                 vid_ids = [it.get("id", {}).get("videoId") for it in items if it.get("id", {}).get("videoId")]
                 dur_map: Dict[str, Tuple[int, bool, str]] = {}
                 if vid_ids:
-                    v_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode({
+                    v_qs: Dict[str, Any] = {
                         "part": "contentDetails,status",
                         "id": ",".join(vid_ids),
-                        "key": yt_key,
-                    })
-                    v_data = _http_json(v_url, timeout=6.0)
+                    }
+                    if yt_key:
+                        v_qs["key"] = yt_key
+                    v_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode(v_qs)
+                    v_data = _http_json(v_url, headers=yt_headers, timeout=6.0)
                     for vit in v_data.get("items") or []:
                         vid = vit.get("id", "")
                         det = vit.get("contentDetails") or {}
                         stat = vit.get("status") or {}
-                        emb = stat.get("embeddable", True) is not False
+                        priv = (stat.get("privacyStatus") or "").lower()
+                        rating = ((det.get("contentRating") or {}).get("ytRating") or "").strip()
+                        emb = stat.get("embeddable", True) is not False and priv != "private" and rating != "ytAgeRestricted"
                         restr = ""
-                        if not emb:
+                        if stat.get("embeddable") is False:
                             restr = "Embedding disabled by creator"
+                        elif priv == "private":
+                            restr = "Video is private"
+                        elif rating == "ytAgeRestricted":
+                            restr = "Age-restricted video"
                         elif (det.get("regionRestriction") or {}).get("blocked"):
+                            if playable_only:
+                                emb = False
                             restr = "Regional restrictions apply"
                         dur_map[vid] = (_parse_iso_duration(det.get("duration", "")), emb, restr)
 
                 for it in items:
                     vid = (it.get("id") or {}).get("videoId")
                     if not vid:
+                        continue
+                    dur_s, emb_ok, restr = dur_map.get(vid, (0, True, ""))
+                    if not emb_ok:
+                        # Exclude unembeddable/restricted videos so search returns playable music
                         continue
                     snip = it.get("snippet") or {}
                     thumbs = snip.get("thumbnails") or {}
@@ -635,21 +751,20 @@ def search_external_music(query: str, provider: str = "all", limit: int = 12) ->
                         if thumbs.get(tk, {}).get("url"):
                             thumb = thumbs[tk]["url"]
                             break
-                    dur_s, emb_ok, restr = dur_map.get(vid, (0, True, ""))
                     results.append({
                         "id": f"yt_video_{vid}",
                         "provider": "youtube",
                         "sourceLabel": "YouTube IFrame",
                         "kind": "video",
                         "mediaId": vid,
-                        "title": snip.get("title") or "YouTube Video",
-                        "artist": snip.get("channelTitle") or "YouTube",
+                        "title": html_lib.unescape(snip.get("title") or "YouTube Video"),
+                        "artist": html_lib.unescape(snip.get("channelTitle") or "YouTube"),
                         "album": "YouTube",
                         "thumbnail": thumb or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
                         "externalUrl": f"https://www.youtube.com/watch?v={vid}",
                         "embedUrl": f"https://www.youtube.com/embed/{vid}?enablejsapi=1",
                         "duration": dur_s,
-                        "available": emb_ok,
+                        "available": True,
                         "restrictedReason": restr,
                     })
             except urllib.error.HTTPError as exc:
@@ -721,8 +836,179 @@ def search_external_music(query: str, provider: str = "all", limit: int = 12) ->
             except Exception as exc:
                 warnings.append(f"Spotify search unavailable: {exc}")
 
+    # 3. Official Audius Open Streaming API (full-length authorized creator/CC MP3 streams, zero API key)
+    if want_aud:
+        results.extend(_search_audius_tracks(clean_q, limit=6 if provider == "audius" else 4))
+
+    # 4. Official Apple iTunes Music API (CORS-enabled authorized .m4a previews + 600x600 artwork, zero API key)
+    if want_it:
+        results.extend(_search_itunes_tracks(clean_q, limit=6 if provider == "itunes" else 4))
+
     return {
         "results": results,
         "provider_status": caps,
         "warnings": warnings,
+    }
+
+
+def _clean_song_query(title: str, artist: str = "") -> str:
+    """Strip common YouTube noise markers so multi-provider search matches cleanly."""
+    t = re.sub(r"\([^)]*(official|video|audio|lyric|hd|4k|visualizer|remaster|live|full song)[^)]*\)", " ", str(title or ""), flags=re.I)
+    t = re.sub(r"\[[^\]]*(official|video|audio|lyric|hd|4k|visualizer|remaster|live)[^\]]*\]", " ", t, flags=re.I)
+    t = re.sub(r"\b(official music video|official video|official audio|lyrical video|lyrics|full video)\b", " ", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip(" -|·")
+    a = re.sub(r"\s*-\s*Topic$", "", str(artist or ""), flags=re.I)
+    a = re.sub(r"\b(VEVO|Official)\b", "", a, flags=re.I).strip()
+    generic_t = {"", "youtube track", "youtube video", "youtube playlist", "untitled track"}
+    generic_a = {"", "youtube", "youtube stream", "youtube playlist", "external artist"}
+    if t.lower() in generic_t:
+        t = ""
+    if a.lower() in generic_a:
+        a = ""
+    return f"{t} {a}".strip()
+
+
+def _title_tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]{2,}", (text or "").lower()) if w not in {"the", "and", "feat", "with", "song", "audio", "official", "video", "remix"}}
+
+
+def _match_score(target_title: str, cand_title: str, target_artist: str = "", cand_artist: str = "") -> float:
+    t_toks = _title_tokens(target_title)
+    c_toks = _title_tokens(cand_title)
+    if not t_toks or not c_toks:
+        return 0.0
+    overlap = len(t_toks & c_toks) / max(1, len(t_toks))
+    if target_artist and cand_artist:
+        a1 = _title_tokens(target_artist)
+        a2 = _title_tokens(cand_artist)
+        if a1 and a2 and (a1 & a2):
+            overlap += 0.35
+    return overlap
+
+
+def _search_audius_tracks(query: str, limit: int = 4) -> List[Dict[str, Any]]:
+    """Search Audius decentralized open music streaming catalog cleanly without keys."""
+    out: List[Dict[str, Any]] = []
+    try:
+        url = "https://discoveryprovider.audius.co/v1/tracks/search?" + urllib.parse.urlencode({
+            "query": query,
+            "app_name": "AsciiMusicStudio",
+        })
+        data = _http_json(url, timeout=4.5)
+        for it in (data.get("data") or [])[:max(1, min(10, limit))]:
+            tid = str(it.get("id") or "").strip()
+            if not tid or it.get("is_streamable") is False:
+                continue
+            art_obj = it.get("artwork") or {}
+            thumb = art_obj.get("480x480") or art_obj.get("150x150") or ""
+            stream_url = f"https://discoveryprovider.audius.co/v1/tracks/{tid}/stream?app_name=AsciiMusicStudio"
+            out.append({
+                "id": f"au_track_{tid}",
+                "provider": "direct",
+                "sourceLabel": "Audius Stream",
+                "kind": "stream",
+                "mediaId": tid,
+                "title": str(it.get("title") or "Audius Track"),
+                "artist": str(((it.get("user") or {}).get("name")) or "Audius Artist"),
+                "album": str(it.get("genre") or "Audius"),
+                "thumbnail": thumb,
+                "externalUrl": stream_url,
+                "embedUrl": stream_url,
+                "duration": int(it.get("duration") or 0),
+                "available": True,
+                "restrictedReason": "",
+                "isPreview": False,
+            })
+    except Exception:
+        pass
+    return out
+
+
+def _search_itunes_tracks(query: str, limit: int = 4) -> List[Dict[str, Any]]:
+    """Search official Apple iTunes catalog for licensed CORS-enabled audio previews & album art."""
+    out: List[Dict[str, Any]] = []
+    try:
+        url = "https://itunes.apple.com/search?" + urllib.parse.urlencode({
+            "term": query,
+            "media": "music",
+            "entity": "song",
+            "limit": max(1, min(10, limit)),
+        })
+        data = _http_json(url, timeout=4.5)
+        for it in (data.get("results") or []):
+            prev_url = str(it.get("previewUrl") or "").strip()
+            tid = str(it.get("trackId") or "").strip()
+            if not prev_url or not tid:
+                continue
+            art = str(it.get("artworkUrl100") or "").replace("100x100bb", "600x600bb")
+            out.append({
+                "id": f"it_prev_{tid}",
+                "provider": "direct",
+                "sourceLabel": "iTunes Official Preview",
+                "kind": "stream",
+                "mediaId": prev_url,
+                "title": str(it.get("trackName") or "Audio Preview"),
+                "artist": str(it.get("artistName") or "Artist"),
+                "album": str(it.get("collectionName") or "Apple Music Preview"),
+                "thumbnail": art,
+                "externalUrl": prev_url,
+                "embedUrl": prev_url,
+                "duration": 30,
+                "available": True,
+                "restrictedReason": "",
+                "isPreview": True,
+                "corsLiveFft": True,
+            })
+    except Exception:
+        pass
+    return out
+
+
+def find_alternative_sources(
+    title: str,
+    artist: str = "",
+    exclude_media_id: str = "",
+) -> Dict[str, Any]:
+    """Resolve alternative authorized playable streams across YouTube, Audius, Spotify & iTunes."""
+    title_q = _clean_song_query(title, "")
+    clean_q = _clean_song_query(title, artist)
+    if not clean_q:
+        return {"alternatives": [], "query_used": ""}
+
+    match_target = title_q or clean_q
+    alternatives: List[Dict[str, Any]] = []
+    seen_ids = {exclude_media_id} if exclude_media_id else set()
+
+    # 1. Alternative Embeddable YouTube Video Search (if API key or OAuth connected)
+    yt_key, yt_headers = _youtube_auth_params_or_headers()
+    if yt_key or yt_headers:
+        yt_res = search_external_music(clean_q, provider="youtube", limit=6, playable_only=True)
+        for t in yt_res.get("results") or []:
+            if t.get("mediaId") and t["mediaId"] not in seen_ids and _match_score(match_target, t.get("title", ""), artist, t.get("artist", "")) >= 0.3:
+                seen_ids.add(t["mediaId"])
+                alternatives.append(t)
+
+    # 2. Audius Full-Length Authorized Creator Streams (only keep relevant matches!)
+    for t in _search_audius_tracks(clean_q, limit=5):
+        if t.get("mediaId") not in seen_ids and _match_score(match_target, t.get("title", ""), artist, t.get("artist", "")) >= 0.45:
+            seen_ids.add(t["mediaId"])
+            alternatives.append(t)
+
+    # 3. Official Spotify Track Embed (if Spotify API configured)
+    if get_secret("SPOTIFY_CLIENT_ID") and get_secret("SPOTIFY_CLIENT_SECRET"):
+        sp_res = search_external_music(clean_q, provider="spotify", limit=4)
+        for t in sp_res.get("results") or []:
+            if t.get("kind") == "track" and t.get("mediaId") and t["mediaId"] not in seen_ids:
+                seen_ids.add(t["mediaId"])
+                alternatives.append(t)
+
+    # 4. Apple iTunes Official CORS-Enabled Music Preview (30s high-quality + artwork + live FFT)
+    for t in _search_itunes_tracks(clean_q, limit=5):
+        if t.get("mediaId") not in seen_ids and _match_score(match_target, t.get("title", ""), artist, t.get("artist", "")) >= 0.4:
+            seen_ids.add(t["mediaId"])
+            alternatives.append(t)
+
+    return {
+        "alternatives": alternatives[:8],
+        "query_used": clean_q,
     }

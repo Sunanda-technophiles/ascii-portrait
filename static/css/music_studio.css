@@ -622,9 +622,10 @@
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.ms-library.drag-over {
-  border-color: rgba(182, 156, 255, 0.7);
-  box-shadow: inset 0 0 28px rgba(138, 102, 255, 0.24);
+.ms-library.drag-over,
+.ms-library.drag-audio {
+  border-color: rgba(182, 156, 255, 0.78);
+  box-shadow: inset 0 0 28px rgba(138, 102, 255, 0.28);
 }
 
 .ms-lib-top {
@@ -974,6 +975,20 @@
   border-radius: 14px;
 }
 
+.ms-embed-frame-wrap.ms-sc-wrap {
+  height: 166px;
+  min-height: 166px;
+  max-height: 220px;
+}
+
+.ms-sc-iframe {
+  display: block;
+  width: 100%;
+  height: 166px;
+  border: 0;
+  border-radius: 14px;
+}
+
 /* Keep overlay visibility isolated offscreen when minimized while embed persists */
 .ms-overlay.ms-minimized-embed {
   visibility: visible;
@@ -1025,6 +1040,59 @@
 .ms-ext-link:hover,
 .ms-restricted-banner a:hover {
   background: rgba(164, 134, 255, 0.3);
+  color: #ffffff;
+}
+
+.ms-fallback-upload-btn {
+  display: none;
+  appearance: none;
+  background: rgba(255, 212, 134, 0.16);
+  border: 1px solid rgba(255, 212, 134, 0.45);
+  color: #ffebc2;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ms-fallback-upload-btn.visible {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ms-fallback-upload-btn:hover {
+  background: rgba(255, 212, 134, 0.28);
+  border-color: rgba(255, 224, 166, 0.72);
+  color: #ffffff;
+}
+
+.ms-local-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(196, 206, 255, 0.22);
+  color: #dce2ff;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ms-local-upload-btn:hover {
+  background: rgba(164, 134, 255, 0.24);
+  border-color: rgba(186, 162, 255, 0.5);
   color: #ffffff;
 }
 
@@ -1211,6 +1279,198 @@
 .ms-pl-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Official YouTube OAuth Account Bar & Collections */
+.ms-yt-account-bar {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(14, 20, 42, 0.72);
+  border: 1px solid rgba(196, 206, 255, 0.16);
+}
+
+.ms-yt-account-bar.visible {
+  display: flex;
+}
+
+.ms-yt-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ms-yt-acct-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ms-yt-acct-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.ms-yt-acct-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ms-yt-acct-meta strong {
+  font-size: 12px;
+  color: #f4f6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-yt-acct-meta small {
+  font-size: 10px;
+  color: #a4b0d6;
+}
+
+.ms-yt-acct-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ms-yt-connect-btn {
+  appearance: none;
+  background: linear-gradient(135deg, rgba(255, 76, 76, 0.85), rgba(198, 42, 74, 0.85));
+  border: 1px solid rgba(255, 164, 174, 0.45);
+  color: #ffffff;
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.ms-yt-connect-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(255, 76, 76, 0.32);
+}
+
+.ms-cap-pill.ms-yt-pill-trigger {
+  cursor: pointer;
+}
+
+.ms-cap-pill.ms-yt-pill-trigger.connected {
+  border-color: rgba(112, 232, 168, 0.45);
+  background: rgba(62, 184, 122, 0.16);
+  color: #cffbe2;
+}
+
+.ms-yt-setup-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #c2cce8;
+  background: rgba(6, 10, 22, 0.72);
+  border: 1px dashed rgba(196, 206, 255, 0.22);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+.ms-yt-setup-note code {
+  color: #ffe2a8;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  word-break: break-all;
+}
+
+.ms-yt-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.ms-yt-col-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f0f3ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-yt-collection-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(200, 210, 255, 0.12);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.ms-yt-collection-card:hover {
+  background: rgba(146, 114, 255, 0.14);
+  border-color: rgba(186, 168, 255, 0.34);
+}
+
+.ms-yt-collection-card img {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #101424;
+}
+
+.ms-yt-collection-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.ms-yt-collection-meta strong {
+  display: block;
+  font-size: 12px;
+  color: #f4f6ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-yt-collection-meta span {
+  display: block;
+  font-size: 10px;
+  color: #9aa8d0;
+  margin-top: 2px;
+}
+
+.ms-yt-open-link {
+  color: #d6ceff;
+  text-decoration: none;
+  font-size: 10px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(186, 168, 255, 0.3);
+  background: rgba(140, 106, 255, 0.14);
+  white-space: nowrap;
+}
+
+.ms-yt-open-link:hover {
+  background: rgba(164, 134, 255, 0.32);
+  color: #ffffff;
 }
 
 .ms-empty-state {
