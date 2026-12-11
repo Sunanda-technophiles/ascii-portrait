@@ -108,7 +108,7 @@
     return sum / norm;
   }
 
-  // Shared NASA LRO real Moon equirectangular texture & precomputed 3D spherical projection LUTs
+  // Shared NASA LRO real Moon equirectangular texture & generalized 3D spherical projection LUTs
   const _REAL_MOON_MAP = {
     started: false,
     ready: false,
@@ -117,7 +117,311 @@
     rgb: null,   // Uint8ClampedArray (w * h * 3)
     luma: null,  // Float32Array (w * h)
   };
-  const _MOON_LUTS = {};
+  const _SPHERE_LUTS = {};
+  const _PLANET_MAPS = {
+    earth: null,
+    saturn: null,
+    golden: null,
+  };
+
+  function _getSphereLut(diskSize, tiltRad = 0.16, sunX = 0.8, sunY = -0.32, sunZ = 0.44) {
+    const key = `${diskSize}:${Math.round(tiltRad * 100)}:${Math.round(sunX * 10)}:${Math.round(sunY * 10)}`;
+    if (_SPHERE_LUTS[key]) return _SPHERE_LUTS[key];
+    const half = diskSize * 0.5;
+    const R = half - 2.0;
+    const tiltCos = Math.cos(tiltRad);
+    const tiltSin = Math.sin(tiltRad);
+    const sNorm = Math.hypot(sunX, sunY, sunZ) || 1;
+    const Lx = sunX / sNorm;
+    const Ly = sunY / sNorm;
+    const Lz = sunZ / sNorm;
+    // Blinn-Phong half vector with view=(0,0,1) for ocean/mineral specular glints
+    const hx = Lx;
+    const hy = Ly;
+    const hz = Lz + 1.0;
+    const hNorm = Math.hypot(hx, hy, hz) || 1;
+    const Hx = hx / hNorm;
+    const Hy = hy / hNorm;
+    const Hz = hz / hNorm;
+
+    const pixIdx = [];
+    const lonFrac = [];
+    const latFrac = [];
+    const ndotlArr = [];
+    const specArr = [];
+    const nxArr = [];
+    const nyArr = [];
+    const nzArr = [];
+    const edgeArr = [];
+
+    for (let y = 0; y < diskSize; y++) {
+      const dy = y - half + 0.5;
+      const ny = dy / R;
+      for (let x = 0; x < diskSize; x++) {
+        const dx = x - half + 0.5;
+        const nx = dx / R;
+        const rSq = nx * nx + ny * ny;
+        const dist = Math.sqrt(rSq);
+        if (dist > 1.0 + 1.4 / R) continue;
+        const edgeA = clamp((1.0 - dist) * R * 1.2 + 0.65, 0, 1);
+        if (edgeA <= 0.005) continue;
+
+        const rClampedSq = Math.min(0.9992, rSq);
+        const nz = Math.sqrt(1.0 - rClampedSq);
+        const ty = ny * tiltCos - nz * tiltSin;
+        const tz = ny * tiltSin + nz * tiltCos;
+        const tx = nx;
+
+        const lat = Math.asin(clamp(ty, -0.9999, 0.9999));
+        const lon = Math.atan2(tx, tz);
+        const ndotl = tx * Lx + ty * Ly + tz * Lz;
+        const ndoth = Math.max(0, tx * Hx + ty * Hy + tz * Hz);
+
+        pixIdx.push(y * diskSize + x);
+        lonFrac.push(((lon / (Math.PI * 2)) % 1 + 1) % 1);
+        latFrac.push(clamp(lat / Math.PI + 0.5, 0.001, 0.998));
+        ndotlArr.push(ndotl);
+        specArr.push(Math.pow(ndoth, 34));
+        nxArr.push(tx);
+        nyArr.push(ty);
+        nzArr.push(nz);
+        edgeArr.push(edgeA);
+      }
+    }
+
+    const lut = {
+      diskSize,
+      count: pixIdx.length,
+      pixIdx: new Int32Array(pixIdx),
+      lonFrac: new Float32Array(lonFrac),
+      latFrac: new Float32Array(latFrac),
+      ndotl: new Float32Array(ndotlArr),
+      spec: new Float32Array(specArr),
+      nx: new Float32Array(nxArr),
+      ny: new Float32Array(nyArr),
+      nz: new Float32Array(nzArr),
+      edgeA: new Float32Array(edgeArr),
+    };
+    _SPHERE_LUTS[key] = lut;
+    return lut;
+  }
+
+  function _ensureEarthMapBaked() {
+    if (_PLANET_MAPS.earth) return _PLANET_MAPS.earth;
+    const w = 768;
+    const h = 384;
+    const rgb = new Uint8ClampedArray(w * h * 3);
+    const bump = new Float32Array(w * h);
+    const isOcean = new Uint8Array(w * h);
+    const cityMask = new Float32Array(w * h);
+    const clouds = new Float32Array(w * h);
+
+    const eNoises = [
+      createPeriodicNoise(10, 6, 501),
+      createPeriodicNoise(22, 12, 602),
+      createPeriodicNoise(48, 24, 703),
+      createPeriodicNoise(96, 48, 804),
+      createPeriodicNoise(192, 96, 855),
+    ];
+    const mNoises = [
+      createPeriodicNoise(14, 8, 611),
+      createPeriodicNoise(32, 16, 622),
+      createPeriodicNoise(72, 36, 633),
+    ];
+    const clNoises = [
+      createPeriodicNoise(12, 6, 901),
+      createPeriodicNoise(26, 13, 902),
+      createPeriodicNoise(56, 28, 903),
+      createPeriodicNoise(112, 56, 904),
+    ];
+    const cityNoise = createPeriodicNoise(144, 72, 7717);
+    const cityCluster = createPeriodicNoise(44, 22, 7799);
+
+    for (let y = 0; y < h; y++) {
+      const v = y / (h - 1);
+      const polar = Math.abs(v - 0.5) * 2;
+      const latCos = Math.max(0.2, Math.sin(v * Math.PI));
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const i = y * w + x;
+        const elev = fbmPeriodic(eNoises, u, v);
+        const ridge = Math.abs(fbmPeriodic(mNoises, u + 0.19, v * 0.95) - 0.5) * 2.0;
+        const moisture = fbmPeriodic([eNoises[1], eNoises[2], eNoises[3]], u + 0.37, v);
+
+        let r = 0, g = 0, b = 0;
+        let hBump = elev * 0.45;
+        let ocean = 0;
+        let city = 0;
+
+        if (polar > 0.855 + (elev - 0.5) * 0.16) {
+          // Polar glacial ice caps with snow ridge relief
+          const iceDetail = 0.88 + elev * 0.18;
+          r = clamp(Math.round(224 * iceDetail), 185, 252);
+          g = clamp(Math.round(236 * iceDetail), 195, 255);
+          b = clamp(Math.round(248 * iceDetail), 205, 255);
+          hBump = 0.62 + elev * 0.25;
+        } else if (elev < 0.502) {
+          ocean = 1;
+          const depth = clamp((0.502 - elev) / 0.22, 0, 1);
+          const shelf = smoothstep(clamp((elev - 0.44) / 0.062, 0, 1));
+          // Deep abyssal sapphire -> turquoise coastal reefs
+          r = Math.round(lerp(5, 24, shelf) - depth * 3);
+          g = Math.round(lerp(20, 114, shelf) - depth * 10);
+          b = Math.round(lerp(58, 166, shelf) - depth * 18);
+          hBump = 0.22;
+        } else {
+          const alt = clamp((elev - 0.502) / 0.32, 0, 1);
+          const mtn = clamp(1.0 - ridge, 0, 1);
+          const peak = clamp(alt * 0.72 + Math.pow(mtn, 2.4) * 0.48, 0, 1);
+          hBump = 0.52 + peak * 0.55;
+
+          if (peak > 0.74) {
+            // Alpine granite & snow peaks
+            const snow = smoothstep((peak - 0.74) / 0.2);
+            r = Math.round(lerp(136, 232, snow));
+            g = Math.round(lerp(128, 238, snow));
+            b = Math.round(lerp(118, 244, snow));
+          } else if (moisture < 0.46 && polar < 0.52) {
+            // Arid desert dunes & plateaus
+            const sand = smoothstep((0.46 - moisture) / 0.22);
+            r = Math.round(lerp(134, 186, sand) - alt * 18);
+            g = Math.round(lerp(116, 152, sand) - alt * 14);
+            b = Math.round(lerp(76, 98, sand) - alt * 10);
+          } else {
+            // Emerald tropical & boreal forest canopy
+            const lush = smoothstep(clamp((moisture - 0.42) / 0.34, 0, 1));
+            r = Math.round(lerp(56, 22, lush) + alt * 26);
+            g = Math.round(lerp(96, 86, lush) + alt * 18);
+            b = Math.round(lerp(42, 38, lush) + alt * 12);
+          }
+
+          // Sparse warm urban lights along habitable coasts/lowlands
+          if (polar < 0.68 && peak < 0.42) {
+            const coastBoost = elev < 0.56 ? 1.35 : 0.7;
+            const cVal = cityCluster(u, v) * 0.65 + cityNoise(u, v) * 0.35;
+            if (cVal > 0.67) {
+              city = clamp(((cVal - 0.67) / 0.28) * coastBoost, 0, 1);
+            }
+          }
+        }
+
+        rgb[i * 3] = clamp(r, 0, 255);
+        rgb[i * 3 + 1] = clamp(g, 0, 255);
+        rgb[i * 3 + 2] = clamp(b, 0, 255);
+        bump[i] = hBump;
+        isOcean[i] = ocean;
+        cityMask[i] = city;
+
+        // Swirling cyclone + trade-wind cloud canopy
+        const jetWarp = Math.sin(v * Math.PI * 6.0 + u * Math.PI * 4.0) * 0.042 * latCos;
+        const cl = fbmPeriodic(clNoises, u + jetWarp, clamp(v + Math.cos(u * Math.PI * 6) * 0.018, 0, 0.999));
+        clouds[i] = cl > 0.495 ? clamp(smoothstep((cl - 0.495) / 0.26) * 0.94, 0, 0.95) : 0;
+      }
+    }
+    _PLANET_MAPS.earth = { width: w, height: h, rgb, bump, isOcean, cityMask, clouds };
+    return _PLANET_MAPS.earth;
+  }
+
+  function _ensureSaturnMapBaked() {
+    if (_PLANET_MAPS.saturn) return _PLANET_MAPS.saturn;
+    const w = 768;
+    const h = 384;
+    const rgb = new Uint8ClampedArray(w * h * 3);
+    const turbNoises = [
+      createPeriodicNoise(16, 12, 1205),
+      createPeriodicNoise(40, 28, 1219),
+      createPeriodicNoise(96, 64, 1231),
+    ];
+    const stormNoise = createPeriodicNoise(32, 20, 1277);
+
+    for (let y = 0; y < h; y++) {
+      const v = y / (h - 1);
+      const polar = Math.abs(v - 0.5) * 2;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const i = y * w + x;
+        const fTurb = fbmPeriodic(turbNoises, u, v);
+        const eddy = (fTurb - 0.5) * 0.032;
+        const vDist = v + eddy;
+
+        // Multi-harmonic zonal jet stream bands (equatorial cream -> ochre -> tawny amber)
+        const b1 = Math.sin(vDist * Math.PI * 14.0);
+        const b2 = Math.cos(vDist * Math.PI * 29.0 + 0.6) * 0.42;
+        const b3 = Math.sin(vDist * Math.PI * 52.0 + fTurb * 5.0) * 0.16;
+        const zone = clamp(0.52 + b1 * 0.28 + b2 * 0.18 + b3 * 0.12 + (fTurb - 0.5) * 0.14, 0, 1);
+
+        let r = lerp(170, 244, zone);
+        let g = lerp(138, 222, zone);
+        let b = lerp(94, 174, zone);
+
+        // Occasional bright ammonia convective storm ovals at mid latitudes
+        const stVal = stormNoise(u * 1.4, v * 1.1);
+        if (stVal > 0.78 && polar > 0.18 && polar < 0.62) {
+          const sAmt = smoothstep((stVal - 0.78) / 0.16) * 0.55;
+          r = lerp(r, 250, sAmt);
+          g = lerp(g, 240, sAmt);
+          b = lerp(b, 214, sAmt);
+        }
+
+        // Cool cyan-slate Polar Hexagon atmospheric cap
+        if (polar > 0.72) {
+          const hexWave = 0.03 * Math.cos(u * Math.PI * 12.0);
+          const pf = smoothstep(clamp((polar + hexWave - 0.72) / 0.26, 0, 1));
+          r = lerp(r, 114, pf);
+          g = lerp(g, 134, pf);
+          b = lerp(b, 152, pf);
+        }
+
+        rgb[i * 3] = clamp(Math.round(r), 0, 255);
+        rgb[i * 3 + 1] = clamp(Math.round(g), 0, 255);
+        rgb[i * 3 + 2] = clamp(Math.round(b), 0, 255);
+      }
+    }
+    _PLANET_MAPS.saturn = { width: w, height: h, rgb };
+    return _PLANET_MAPS.saturn;
+  }
+
+  function _ensureGoldenMapBaked() {
+    if (_PLANET_MAPS.golden) return _PLANET_MAPS.golden;
+    const w = 768;
+    const h = 384;
+    const rgb = new Uint8ClampedArray(w * h * 3);
+    const luma = new Float32Array(w * h);
+    const baseN = [
+      createPeriodicNoise(10, 6, 3301),
+      createPeriodicNoise(24, 12, 3313),
+      createPeriodicNoise(54, 28, 3329),
+      createPeriodicNoise(112, 56, 3347),
+    ];
+    const veinN = [
+      createPeriodicNoise(14, 8, 3407),
+      createPeriodicNoise(32, 16, 3413),
+      createPeriodicNoise(64, 32, 3433),
+    ];
+
+    for (let y = 0; y < h; y++) {
+      const v = y / (h - 1);
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const i = y * w + x;
+        const bVal = fbmPeriodic(baseN, u, v);
+        const vRidged = 1.0 - Math.abs(fbmPeriodic(veinN, u + bVal * 0.14, v) - 0.5) * 2.0;
+        const magma = Math.pow(clamp(vRidged, 0, 1), 3.4);
+
+        // Obsidian-bronze crust veined with glowing celestial solar gold & amber
+        const r = lerp(lerp(42, 148, bVal), 255, magma);
+        const g = lerp(lerp(28, 96, bVal), 214, magma);
+        const b = lerp(lerp(52, 68, bVal), 118, magma * 0.85);
+
+        rgb[i * 3] = clamp(Math.round(r), 0, 255);
+        rgb[i * 3 + 1] = clamp(Math.round(g), 0, 255);
+        rgb[i * 3 + 2] = clamp(Math.round(b), 0, 255);
+        luma[i] = clamp(bVal * 0.55 + magma * 0.65, 0, 1);
+      }
+    }
+    _PLANET_MAPS.golden = { width: w, height: h, rgb, luma };
+    return _PLANET_MAPS.golden;
+  }
 
   function _ensureRealMoonMapLoaded() {
     if (_REAL_MOON_MAP.started || typeof Image === "undefined") return;
@@ -154,82 +458,6 @@
       };
       img.src = "/static/samples/moon_lro_map.jpg";
     } catch (_) {}
-  }
-
-  function _getMoonSphereLut(diskSize) {
-    const key = diskSize;
-    if (_MOON_LUTS[key]) return _MOON_LUTS[key];
-    const half = diskSize * 0.5;
-    const R = half - 2.0;
-    // Slight axial tilt matching NASA lunar video (~9 deg) & sun from upper-right-front
-    const tiltCos = Math.cos(0.16);
-    const tiltSin = Math.sin(0.16);
-    const sx = 0.8;
-    const sy = -0.32;
-    const sz = 0.44;
-    const sNorm = Math.hypot(sx, sy, sz) || 1;
-    const Lx = sx / sNorm;
-    const Ly = sy / sNorm;
-    const Lz = sz / sNorm;
-
-    const total = diskSize * diskSize;
-    const pixIdx = [];
-    const lonFrac = [];
-    const latFrac = [];
-    const ndotlArr = [];
-    const nxArr = [];
-    const nyArr = [];
-    const nzArr = [];
-    const edgeArr = [];
-
-    for (let y = 0; y < diskSize; y++) {
-      const dy = y - half + 0.5;
-      const ny = dy / R;
-      for (let x = 0; x < diskSize; x++) {
-        const dx = x - half + 0.5;
-        const nx = dx / R;
-        const rSq = nx * nx + ny * ny;
-        const dist = Math.sqrt(rSq);
-        if (dist > 1.0 + 1.4 / R) continue;
-        const edgeA = clamp((1.0 - dist) * R * 1.2 + 0.65, 0, 1);
-        if (edgeA <= 0.005) continue;
-
-        const rClampedSq = Math.min(0.9992, rSq);
-        const nz = Math.sqrt(1.0 - rClampedSq);
-        // Axial tilt around X axis for realistic 3D libration angle
-        const ty = ny * tiltCos - nz * tiltSin;
-        const tz = ny * tiltSin + nz * tiltCos;
-        const tx = nx;
-
-        const lat = Math.asin(clamp(ty, -0.9999, 0.9999));
-        const lon = Math.atan2(tx, tz);
-        const ndotl = tx * Lx + ty * Ly + tz * Lz;
-
-        pixIdx.push(y * diskSize + x);
-        lonFrac.push(((lon / (Math.PI * 2)) % 1 + 1) % 1);
-        latFrac.push(clamp(lat / Math.PI + 0.5, 0.001, 0.998));
-        ndotlArr.push(ndotl);
-        nxArr.push(tx);
-        nyArr.push(ty);
-        nzArr.push(tz);
-        edgeArr.push(edgeA);
-      }
-    }
-
-    const lut = {
-      diskSize,
-      count: pixIdx.length,
-      pixIdx: new Int32Array(pixIdx),
-      lonFrac: new Float32Array(lonFrac),
-      latFrac: new Float32Array(latFrac),
-      ndotl: new Float32Array(ndotlArr),
-      nx: new Float32Array(nxArr),
-      ny: new Float32Array(nyArr),
-      nz: new Float32Array(nzArr),
-      edgeA: new Float32Array(edgeArr),
-    };
-    _MOON_LUTS[key] = lut;
-    return lut;
   }
 
   class SpaceEnvironmentRenderer {
@@ -280,12 +508,16 @@
       this._waveCooldown = 0;
       this._explosionCooldown = 0;
 
-      // Offscreen pre-baked canvases
+      // Offscreen pre-baked canvases & 3D planet LUT frame caches
       this._texturesReady = false;
       this._textures = {};
       this._offscreenSphere = null;
       this._offscreenCtx = null;
       this._moonDiskBuffers = {};
+      this._earthDiskBuffers = {};
+      this._saturnDiskBuffers = {};
+      this._goldenDiskBuffers = {};
+      this._saturnRingCache = null;
 
       _ensureRealMoonMapLoaded();
       this._initPools();
@@ -418,6 +650,27 @@
           hueShift: rng(),
         });
       }
+
+      // 180 high-detail galaxy spiral star-forming knots & dark dust anchors
+      this.galaxyClusters = [];
+      for (let i = 0; i < 180; i++) {
+        const arm = i % 4;
+        const frac = 0.06 + Math.pow(rng(), 0.92) * 0.94;
+        const jitter = (rng() - 0.5) * (0.22 + frac * 0.28);
+        const radJitter = 1.0 + (rng() - 0.5) * 0.22;
+        const kindRand = rng();
+        this.galaxyClusters.push({
+          arm,
+          frac,
+          jitter,
+          radJitter,
+          size: kindRand < 0.25 ? 0.08 + rng() * 0.08 : 0.014 + rng() * 0.032,
+          isStar: kindRand >= 0.48,
+          isMagenta: kindRand >= 0.25 && kindRand < 0.42,
+          alpha: 0.22 + rng() * 0.65,
+          phase: rng() * Math.PI * 2,
+        });
+      }
     }
 
     _makeCanvas(w, h) {
@@ -505,126 +758,7 @@
       }
       mCtx.putImageData(mImg, 0, 0);
       this._textures.moon = moonCanvas;
-
-      // 2. EARTH TEXTURE + CLOUD TEXTURE (512 x 256)
-      const earthCanvas = this._makeCanvas(mw, mh);
-      const eCtx = earthCanvas.getContext("2d");
-      const eImg = eCtx.createImageData(mw, mh);
-
-      const cloudCanvas = this._makeCanvas(mw, mh);
-      const clCtx = cloudCanvas.getContext("2d");
-      const clImg = clCtx.createImageData(mw, mh);
-
-      const eNoises = [
-        createPeriodicNoise(8, 5, 501),
-        createPeriodicNoise(16, 10, 602),
-        createPeriodicNoise(36, 20, 703),
-        createPeriodicNoise(72, 40, 804),
-      ];
-      const clNoises = [
-        createPeriodicNoise(10, 6, 901),
-        createPeriodicNoise(22, 12, 902),
-        createPeriodicNoise(48, 24, 903),
-      ];
-
-      for (let y = 0; y < mh; y++) {
-        const v = y / (mh - 1);
-        const polar = Math.abs(v - 0.5) * 2; // 0 equator .. 1 poles
-        for (let x = 0; x < mw; x++) {
-          const u = x / mw;
-          const elev = fbmPeriodic(eNoises, u, v);
-          const moisture = fbmPeriodic([eNoises[1], eNoises[2]], u + 0.37, v);
-          const idx = (y * mw + x) * 4;
-
-          let r, g, b;
-          if (polar > 0.87 + (elev - 0.5) * 0.14) {
-            // Polar ice cap
-            r = 228;
-            g = 238;
-            b = 248;
-          } else if (elev < 0.505) {
-            // Deep to shallow sapphire ocean
-            const shallow = smoothstep((elev - 0.32) / 0.185);
-            r = Math.round(lerp(8, 28, shallow));
-            g = Math.round(lerp(24, 86, shallow));
-            b = Math.round(lerp(66, 152, shallow));
-          } else {
-            // Continents: lush forests, arid deserts, alpine peaks
-            const alt = clamp((elev - 0.505) / 0.34, 0, 1);
-            if (alt > 0.72) {
-              r = 165;
-              g = 158;
-              b = 148;
-            } else if (moisture < 0.45 && polar < 0.55) {
-              // Desert ochre
-              r = Math.round(lerp(138, 178, alt));
-              g = Math.round(lerp(122, 150, alt));
-              b = Math.round(lerp(84, 102, alt));
-            } else {
-              // Deep verdant emerald/olive land
-              r = Math.round(lerp(28, 68, alt));
-              g = Math.round(lerp(82, 118, alt));
-              b = Math.round(lerp(42, 62, alt));
-            }
-          }
-
-          eImg.data[idx] = r;
-          eImg.data[idx + 1] = g;
-          eImg.data[idx + 2] = b;
-          eImg.data[idx + 3] = 255;
-
-          // Separate wispy Earth cloud canopy
-          const swirlU = u + Math.sin(v * Math.PI * 5) * 0.04;
-          const clVal = fbmPeriodic(clNoises, swirlU, v);
-          const clAlpha = clVal > 0.51 ? smoothstep((clVal - 0.51) / 0.25) * 215 : 0;
-          clImg.data[idx] = 242;
-          clImg.data[idx + 1] = 247;
-          clImg.data[idx + 2] = 255;
-          clImg.data[idx + 3] = Math.round(clAlpha);
-        }
-      }
-      eCtx.putImageData(eImg, 0, 0);
-      clCtx.putImageData(clImg, 0, 0);
-      this._textures.earth = earthCanvas;
-      this._textures.earthClouds = cloudCanvas;
-
-      // 3. SATURN TEXTURE (512 x 256 banded golden gas giant)
-      const satCanvas = this._makeCanvas(mw, mh);
-      const sCtx = satCanvas.getContext("2d");
-      const sImg = sCtx.createImageData(mw, mh);
-      const sNoise = createPeriodicNoise(16, 16, 1205);
-      for (let y = 0; y < mh; y++) {
-        const v = y / (mh - 1);
-        const polar = Math.abs(v - 0.5) * 2;
-        for (let x = 0; x < mw; x++) {
-          const u = x / mw;
-          const turb = (sNoise(u * 2, v * 4) - 0.5) * 0.035;
-          const bandCoord = (v + turb) * Math.PI * 16;
-          const band = Math.sin(bandCoord) * 0.5 + Math.cos(bandCoord * 2.1 + 0.8) * 0.28;
-          const storm = sNoise(u * 5 + 0.1, v * 3);
-          const t = clamp(0.5 + band * 0.36 + (storm - 0.5) * 0.18, 0, 1);
-
-          // Blend warm cream -> honey ochre -> bronze amber -> cool slate polar hexagon
-          let r = lerp(176, 240, t);
-          let g = lerp(142, 212, t);
-          let b = lerp(96, 158, t);
-
-          if (polar > 0.72) {
-            const pf = smoothstep((polar - 0.72) / 0.28);
-            r = lerp(r, 118, pf);
-            g = lerp(g, 134, pf);
-            b = lerp(b, 152, pf);
-          }
-
-          const idx = (y * mw + x) * 4;
-          sImg.data[idx] = clamp(Math.round(r), 0, 255);
-          sImg.data[idx + 1] = clamp(Math.round(g), 0, 255);
-          sImg.data[idx + 2] = clamp(Math.round(b), 0, 255);
-          sImg.data[idx + 3] = 255;
-        }
-      }
-      sCtx.putImageData(sImg, 0, 0);
-      this._textures.saturn = satCanvas;
+      // High-res 768x384 maps for Earth, Saturn & Golden Exoplanet bake lazily on first render
 
       // Offscreen sphere compositing buffer
       this._offscreenSphere = this._makeCanvas(640, 640);
@@ -902,7 +1036,7 @@
       if (buf.lastShift !== shiftTex || buf.lastGlow !== qGlow) {
         buf.lastShift = shiftTex;
         buf.lastGlow = qGlow;
-        const lut = _getMoonSphereLut(diskSize);
+        const lut = _getSphereLut(diskSize, 0.16, 0.8, -0.32, 0.44);
         const out = buf.img.data;
         const n = lut.count;
         const pixIdx = lut.pixIdx;
@@ -1002,24 +1136,410 @@
     }
 
     /**
-     * Draw Saturn with true 3D occluded rings:
-     * 1. Back ring half (behind planet sphere + planet shadow cast across rings)
-     * 2. Banded Saturn sphere
+     * Photorealistic 3D Ray-Projected Earth:
+     * continents with elevation bump normals, specular sunlit oceans,
+     * swirling clouds casting shadows onto land/sea, city lights on night side,
+     * Rayleigh blue Fresnel atmosphere, and polar aurora accents.
+     */
+    _drawRealisticEarth(ctx, opts) {
+      const {
+        cx,
+        cy,
+        r,
+        rotOffset = 0,
+        cloudOffset = 0,
+        glowIntensity = 1.0,
+        alpha = 1.0,
+      } = opts;
+      if (r < 4 || alpha <= 0.01) return;
+
+      const emap = _ensureEarthMapBaked();
+      const diskSize = r <= 128 ? 256 : 400;
+      let buf = this._earthDiskBuffers[diskSize];
+      if (!buf) {
+        const c = document.createElement("canvas");
+        c.width = diskSize;
+        c.height = diskSize;
+        const bCtx = c.getContext("2d");
+        const img = bCtx.createImageData(diskSize, diskSize);
+        buf = { canvas: c, ctx: bCtx, img, lastShift: -99999, lastCShift: -99999, lastGlow: -1 };
+        this._earthDiskBuffers[diskSize] = buf;
+      }
+
+      const tw = emap.width;
+      const th = emap.height;
+      const shiftTex = Math.round(((((0.22 + rotOffset) % 1) + 1) % 1) * tw);
+      const shiftCloud = Math.round(((((0.41 + cloudOffset) % 1) + 1) % 1) * tw);
+      const qGlow = Math.round(clamp(glowIntensity, 0, 2) * 10);
+
+      if (buf.lastShift !== shiftTex || buf.lastCShift !== shiftCloud || buf.lastGlow !== qGlow) {
+        buf.lastShift = shiftTex;
+        buf.lastCShift = shiftCloud;
+        buf.lastGlow = qGlow;
+        const lut = _getSphereLut(diskSize, 0.24, 0.78, -0.34, 0.48);
+        const out = buf.img.data;
+        const n = lut.count;
+        const pixIdx = lut.pixIdx;
+        const lonFrac = lut.lonFrac;
+        const latFrac = lut.latFrac;
+        const ndotlArr = lut.ndotl;
+        const specArr = lut.spec;
+        const nzArr = lut.nz;
+        const nxArr = lut.nx;
+        const nyArr = lut.ny;
+        const edgeArr = lut.edgeA;
+
+        const rgb = emap.rgb;
+        const bump = emap.bump;
+        const isOcean = emap.isOcean;
+        const cityMask = emap.cityMask;
+        const clouds = emap.clouds;
+        const shadowUOff = Math.round(tw * 0.008);
+        const shadowVOff = Math.max(1, Math.round(th * 0.006));
+        const glowMul = qGlow / 10;
+
+        for (let i = 0; i < n; i++) {
+          const baseX = Math.floor(lonFrac[i] * tw);
+          let tx = (baseX + shiftTex) % tw;
+          if (tx < 0) tx += tw;
+          let cxTex = (baseX + shiftCloud) % tw;
+          if (cxTex < 0) cxTex += tw;
+          const ty = Math.min(th - 1, Math.floor(latFrac[i] * th));
+          const texIdx = ty * tw + tx;
+          const cloudIdx = ty * tw + cxTex;
+
+          const txR = (tx + 1) % tw;
+          const tyD = Math.min(th - 1, ty + 1);
+          const slopeX = (bump[ty * tw + txR] - bump[texIdx]) * 2.2;
+          const slopeY = (bump[tyD * tw + tx] - bump[texIdx]) * 2.2;
+
+          const ndotl = ndotlArr[i];
+          const bumpDot = ndotl + slopeX * 0.65 - slopeY * 0.35;
+          const lit = bumpDot > 0
+            ? Math.pow(clamp(bumpDot / (0.16 + bumpDot * 0.74), 0, 1.05), 0.85)
+            : 0;
+          const termGlow = smoothstep(clamp((ndotl + 0.14) / 0.24, 0, 1)) * smoothstep(clamp((0.18 - ndotl) / 0.24, 0, 1));
+          const nightMask = clamp(1.0 - smoothstep((ndotl + 0.08) / 0.22), 0, 1);
+
+          // Cloud shadow cast slightly lower-right beneath sunlit cloud tops
+          const shX = (cxTex - shadowUOff + tw) % tw;
+          const shY = Math.max(0, ty - shadowVOff);
+          const clVal = clouds[cloudIdx];
+          const clShadow = clouds[shY * tw + shX] * 0.56 * lit;
+
+          const p3 = texIdx * 3;
+          let sr = rgb[p3] / 255.0;
+          let sg = rgb[p3 + 1] / 255.0;
+          let sb = rgb[p3 + 2] / 255.0;
+
+          // Day illumination + twilight orange/blue terminator scatter + night ambient
+          const earthAmb = 0.028 + 0.022 * nzArr[i];
+          const surfLight = earthAmb + lit * (1.06 - clShadow * 0.52);
+          sr = sr * surfLight + termGlow * 0.08;
+          sg = sg * surfLight + termGlow * 0.04;
+          sb = sb * surfLight + nightMask * 0.035;
+
+          // Specular sunlight glint across calm ocean pixels
+          if (isOcean[texIdx] && clVal < 0.38 && ndotl > 0.05) {
+            const gl = specArr[i] * (1.0 - clVal * 2.1) * (0.58 + glowMul * 0.22);
+            sr += gl * 1.0;
+            sg += gl * 0.92;
+            sb += gl * 0.78;
+          }
+
+          // Warm amber city-light clusters on night continents
+          if (cityMask[texIdx] > 0.01 && nightMask > 0.08 && clVal < 0.65) {
+            const cAmt = cityMask[texIdx] * nightMask * (1.0 - clVal * 0.8) * (0.65 + glowMul * 0.3);
+            sr += cAmt * 1.0;
+            sg += cAmt * 0.72;
+            sb += cAmt * 0.26;
+          }
+
+          // Blend independent drifting silver-white clouds on top
+          if (clVal > 0.02) {
+            const clLit = clamp(0.04 + (ndotl > 0 ? Math.pow(clamp(ndotl / (0.18 + ndotl * 0.7), 0, 1), 0.78) : 0) * 1.04, 0.03, 1.12);
+            const clR = clLit * 0.96 + termGlow * 0.14;
+            const clG = clLit * 0.98 + termGlow * 0.06;
+            const clB = clLit * 1.02 + nightMask * 0.06;
+            const blend = clamp(clVal * (0.65 + nzArr[i] * 0.35), 0, 0.94);
+            sr = lerp(sr, clR, blend);
+            sg = lerp(sg, clG, blend);
+            sb = lerp(sb, clB, blend);
+          }
+
+          // Rayleigh blue atmospheric Fresnel scatter rim + faint emerald polar aurora arc on dark pole
+          const rimPow = Math.pow(clamp(1.0 - nzArr[i], 0, 1), 3.1);
+          const rimSide = clamp(0.28 + Math.max(0, ndotl) * 0.95, 0.14, 1.15);
+          const aurora =
+            nightMask *
+            smoothstep(clamp((Math.abs(nyArr[i]) - 0.74) / 0.16, 0, 1)) *
+            (1.0 - smoothstep(clamp((Math.abs(nyArr[i]) - 0.91) / 0.08, 0, 1))) *
+            0.22 *
+            glowMul;
+
+          sr = sr + rimPow * rimSide * 0.16 * glowMul;
+          sg = sg + rimPow * rimSide * 0.48 * glowMul + aurora;
+          sb = sb + rimPow * rimSide * 0.96 * glowMul + aurora * 0.55;
+
+          const outIdx = pixIdx[i] * 4;
+          out[outIdx] = clamp(Math.round(sr * 255), 0, 255);
+          out[outIdx + 1] = clamp(Math.round(sg * 255), 0, 255);
+          out[outIdx + 2] = clamp(Math.round(sb * 255), 0, 255);
+          out[outIdx + 3] = Math.round(edgeArr[i] * 255);
+        }
+        buf.ctx.putImageData(buf.img, 0, 0);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (glowIntensity > 0.04) {
+        const atmo = ctx.createRadialGradient(cx + r * 0.1, cy - r * 0.08, r * 0.9, cx + r * 0.08, cy - r * 0.06, r * 1.24);
+        atmo.addColorStop(0, `rgba(88, 178, 255, ${clamp(0.28 * glowIntensity, 0, 0.52)})`);
+        atmo.addColorStop(0.55, `rgba(64, 146, 245, ${clamp(0.08 * glowIntensity, 0, 0.22)})`);
+        atmo.addColorStop(1, "rgba(40, 100, 220, 0)");
+        ctx.fillStyle = atmo;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.26, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(buf.canvas, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    }
+
+    /**
+     * Photorealistic 3D Ray-Projected Saturn Globe (with Minnaert limb darkening, Polar Hexagon, & Ring Shadow bands)
+     */
+    _drawRealisticSaturn(ctx, cx, cy, r, rotOffset, glowIntensity, alpha) {
+      if (r < 4 || alpha <= 0.01) return;
+      const smap = _ensureSaturnMapBaked();
+      const diskSize = r <= 120 ? 240 : 380;
+      let buf = this._saturnDiskBuffers[diskSize];
+      if (!buf) {
+        const c = document.createElement("canvas");
+        c.width = diskSize;
+        c.height = diskSize;
+        const bCtx = c.getContext("2d");
+        const img = bCtx.createImageData(diskSize, diskSize);
+        buf = { canvas: c, ctx: bCtx, img, lastShift: -99999, lastGlow: -1 };
+        this._saturnDiskBuffers[diskSize] = buf;
+      }
+
+      const tw = smap.width;
+      const th = smap.height;
+      const shiftTex = Math.round(((((0.35 + rotOffset) % 1) + 1) % 1) * tw);
+      const qGlow = Math.round(clamp(glowIntensity, 0, 2) * 10);
+
+      if (buf.lastShift !== shiftTex || buf.lastGlow !== qGlow) {
+        buf.lastShift = shiftTex;
+        buf.lastGlow = qGlow;
+        const lut = _getSphereLut(diskSize, 0.34, 0.78, -0.34, 0.48);
+        const out = buf.img.data;
+        const n = lut.count;
+        const pixIdx = lut.pixIdx;
+        const lonFrac = lut.lonFrac;
+        const latFrac = lut.latFrac;
+        const ndotlArr = lut.ndotl;
+        const nzArr = lut.nz;
+        const nyArr = lut.ny;
+        const edgeArr = lut.edgeA;
+        const rgb = smap.rgb;
+        const glowMul = qGlow / 10;
+
+        for (let i = 0; i < n; i++) {
+          let tx = (Math.floor(lonFrac[i] * tw) + shiftTex) % tw;
+          if (tx < 0) tx += tw;
+          const ty = Math.min(th - 1, Math.floor(latFrac[i] * th));
+          const p3 = (ty * tw + tx) * 3;
+          let sr = rgb[p3] / 255.0;
+          let sg = rgb[p3 + 1] / 255.0;
+          let sb = rgb[p3 + 2] / 255.0;
+
+          const ndotl = ndotlArr[i];
+          // Soft gas-giant Minnaert limb darkening + subtle golden-warm sunlit glow
+          const minnaert = Math.pow(clamp(nzArr[i], 0.05, 1), 0.34);
+          const lit = ndotl > -0.05
+            ? Math.pow(clamp((ndotl + 0.05) / (0.24 + Math.max(0, ndotl) * 0.72), 0, 1.05), 0.82)
+            : 0;
+
+          // Subtle equatorial shadow cast by Saturn's rings slightly below equator on lit side
+          const bandLat = nyArr[i];
+          const inRingSh = bandLat > 0.03 && bandLat < 0.24 && ndotl > 0.05
+            ? Math.sin(((bandLat - 0.03) / 0.21) * Math.PI) * 0.28
+            : 0;
+
+          const bright = (0.045 + lit * (1.08 - inRingSh)) * minnaert;
+          const rim = Math.pow(clamp(1.0 - nzArr[i], 0, 1), 3.6) * clamp(0.2 + Math.max(0, ndotl), 0.1, 1.0) * 0.26 * glowMul;
+
+          const outIdx = pixIdx[i] * 4;
+          out[outIdx] = clamp(Math.round((sr * bright + rim * 1.0) * 255), 0, 255);
+          out[outIdx + 1] = clamp(Math.round((sg * bright + rim * 0.85) * 255), 0, 255);
+          out[outIdx + 2] = clamp(Math.round((sb * bright + rim * 0.56) * 255), 0, 255);
+          out[outIdx + 3] = Math.round(edgeArr[i] * 255);
+        }
+        buf.ctx.putImageData(buf.img, 0, 0);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (glowIntensity > 0.04) {
+        const gAura = ctx.createRadialGradient(cx + r * 0.12, cy - r * 0.1, r * 0.86, cx, cy, r * 1.24);
+        gAura.addColorStop(0, `rgba(245, 210, 152, ${clamp(0.22 * glowIntensity, 0, 0.42)})`);
+        gAura.addColorStop(1, "rgba(200, 155, 95, 0)");
+        ctx.fillStyle = gAura;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(buf.canvas, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    }
+
+    /**
+     * Photorealistic 3D Ray-Projected Golden Celestial Exoplanet (obsidian crust + glowing magma veins)
+     */
+    _drawRealisticGoldenPlanet(ctx, opts) {
+      const { cx, cy, r, rotOffset = 0, glowIntensity = 1.0, alpha = 1.0 } = opts;
+      if (r < 4 || alpha <= 0.01) return;
+      const gmap = _ensureGoldenMapBaked();
+      const diskSize = r <= 125 ? 240 : 380;
+      let buf = this._goldenDiskBuffers[diskSize];
+      if (!buf) {
+        const c = document.createElement("canvas");
+        c.width = diskSize;
+        c.height = diskSize;
+        const bCtx = c.getContext("2d");
+        const img = bCtx.createImageData(diskSize, diskSize);
+        buf = { canvas: c, ctx: bCtx, img, lastShift: -99999, lastGlow: -1 };
+        this._goldenDiskBuffers[diskSize] = buf;
+      }
+
+      const tw = gmap.width;
+      const th = gmap.height;
+      const shiftTex = Math.round(((((0.4 + rotOffset) % 1) + 1) % 1) * tw);
+      const qGlow = Math.round(clamp(glowIntensity, 0, 2) * 10);
+
+      if (buf.lastShift !== shiftTex || buf.lastGlow !== qGlow) {
+        buf.lastShift = shiftTex;
+        buf.lastGlow = qGlow;
+        const lut = _getSphereLut(diskSize, 0.18, 0.78, -0.32, 0.45);
+        const out = buf.img.data;
+        const n = lut.count;
+        const pixIdx = lut.pixIdx;
+        const lonFrac = lut.lonFrac;
+        const latFrac = lut.latFrac;
+        const ndotlArr = lut.ndotl;
+        const nzArr = lut.nz;
+        const edgeArr = lut.edgeA;
+        const rgb = gmap.rgb;
+        const luma = gmap.luma;
+        const glowMul = qGlow / 10;
+
+        for (let i = 0; i < n; i++) {
+          let tx = (Math.floor(lonFrac[i] * tw) + shiftTex) % tw;
+          if (tx < 0) tx += tw;
+          const ty = Math.min(th - 1, Math.floor(latFrac[i] * th));
+          const texIdx = ty * tw + tx;
+          const p3 = texIdx * 3;
+          const sr = rgb[p3] / 255.0;
+          const sg = rgb[p3 + 1] / 255.0;
+          const sb = rgb[p3 + 2] / 255.0;
+
+          const txR = (tx + 1) % tw;
+          const tyD = Math.min(th - 1, ty + 1);
+          const slopeX = (luma[ty * tw + txR] - luma[texIdx]) * 2.0;
+          const slopeY = (luma[tyD * tw + tx] - luma[texIdx]) * 2.0;
+          const bumpDot = ndotlArr[i] + slopeX * 0.7 - slopeY * 0.4;
+          const lit = bumpDot > 0 ? Math.pow(clamp(bumpDot / (0.18 + bumpDot * 0.65), 0, 1.05), 0.85) : 0;
+
+          // Molten veins glow gently even in dark hemisphere; sunlit rock illuminates crisply
+          const emissive = luma[texIdx] > 0.62 ? (luma[texIdx] - 0.62) * 1.45 * glowMul : 0;
+          const bright = 0.05 + lit * 1.06 + emissive * 0.85;
+          const rim = Math.pow(clamp(1.0 - nzArr[i], 0, 1), 3.0) * 0.34 * glowMul;
+
+          const outIdx = pixIdx[i] * 4;
+          out[outIdx] = clamp(Math.round((sr * bright + rim * 1.0) * 255), 0, 255);
+          out[outIdx + 1] = clamp(Math.round((sg * bright + rim * 0.76) * 255), 0, 255);
+          out[outIdx + 2] = clamp(Math.round((sb * bright + rim * 0.38) * 255), 0, 255);
+          out[outIdx + 3] = Math.round(edgeArr[i] * 255);
+        }
+        buf.ctx.putImageData(buf.img, 0, 0);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (glowIntensity > 0.04) {
+        const corona = ctx.createRadialGradient(cx, cy, r * 0.84, cx, cy, r * 1.32);
+        corona.addColorStop(0, `rgba(255, 206, 114, ${clamp(0.30 * glowIntensity, 0, 0.56)})`);
+        corona.addColorStop(0.55, `rgba(218, 128, 72, ${clamp(0.10 * glowIntensity, 0, 0.25)})`);
+        corona.addColorStop(1, "rgba(140, 72, 180, 0)");
+        ctx.fillStyle = corona;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(buf.canvas, cx - r, cy - r, r * 2, r * 2);
+      ctx.restore();
+    }
+
+    /**
+     * Draw Saturn with true 3D occluded 36-ringlet Cassini/Encke rings:
+     * 1. Back ring half (behind planet sphere + crisp dark planet eclipse shadow cast across back rings)
+     * 2. Ray-projected 3D Saturn sphere
      * 3. Front ring half curving cleanly in front of Saturn
      */
+    _ensureSaturnRingRinglets() {
+      if (this._saturnRingCache) return this._saturnRingCache;
+      const ringlets = [];
+      const rng = mulberry32(99103);
+      // C Ring (inner dusky crepe ring: 1.22 .. 1.48)
+      for (let i = 0; i < 8; i++) {
+        const t = i / 8;
+        ringlets.push({
+          inner: 1.22 + t * 0.26,
+          outer: 1.22 + (t + 0.88) * (0.26 / 8),
+          color: "164, 148, 134",
+          a: 0.14 + rng() * 0.14,
+        });
+      }
+      // B Ring (bright dense icy golden-cream ringlets: 1.49 .. 1.88)
+      for (let i = 0; i < 16; i++) {
+        const t = i / 16;
+        const w = 0.39 / 16;
+        const warm = 0.4 + 0.6 * rng();
+        ringlets.push({
+          inner: 1.49 + t * 0.39,
+          outer: 1.49 + t * 0.39 + w * (0.82 + 0.18 * rng()),
+          color: `${Math.round(lerp(218, 248, warm))}, ${Math.round(lerp(192, 228, warm))}, ${Math.round(lerp(148, 188, warm))}`,
+          a: 0.42 + (Math.sin(t * Math.PI) * 0.28 + rng() * 0.14),
+        });
+      }
+      // Faint dark Cassini Division whisper around 1.88 .. 1.98 (left open dark gap + tiny Huygens ringlet)
+      ringlets.push({ inner: 1.922, outer: 1.932, color: "212, 194, 168", a: 0.18 });
+      // A Ring (icy champagne ringlets: 1.98 .. 2.34, split by Encke Gap at ~2.25)
+      for (let i = 0; i < 11; i++) {
+        const t = i / 11;
+        const w = 0.36 / 11;
+        const rIn = 1.98 + t * 0.36;
+        if (rIn >= 2.24 && rIn <= 2.275) continue; // Crisp Encke Gap!
+        ringlets.push({
+          inner: rIn,
+          outer: rIn + w * 0.86,
+          color: "212, 196, 174",
+          a: 0.34 + rng() * 0.20,
+        });
+      }
+      // Fine braided F Ring wisp
+      ringlets.push({ inner: 2.395, outer: 2.428, color: "248, 238, 218", a: 0.36 });
+      this._saturnRingCache = ringlets;
+      return ringlets;
+    }
+
     _drawSaturnWithRings(ctx, cx, cy, r, rotOffset, glowIntensity, alpha, tNow) {
       if (r < 4 || alpha <= 0.01) return;
 
       const tiltAngle = -0.34; // Classic 19.5 deg cosmic tilt
-      const ringCompression = 0.3; // 3D perspective foreshortening
-
-      const ringBands = [
-        { inner: 1.24, outer: 1.44, color: "212, 186, 146", a: 0.24 },
-        { inner: 1.46, outer: 1.88, color: "238, 214, 174", a: 0.62 }, // B Ring (bright)
-        // Cassini Division dark gap around 1.88 - 1.98
-        { inner: 1.98, outer: 2.34, color: "204, 182, 152", a: 0.44 }, // A Ring
-        { inner: 2.40, outer: 2.44, color: "245, 232, 208", a: 0.32 }, // F Ring wisp
-      ];
+      const ringCompression = 0.31; // 3D perspective foreshortening
+      const ringBands = this._ensureSaturnRingRinglets();
 
       const drawRingHalf = (isFront) => {
         ctx.save();
@@ -1034,21 +1554,25 @@
         for (let i = 0; i < ringBands.length; i++) {
           const b = ringBands[i];
           const midR = ((b.inner + b.outer) * 0.5) * r;
-          const lw = (b.outer - b.inner) * r;
-          const shimmer = 0.92 + 0.08 * Math.sin(tNow * 0.7 + i * 1.4);
+          const lw = Math.max(0.8, (b.outer - b.inner) * r);
+          const shimmer = 0.94 + 0.06 * Math.sin(tNow * 0.65 + i * 0.8);
           ctx.beginPath();
           ctx.arc(0, 0, midR, startA, endA);
-          ctx.strokeStyle = `rgba(${b.color}, ${clamp(b.a * shimmer * (0.75 + 0.25 * glowIntensity), 0, 0.92)})`;
+          ctx.strokeStyle = `rgba(${b.color}, ${clamp(b.a * shimmer * (0.76 + 0.24 * glowIntensity), 0, 0.92)})`;
           ctx.lineWidth = lw;
           ctx.stroke();
         }
 
-        // Subtle Saturn shadow cast onto the back-right of the rings
+        // Crisp eclipse umbra shadow cone cast by Saturn globe onto the back-left/top of rings (away from upper-right sun!)
         if (!isFront) {
+          const shGrad = ctx.createRadialGradient(-r * 0.85, -r * 0.45, r * 0.4, -r * 1.15, -r * 0.65, r * 1.75);
+          shGrad.addColorStop(0, "rgba(2, 3, 9, 0.92)");
+          shGrad.addColorStop(0.6, "rgba(3, 5, 12, 0.72)");
+          shGrad.addColorStop(1, "rgba(4, 6, 16, 0)");
+          ctx.strokeStyle = shGrad;
           ctx.beginPath();
-          ctx.arc(0, 0, r * 1.88, Math.PI * 1.72, Math.PI * 1.98);
-          ctx.strokeStyle = "rgba(4, 6, 16, 0.72)";
-          ctx.lineWidth = r * 1.3;
+          ctx.arc(0, 0, r * 1.86, Math.PI * 1.14, Math.PI * 1.46);
+          ctx.lineWidth = r * 1.38;
           ctx.stroke();
         }
 
@@ -1058,20 +1582,10 @@
       // Step 1: Back ring arc
       drawRingHalf(false);
 
-      // Step 2: Saturn sphere
-      this._drawSphericalPlanet(ctx, {
-        cx,
-        cy,
-        r,
-        texCanvas: this._textures.saturn,
-        rotOffset,
-        rimColor: "245, 212, 160",
-        rimStrength: 0.65,
-        glowIntensity,
-        alpha,
-      });
+      // Step 2: Ray-projected 3D Saturn globe
+      this._drawRealisticSaturn(ctx, cx, cy, r, rotOffset, glowIntensity, alpha);
 
-      // Step 3: Front ring arc overlapping planet face
+      // Step 3: Front ring arc curving cleanly across Saturn's equator
       drawRingHalf(true);
     }
 
@@ -1149,56 +1663,81 @@
         vibScale = 1.0 + vibAmp * 0.055;
         vibRotation = Math.sin(this.galaxyVibPhase * 1.4) * vibAmp * 0.035;
       }
-      const galRadius = r * 1.48 * vibScale;
+      const galRadius = r * 1.54 * vibScale;
 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(cx, cy);
       ctx.rotate(-0.42 + vibRotation); // Inclined spiral plane
-      ctx.scale(1, 0.46); // Perspective depth compression
+      ctx.scale(1, 0.44); // Perspective depth compression
       ctx.rotate(this.galaxyAngle);
-      ctx.globalCompositeOperation = "lighter";
 
       const vibGlow = vibState && vibState.enabled ? 1.0 + vibState.energy * 0.35 * vibState.glow : 1.0;
 
-      // Luminous warm-gold + violet galactic core
-      const coreGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, galRadius * 0.55);
-      coreGrad.addColorStop(0, `rgba(255, 244, 224, ${clamp(0.85 * glowIntensity * vibGlow, 0, 1)})`);
-      coreGrad.addColorStop(0.22, `rgba(248, 198, 138, ${clamp(0.46 * glowIntensity * vibGlow, 0, 0.9)})`);
-      coreGrad.addColorStop(0.55, `rgba(148, 108, 245, ${clamp(0.2 * glowIntensity * vibGlow, 0, 0.7)})`);
+      // 1. Subtle dark interstellar dust lanes tracing inner spiral arms for 3D depth contrast
+      ctx.globalCompositeOperation = "source-over";
+      for (let arm = 0; arm < 2; arm++) {
+        const baseTheta = arm * Math.PI;
+        ctx.beginPath();
+        for (let s = 1; s <= 24; s++) {
+          const frac = s / 24;
+          const rad = galRadius * (0.1 + frac * 0.85);
+          const th = baseTheta + frac * 3.85 - 0.14;
+          const dx = Math.cos(th) * rad;
+          const dy = Math.sin(th) * rad;
+          if (s === 1) ctx.moveTo(dx, dy);
+          else ctx.lineTo(dx, dy);
+        }
+        ctx.strokeStyle = "rgba(4, 3, 12, 0.42)";
+        ctx.lineWidth = galRadius * 0.065;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      // 2. Barred elliptical warm-cream/amber galactic bulge core
+      ctx.globalCompositeOperation = "lighter";
+      const coreGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, galRadius * 0.48);
+      coreGrad.addColorStop(0, `rgba(255, 248, 232, ${clamp(0.95 * glowIntensity * vibGlow, 0, 1)})`);
+      coreGrad.addColorStop(0.18, `rgba(255, 214, 158, ${clamp(0.62 * glowIntensity * vibGlow, 0, 0.95)})`);
+      coreGrad.addColorStop(0.45, `rgba(176, 122, 248, ${clamp(0.24 * glowIntensity * vibGlow, 0, 0.72)})`);
       coreGrad.addColorStop(1, "rgba(40, 30, 95, 0)");
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, galRadius * 0.55, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, galRadius * 0.54, galRadius * 0.38, 0.25, 0, Math.PI * 2);
       ctx.fill();
 
-      // 4 Logarithmic spiral arms made of soft glowing dust knots & blue star clusters
-      const arms = 4;
-      const steps = 38;
-      for (let arm = 0; arm < arms; arm++) {
-        const baseTheta = (arm / arms) * Math.PI * 2;
-        for (let s = 1; s <= steps; s++) {
-          const frac = s / steps;
-          const radius = galRadius * (0.08 + frac * 0.92);
-          const theta = baseTheta + frac * 3.85;
-          const x = Math.cos(theta) * radius;
-          const y = Math.sin(theta) * radius;
-          const knotR = galRadius * (0.14 - frac * 0.08) * (0.85 + 0.15 * Math.sin(tNow + s));
-          const knotAlpha = (1 - frac * 0.78) * 0.11 * glowIntensity * (0.9 + energy * 0.3);
+      // 3. Seeded high-detail H-II pink nebulae, blue OB-associations & pinpoint stars along spiral arms
+      const clusters = this.galaxyClusters || [];
+      for (let i = 0; i < clusters.length; i++) {
+        const cl = clusters[i];
+        const baseTheta = (cl.arm / 4) * Math.PI * 2;
+        const theta = baseTheta + cl.frac * 3.85 + cl.jitter;
+        const rad = galRadius * (0.08 + cl.frac * 0.92) * cl.radJitter;
+        const x = Math.cos(theta) * rad;
+        const y = Math.sin(theta) * rad;
 
-          const isInner = frac < 0.35;
-          const col = isInner
-            ? "245, 196, 152"
-            : arm % 2 === 0
-              ? "138, 128, 255"
-              : "96, 196, 255";
-
-          const kg = ctx.createRadialGradient(x, y, 0, x, y, knotR);
-          kg.addColorStop(0, `rgba(${col}, ${clamp(knotAlpha, 0, 0.38)})`);
+        if (cl.isStar) {
+          const sa = clamp(cl.alpha * (0.55 + 0.45 * Math.sin(tNow * 2.2 + cl.phase)) * glowIntensity * (0.85 + energy * 0.35), 0.1, 0.95);
+          ctx.fillStyle = cl.frac < 0.38 ? `rgba(255, 234, 198, ${sa})` : `rgba(204, 228, 255, ${sa})`;
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(1.2, cl.size * galRadius * 0.42), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const kr = cl.size * galRadius * (0.9 + 0.12 * Math.sin(tNow + cl.phase));
+          const ka = clamp((1 - cl.frac * 0.65) * 0.14 * cl.alpha * glowIntensity * (0.85 + energy * 0.35), 0.02, 0.38);
+          const col = cl.frac < 0.3
+            ? "248, 198, 146"
+            : cl.isMagenta
+              ? "242, 118, 212"
+              : cl.arm % 2 === 0
+                ? "142, 128, 255"
+                : "86, 196, 255";
+          const kg = ctx.createRadialGradient(x, y, 0, x, y, kr);
+          kg.addColorStop(0, `rgba(${col}, ${ka})`);
           kg.addColorStop(1, `rgba(${col}, 0)`);
           ctx.fillStyle = kg;
           ctx.beginPath();
-          ctx.arc(x, y, knotR, 0, Math.PI * 2);
+          ctx.arc(x, y, kr, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1209,13 +1748,32 @@
     _drawDeepSpaceAccents(ctx, w, h, alpha, dt, tNow, glowIntensity) {
       if (alpha <= 0.01) return;
 
-      // Occasional distant golden/white meteors gliding cleanly across Deep Space
+      // Subtle diagonal Milky Way stardust band across Deep Space
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.globalCompositeOperation = "screen";
+      const mwGrad = ctx.createLinearGradient(0, h * 0.85, w, h * 0.15);
+      mwGrad.addColorStop(0, "rgba(38, 48, 96, 0)");
+      mwGrad.addColorStop(0.45, `rgba(74, 92, 168, ${clamp(0.14 * glowIntensity, 0, 0.32)})`);
+      mwGrad.addColorStop(0.55, `rgba(116, 94, 188, ${clamp(0.16 * glowIntensity, 0, 0.35)})`);
+      mwGrad.addColorStop(1, "rgba(38, 48, 96, 0)");
+      ctx.fillStyle = mwGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.62);
+      ctx.lineTo(w, h * 0.02);
+      ctx.lineTo(w, h * 0.38);
+      ctx.lineTo(0, h * 0.98);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Occasional crisp ionized meteors gliding cleanly across Deep Space
       this.nextMeteorIn -= dt;
       if (this.nextMeteorIn <= 0 && this.shootingStars.length < 3) {
         this.nextMeteorIn = 1.9 + Math.random() * 3.4;
         const startX = Math.random() * w * 0.8 + w * 0.1;
         const startY = Math.random() * h * 0.4;
-        const speed = 420 + Math.random() * 280;
+        const speed = 440 + Math.random() * 280;
         const angle = Math.PI * (0.68 + Math.random() * 0.18);
         this.shootingStars.push({
           x: startX,
@@ -1223,8 +1781,8 @@
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
           life: 0,
-          maxLife: 0.75 + Math.random() * 0.45,
-          len: 70 + Math.random() * 65,
+          maxLife: 0.78 + Math.random() * 0.42,
+          len: 78 + Math.random() * 68,
         });
       }
 
@@ -1244,14 +1802,20 @@
         const tx = m.x - (m.vx / norm) * m.len;
         const ty = m.y - (m.vy / norm) * m.len;
         const grad = ctx.createLinearGradient(tx, ty, m.x, m.y);
-        grad.addColorStop(0, "rgba(200, 220, 255, 0)");
-        grad.addColorStop(1, `rgba(245, 248, 255, ${0.75 * env * glowIntensity})`);
+        grad.addColorStop(0, "rgba(130, 195, 255, 0)");
+        grad.addColorStop(0.65, `rgba(195, 224, 255, ${0.42 * env * glowIntensity})`);
+        grad.addColorStop(1, `rgba(255, 250, 240, ${0.92 * env * glowIntensity})`);
         ctx.strokeStyle = grad;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(tx, ty);
         ctx.lineTo(m.x, m.y);
         ctx.stroke();
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${clamp(0.9 * env * glowIntensity, 0, 1)})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 1.9, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -1266,7 +1830,7 @@
         ? 1.0 + vibState.beatPulse * 0.018 * vibState.intensity
         : 1.0;
 
-      // Moon Universe background: Photorealistic 3D rotating NASA LRO Moon in crisp deep-black starry space (matching 4K Moon video)
+      // Moon Universe background: Photorealistic 3D rotating NASA LRO Moon in crisp deep-black starry space
       if (envId === "moon") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("moon", w, h);
         this._drawRealisticMoon(ctx, {
@@ -1281,19 +1845,14 @@
         });
       } else if (envId === "earth") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("earth", w, h);
-        this._drawSphericalPlanet(ctx, {
+        this._drawRealisticEarth(ctx, {
           cx,
           cy,
           r: r * vibRadiusBoost,
-          texCanvas: this._textures.earth,
-          cloudCanvas: this._textures.earthClouds,
-          rotOffset: this.planetAngle + vibAngleJitter,
-          cloudOffset: this.cloudAngle,
-          rimColor: "92, 178, 255",
-          rimStrength: 0.95,
+          rotOffset: this.planetAngle * 0.72 + vibAngleJitter,
+          cloudOffset: this.cloudAngle * 0.92,
           glowIntensity,
           alpha,
-          cityLights: true,
         });
       } else if (envId === "saturn") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("saturn", w, h);
@@ -1316,27 +1875,25 @@
         this._drawRealisticMoon(ctx, {
           cx,
           cy,
-          r: r * 0.62 * vibRadiusBoost,
+          r: r * 0.64 * vibRadiusBoost,
           rotOffset: this.planetAngle * 0.45 + vibAngleJitter,
-          rimColor: "188, 118, 255",
-          rimStrength: 0.92,
+          rimColor: "194, 124, 255",
+          rimStrength: 0.96,
           glowIntensity,
-          alpha: alpha * 0.92,
+          alpha: alpha * 0.94,
         });
         this._drawDeepSpaceAccents(ctx, w, h, alpha * 0.75, dt, tNow, glowIntensity);
       } else if (envId === "golden_cosmic") {
         const { cx, cy, r } = this._getPlanetCenterAndRadius("golden_cosmic", w, h);
-        this._drawSphericalPlanet(ctx, {
+        this._drawRealisticGoldenPlanet(ctx, {
           cx,
           cy,
           r: r * 0.74 * vibRadiusBoost,
-          texCanvas: this._textures.saturn,
           rotOffset: this.planetAngle * 0.65 + vibAngleJitter,
-          rimColor: "255, 206, 116",
-          rimStrength: 0.95,
           glowIntensity,
           alpha,
         });
+        this._drawDeepSpaceAccents(ctx, w, h, alpha * 0.6, dt, tNow, glowIntensity);
       }
     }
 
