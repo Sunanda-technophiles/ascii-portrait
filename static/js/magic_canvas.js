@@ -143,6 +143,17 @@
       this.cursorTrail = [];
       this._idleSparkTimer = 0;
       this._cursorClickFlash = 0;
+      this.chargeState = {
+        holding: false,
+        x: 0,
+        y: 0,
+        startedAt: 0,
+        elapsed: 0,
+        charge: 0,
+        vortexSpawnTimer: 0,
+        vortexAngle: 0,
+        supernovaCount: 0,
+      };
       this.lastRenderMs = 0;
 
       // Ring-buffered pooled stardust/pollen/spark particle pool
@@ -202,6 +213,210 @@
       if (type === "auto" || SPELL_TYPES.includes(type)) {
         this.spellFilter = type;
       }
+    }
+
+    beginHold(x, y) {
+      if (!this.canvas || !this.ctx) return;
+      if (this.width <= 0 || this.height <= 0) this.resize();
+      const cx = clamp(x, 0, Math.max(1, this.width || 1920));
+      const cy = clamp(y, 0, Math.max(1, this.height || 1080));
+      const nowReal = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
+      this.setPointer(cx, cy, true);
+      this.chargeState.holding = true;
+      this.chargeState.x = cx;
+      this.chargeState.y = cy;
+      this.chargeState.startedAt = nowReal;
+      this.chargeState.elapsed = 0;
+      this.chargeState.charge = 0;
+      this.chargeState.vortexSpawnTimer = 0;
+    }
+
+    updateHold(x, y) {
+      if (!this.chargeState.holding) return;
+      this.chargeState.x = clamp(x, 0, Math.max(1, this.width || 1920));
+      this.chargeState.y = clamp(y, 0, Math.max(1, this.height || 1080));
+    }
+
+    cancelHold() {
+      this.chargeState.holding = false;
+      this.chargeState.elapsed = 0;
+      this.chargeState.charge = 0;
+    }
+
+    releaseHold(x, y) {
+      if (!this.chargeState.holding) return null;
+      const rx = Number.isFinite(x) ? clamp(x, 12, Math.max(24, this.width - 12)) : this.chargeState.x;
+      const ry = Number.isFinite(y) ? clamp(y, 12, Math.max(24, this.height - 12)) : this.chargeState.y;
+      const nowReal = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
+      const wallElapsed = this.chargeState.startedAt > 0 ? Math.max(0, nowReal - this.chargeState.startedAt) : this.chargeState.elapsed;
+      const charge = Math.max(this.chargeState.charge, clamp((wallElapsed - 0.16) / 1.25, 0, 1));
+      this.cancelHold();
+      if (charge >= 0.38) {
+        return this.castChargedSupernova(rx, ry, charge);
+      }
+      return this.castAt(rx, ry);
+    }
+
+    castChargedSupernova(x, y, charge = 1.0) {
+      if (!this.canvas || !this.ctx) return null;
+      if (this.width <= 0 || this.height <= 0) this.resize();
+      const cx = clamp(x, 16, Math.max(32, this.width - 16));
+      const cy = clamp(y, 16, Math.max(32, this.height - 16));
+      const power = clamp(charge, 0.4, 1.25);
+      const palette = this._pickPalette();
+      const curPal = this._getCursorPalette();
+
+      this.spellCount += 1;
+      this.chargeState.supernovaCount += 1;
+      this.worldCharge = clamp(this.worldCharge + 0.14, 0, 1);
+      this.clearFlash = Math.max(this.clearFlash, 0.42 * power);
+      this._cursorClickFlash = 1.25;
+
+      // Multi-layered cosmic supernova waves
+      for (let w = 0; w < 3; w += 1) {
+        this._pushBounded(
+          this.waves,
+          {
+            x: cx,
+            y: cy,
+            radius: 6 + w * 10,
+            maxRadius: rand(310, 500) * (0.75 + 0.35 * power),
+            speed: rand(240, 390) * (1 + w * 0.12),
+            alpha: 1.0 - w * 0.18,
+            color: curPal[w % curPal.length],
+            secondary: palette.primary,
+            width: 4.4 - w * 0.8,
+            echo: true,
+            triggeredCrystals: new WeakSet(),
+          },
+          CAPS.waves
+        );
+      }
+
+      // Counter-rotating sacred mandala sigils
+      for (let s = 0; s < 2; s += 1) {
+        this._pushBounded(
+          this.sigils,
+          {
+            x: cx,
+            y: cy,
+            radius: (s === 0 ? 58 : 88) * (0.8 + 0.3 * power),
+            rotation: rand(0, Math.PI * 2),
+            rotSpeed: (s === 0 ? 1.4 : -1.1),
+            life: 2.8,
+            maxLife: 2.8,
+            sides: s === 0 ? 6 : 8,
+            color: s === 0 ? curPal[0] : palette.primary,
+            secondary: palette.secondary,
+          },
+          CAPS.sigils
+        );
+      }
+
+      // Radiant volumetric supernova rays
+      const rayTotal = 14;
+      for (let i = 0; i < rayTotal; i += 1) {
+        this._pushBounded(
+          this.rays,
+          {
+            x: cx,
+            y: cy,
+            angle: (Math.PI * 2 * i) / rayTotal + rand(-0.1, 0.1),
+            length: rand(130, 260) * (0.75 + 0.35 * power),
+            width: rand(10, 26),
+            life: rand(0.95, 1.55),
+            maxLife: 1.55,
+            color: curPal[i % curPal.length],
+          },
+          CAPS.rays
+        );
+      }
+
+      // Spiraling Luminous Butterfly Swarm!
+      const butterflyTotal = Math.round(lerp(6, 11, clamp((power - 0.38) / 0.62, 0, 1)));
+      for (let i = 0; i < butterflyTotal; i += 1) {
+        const ang = (Math.PI * 2 * i) / butterflyTotal + rand(-0.22, 0.22);
+        const spd = rand(88, 165) * (0.8 + 0.3 * power);
+        const colA = i % 2 === 0 ? curPal[i % curPal.length] : palette.primary;
+        const colB = curPal[(i + 1) % curPal.length];
+        this._pushBounded(
+          this.butterflies,
+          {
+            x: cx + Math.cos(ang) * rand(8, 26),
+            y: cy + Math.sin(ang) * rand(8, 26),
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: rand(14, 24),
+            flapPhase: rand(0, Math.PI * 2),
+            flapRate: rand(10, 15),
+            wanderAngle: ang,
+            huePrimary: colA,
+            hueSecondary: colB,
+            core: palette.core,
+            life: rand(24, 38),
+            maxLife: 38,
+            trailTimer: 0,
+            pollinateCooldown: rand(0.8, 2.4),
+          },
+          CAPS.butterflies
+        );
+      }
+
+      // Sweeping comet arcs radiating from supernova
+      for (let i = 0; i < 6; i += 1) {
+        const ang = (Math.PI * 2 * i) / 6 + rand(-0.2, 0.2);
+        const spd = rand(240, 380);
+        this._pushBounded(
+          this.comets,
+          {
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            turn: (i % 2 === 0 ? 1 : -1) * rand(1.0, 1.8),
+            trail: [],
+            size: rand(3.2, 5.2),
+            color: curPal[i % curPal.length],
+            core: "#ffffff",
+            life: rand(1.9, 2.9),
+            maxLife: 2.9,
+          },
+          CAPS.comets
+        );
+      }
+
+      // High-velocity supernova streaks & twinkling stardust explosion
+      const burstCount = 56;
+      for (let i = 0; i < burstCount; i += 1) {
+        const ang = rand(0, Math.PI * 2);
+        const spd = rand(90, 440) * (0.75 + 0.35 * power);
+        const col = curPal[i % curPal.length];
+        this._spawnDust(
+          cx,
+          cy,
+          Math.cos(ang) * spd,
+          Math.sin(ang) * spd,
+          rand(1.6, 4.2),
+          rand(0.75, 1.9),
+          col,
+          i % 3 === 0 ? 1 : 2,
+          rand(-6, 12),
+          0.955
+        );
+      }
+
+      this.lastCastInfo = {
+        type: "supernova",
+        label: "Charged Supernova Swarm",
+        paletteName: palette.name,
+        color: curPal[0],
+        spellCount: this.spellCount,
+        butterflySwarm: butterflyTotal,
+      };
+      if (this.onSpellCast) {
+        this.onSpellCast(this.lastCastInfo, this.getStats());
+      }
+      return this.lastCastInfo;
     }
 
     setTheme(themeId) {
@@ -711,6 +926,7 @@
       this.clearFlash = 0;
       this.lastCastInfo = null;
       this.cursorTrail.length = 0;
+      this.cancelHold();
       if (!withWave && this.ctx && this.canvas) {
         this.ctx.save();
         this.ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -727,6 +943,9 @@
         speed: Math.round(this.lastPointer.smoothSpeed),
         trailLength: this.cursorTrail.length,
         themeId: this.themeId,
+        holding: Boolean(this.chargeState.holding),
+        charge: Number(this.chargeState.charge.toFixed(3)),
+        supernovaCount: this.chargeState.supernovaCount,
       };
     }
 
@@ -1403,6 +1622,10 @@
     }
 
     _updateAndDrawDust(ctx, dt, bass, treble) {
+      const ch = this.chargeState;
+      const pullActive = ch.holding && ch.charge > 0.02;
+      const pullStrength = pullActive ? 340 + ch.charge * 920 : 0;
+
       for (let i = 0; i < MAX_DUST; i += 1) {
         const p = this.dustPool[i];
         if (!p.active) continue;
@@ -1410,6 +1633,24 @@
         if (p.life <= 0) {
           p.active = false;
           continue;
+        }
+        if (pullActive) {
+          const dx = ch.x - p.x;
+          const dy = ch.y - p.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 8 && dist < 290) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const falloff = 1 - dist / 290;
+            // Inward gravity + swirling vortex tangential spin
+            const swirl = pullStrength * (0.72 + ch.charge * 0.55) * falloff;
+            p.vx += (nx * pullStrength * falloff - ny * swirl) * dt;
+            p.vy += (ny * pullStrength * falloff + nx * swirl) * dt;
+          } else if (dist <= 8) {
+            // Consumed into glowing vortex singularity core
+            p.active = false;
+            continue;
+          }
         }
         p.vx *= p.drag;
         p.vy = p.vy * p.drag + p.gravity * dt;
@@ -1462,6 +1703,97 @@
           ctx.fill();
         }
       }
+    }
+
+    _updateAndDrawVortex(ctx, dt, tSec, bass, mid, treble) {
+      const ch = this.chargeState;
+      if (!ch.holding) return;
+
+      const nowReal = (typeof performance !== "undefined" ? performance.now() : Date.now()) * 0.001;
+      ch.elapsed = ch.startedAt > 0 ? Math.max(0, nowReal - ch.startedAt) : ch.elapsed + dt;
+      if (ch.elapsed < 0.16) return;
+
+      // Ramps 0 -> 1 smoothly between 0.16s and ~1.41s (~1.4s total hold to full supernova!)
+      ch.charge = clamp((ch.elapsed - 0.16) / 1.25, 0, 1);
+      ch.vortexAngle += dt * (3.2 + ch.charge * 7.8 + mid * 2.5);
+
+      const cx = ch.x;
+      const cy = ch.y;
+      const cVal = ch.charge;
+      const curPal = this._getCursorPalette();
+
+      // Continuously spawn swirling outer particles drawn inward toward the core
+      ch.vortexSpawnTimer -= dt * (1 + cVal * 2.6 + treble * 0.8);
+      if (ch.vortexSpawnTimer <= 0) {
+        ch.vortexSpawnTimer = 0.038;
+        const spawnCount = cVal > 0.65 ? 3 : 2;
+        for (let k = 0; k < spawnCount; k += 1) {
+          const ang = rand(0, Math.PI * 2);
+          const spawnR = lerp(85, 195, cVal) * rand(0.7, 1.15);
+          const sx = cx + Math.cos(ang) * spawnR;
+          const sy = cy + Math.sin(ang) * spawnR;
+          const tangentAng = ang + Math.PI * 0.62;
+          const inSpd = rand(90, 175) * (0.6 + cVal * 0.7);
+          this._spawnDust(
+            sx,
+            sy,
+            Math.cos(tangentAng) * inSpd,
+            Math.sin(tangentAng) * inSpd,
+            rand(1.4, 3.0),
+            rand(0.55, 1.05),
+            curPal[Math.floor(Math.random() * curPal.length)],
+            Math.random() > 0.35 ? 2 : 1,
+            0,
+            0.97
+          );
+        }
+      }
+
+      // Draw growing glowing cosmic vortex singularity & converging spiral arms
+      const outerR = (38 + cVal * 95 + bass * 18) * (1 + Math.sin(tSec * 8) * 0.04 * cVal);
+      const vGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, outerR * 1.45);
+      vGlow.addColorStop(0, hexToRgba("#ffffff", 0.92 * clamp(0.35 + cVal * 0.65, 0, 1)));
+      vGlow.addColorStop(0.24, hexToRgba(curPal[0], 0.72 * cVal + 0.12));
+      vGlow.addColorStop(0.58, hexToRgba(curPal[1], 0.35 * cVal));
+      vGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = vGlow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3 swirling spiral energy arms pulling inward
+      for (let arm = 0; arm < 3; arm += 1) {
+        const baseA = ch.vortexAngle + (Math.PI * 2 * arm) / 3;
+        ctx.strokeStyle = hexToRgba(curPal[arm % curPal.length], 0.38 + cVal * 0.48);
+        ctx.lineWidth = 1.4 + cVal * 2.2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        const steps = 16;
+        for (let st = 0; st <= steps; st += 1) {
+          const f = st / steps;
+          const r = lerp(outerR * 1.12, 6, f);
+          const a = baseA + f * 3.1;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (st === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      // Circular charge gauge halo around vortex core
+      const gaugeR = 26 + cVal * 18 + bass * 6;
+      ctx.strokeStyle = hexToRgba(curPal[2], 0.22);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, gaugeR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = hexToRgba(cVal >= 0.96 ? "#ffffff" : curPal[0], 0.65 + cVal * 0.32);
+      ctx.lineWidth = 2.4 + cVal * 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, gaugeR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cVal);
+      ctx.stroke();
     }
 
     _updateAndDrawCursor(ctx, dt, tSec, bass, mid, treble) {
@@ -1662,6 +1994,7 @@
       this._updateAndDrawComets(ctx, dt, mid, treble);
       this._updateAndDrawFireflies(ctx, dt, tNowSec, bass, mid, treble);
       this._updateAndDrawDust(ctx, dt, bass, treble);
+      this._updateAndDrawVortex(ctx, dt, tNowSec, bass, mid, treble);
       this._updateAndDrawCursor(ctx, dt, tNowSec, bass, mid, treble);
 
       ctx.restore();

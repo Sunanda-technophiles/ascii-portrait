@@ -3321,13 +3321,13 @@
           if (!this.magicMode || !this.magicCanvas) return;
           const pt = toCanvasXY(ev);
           this._magicLastPtr = { x: pt.x, y: pt.y, down: true };
-          this.magicCanvas.setPointer(pt.x, pt.y, true);
-          this.magicCanvas.castAt(pt.x, pt.y);
+          this.magicCanvas.beginHold(pt.x, pt.y);
         });
         this.dom.magicCanvas.addEventListener("pointermove", (ev) => {
           if (!this.magicMode || !this.magicCanvas) return;
           const pt = toCanvasXY(ev);
           this.magicCanvas.setPointer(pt.x, pt.y, true);
+          this.magicCanvas.updateHold(pt.x, pt.y);
           if (this._magicLastPtr) {
             const vx = (pt.x - this._magicLastPtr.x) * 18;
             const vy = (pt.y - this._magicLastPtr.y) * 18;
@@ -3342,7 +3342,10 @@
         });
         const stopPtr = () => {
           this._magicLastPtr = null;
-          if (this.magicCanvas) this.magicCanvas.setPointer(-9999, -9999, false);
+          if (this.magicCanvas) {
+            this.magicCanvas.cancelHold();
+            this.magicCanvas.setPointer(-9999, -9999, false);
+          }
         };
         this.dom.magicCanvas.addEventListener("pointerenter", (ev) => {
           if (!this.magicMode || !this.magicCanvas) return;
@@ -3350,7 +3353,11 @@
           this.magicCanvas.setPointer(pt.x, pt.y, true);
         });
         this.dom.magicCanvas.addEventListener("pointerup", (ev) => {
+          const pt = toCanvasXY(ev);
           this._magicLastPtr = null;
+          if (this.magicMode && this.magicCanvas) {
+            this.magicCanvas.releaseHold(pt.x, pt.y);
+          }
           if (ev.pointerType === "touch" && this.magicCanvas) {
             this.magicCanvas.setPointer(-9999, -9999, false);
           }

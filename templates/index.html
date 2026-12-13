@@ -1584,13 +1584,13 @@
           if (!mainMagicActive) return;
           const pt = toStageXY(ev);
           mainMagicLastPtr = { x: pt.x, y: pt.y };
-          mainMagicEngine.setPointer(pt.x, pt.y, true);
-          mainMagicEngine.castAt(pt.x, pt.y);
+          mainMagicEngine.beginHold(pt.x, pt.y);
         });
         mainMagicCanvasEl.addEventListener("pointermove", (ev) => {
           if (!mainMagicActive) return;
           const pt = toStageXY(ev);
           mainMagicEngine.setPointer(pt.x, pt.y, true);
+          mainMagicEngine.updateHold(pt.x, pt.y);
           if (mainMagicLastPtr) {
             const dx = pt.x - mainMagicLastPtr.x;
             const dy = pt.y - mainMagicLastPtr.y;
@@ -1605,6 +1605,7 @@
         });
         const stopStagePtr = () => {
           mainMagicLastPtr = null;
+          mainMagicEngine.cancelHold();
           mainMagicEngine.setPointer(-9999, -9999, false);
         };
         mainMagicCanvasEl.addEventListener("pointerenter", (ev) => {
@@ -1613,7 +1614,11 @@
           mainMagicEngine.setPointer(pt.x, pt.y, true);
         });
         mainMagicCanvasEl.addEventListener("pointerup", (ev) => {
+          const pt = toStageXY(ev);
           mainMagicLastPtr = null;
+          if (mainMagicActive) {
+            mainMagicEngine.releaseHold(pt.x, pt.y);
+          }
           if (ev.pointerType === "touch") {
             mainMagicEngine.setPointer(-9999, -9999, false);
           }
