@@ -1438,6 +1438,7 @@
       this.options = options || {};
       this.onStatus = typeof options.onStatus === "function" ? options.onStatus : () => {};
       this.onSpaceConfigChange = typeof options.onSpaceConfigChange === "function" ? options.onSpaceConfigChange : null;
+      this.onMagicModeChange = typeof options.onMagicModeChange === "function" ? options.onMagicModeChange : null;
 
       const saved = this._loadState();
       this.trackRefs = saved.trackRefs && typeof saved.trackRefs === "object" ? saved.trackRefs : {};
@@ -5651,6 +5652,11 @@
         }
         this._magicLastPtr = null;
         this.onStatus("Magic Mode turned off & cleared");
+      }
+      if (this.onMagicModeChange) {
+        try {
+          this.onMagicModeChange(next, this.spaceConfig ? this.spaceConfig.environment : "moon");
+        } catch (_) {}
       }
       return this.magicMode;
     }

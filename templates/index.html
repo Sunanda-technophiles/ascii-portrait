@@ -20,7 +20,6 @@
     <button class="pill-btn skip-pill hidden-skip" id="floatingSkipIntroBtn" title="Skip intro to finished portrait">Skip Intro</button>
     <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
     <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
-    <button class="pill-btn magic-pill-btn" id="mainMagicModeBtn" title="Enchanted Magic Mode">✧ Magic</button>
     <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
   </div>
 
@@ -1542,9 +1541,8 @@
         ? new window.SpaceEnvironmentRenderer(cosmicBgCanvas, cosmicBgState)
         : null;
 
-      // Main Portrait Stage Interactive Magic Mode
+      // Main Portrait Stage Interactive Magic Mode (controlled via Music Studio ✧ Magic toggle)
       const mainMagicCanvasEl = document.getElementById("mainMagicCanvas");
-      const mainMagicModeBtn = document.getElementById("mainMagicModeBtn");
       let mainMagicActive = false;
       let mainMagicLastPtr = null;
       const mainMagicEngine = window.MagicUniverseEngine && mainMagicCanvasEl
@@ -1554,16 +1552,15 @@
         : null;
       window.mainMagicEngine = mainMagicEngine;
 
-      function toggleMainMagicMode(force) {
+      function toggleMainMagicMode(force, themeId) {
         const next = typeof force === "boolean" ? force : !mainMagicActive;
         mainMagicActive = next;
         window.mainMagicActive = next;
         document.body.classList.toggle("main-magic-active", next);
-        if (mainMagicModeBtn) mainMagicModeBtn.classList.toggle("active", next);
         if (next && mainMagicEngine) {
           mainMagicEngine.resize();
           if (typeof mainMagicEngine.setTheme === "function") {
-            mainMagicEngine.setTheme(cosmicBgState.environment || "moon");
+            mainMagicEngine.setTheme(themeId || cosmicBgState.environment || "moon");
           }
           if (mainMagicEngine.spellCount === 0) {
             const w = mainMagicEngine.width || window.innerWidth || 1280;
@@ -1571,19 +1568,13 @@
             mainMagicEngine.castAt(w * 0.24, h * 0.42);
             mainMagicEngine.castAt(w * 0.78, h * 0.56);
           }
-          showToast("Magic Mode active — click anywhere (click Magic again to turn off & clear)");
         } else if (!next && mainMagicEngine) {
           mainMagicEngine.clear(false);
           mainMagicLastPtr = null;
-          showToast("Magic Mode turned off & cleared");
         }
         return mainMagicActive;
       }
       window.toggleMainMagicMode = toggleMainMagicMode;
-
-      if (mainMagicModeBtn) {
-        mainMagicModeBtn.addEventListener("click", () => toggleMainMagicMode());
-      }
       if (mainMagicCanvasEl && mainMagicEngine) {
         const toStageXY = (ev) => {
           const rect = mainMagicCanvasEl.getBoundingClientRect();
@@ -1990,7 +1981,11 @@
           switchLiveMode(!liveMode);
         }
         if (e.key === "Escape" && mainMagicActive && !(window.musicStudio && window.musicStudio.isExpanded)) {
-          toggleMainMagicMode(false);
+          if (window.musicStudio && typeof window.musicStudio.toggleMagicMode === "function") {
+            window.musicStudio.toggleMagicMode(false);
+          } else {
+            toggleMainMagicMode(false);
+          }
         }
       });
 
@@ -2078,6 +2073,9 @@
             if (cosmicBgRenderer && typeof cosmicBgRenderer.setVizStyle === "function" && styleId) {
               cosmicBgRenderer.setVizStyle(styleId);
             }
+          },
+          onMagicModeChange: (active, themeId) => {
+            toggleMainMagicMode(Boolean(active), themeId);
           },
           getSfxState: () => ({
             enabled: Boolean(draftIntroConfig.sound_enabled),

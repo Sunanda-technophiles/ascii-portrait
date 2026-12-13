@@ -1134,24 +1134,6 @@ body.main-magic-active .main-magic-canvas {
   touch-action: none;
 }
 
-.pill-btn.magic-pill-btn {
-  border-color: rgba(255, 214, 138, 0.34);
-  color: #fff0cc;
-  background: linear-gradient(135deg, rgba(164, 118, 255, 0.24), rgba(255, 198, 108, 0.16));
-}
-
-.pill-btn.magic-pill-btn:hover {
-  border-color: rgba(255, 224, 152, 0.64);
-  box-shadow: 0 0 16px rgba(255, 206, 122, 0.28);
-}
-
-.pill-btn.magic-pill-btn.active {
-  background: linear-gradient(135deg, rgba(255, 208, 122, 0.36), rgba(168, 122, 255, 0.38));
-  border-color: rgba(255, 228, 168, 0.78);
-  color: #ffffff;
-  box-shadow: 0 0 22px rgba(255, 206, 118, 0.36);
-}
-
 /* Auto-hide floating UI controls after 15s of inactivity */
 body.ui-idle .floating-bar,
 body.ui-idle .control-drawer,
