@@ -1985,18 +1985,9 @@
 
       if (hasVideo) {
         this.allSettled = true;
-        const ok = this.videoSource.renderAsciiToContext(
-          faceCtx,
-          originX,
-          originY,
-          cellW,
-          cellH,
-          fontSize,
-          dpr,
-          (r, g, b) => this._getBatch(r, g, b),
-          () => this._clearBatches(),
-          () => this._flushSettledBatches(faceCtx, cellW, cellH, 0.44)
-        );
+        const ok = this.videoSource.renderAsciiFrame
+          ? this.videoSource.renderAsciiFrame(faceCtx, originX, originY, cellW, cellH, fontSize, dpr)
+          : this.videoSource.renderAsciiToContext(faceCtx, originX, originY, cellW, cellH, fontSize, dpr);
         if (ok && Array.isArray(this.videoSource.paletteSamples) && this.videoSource.paletteSamples.length > 0) {
           this.paletteSamples = this.videoSource.paletteSamples;
         }
@@ -2098,8 +2089,8 @@
         faceCtx.restore();
       }
 
-      // 3b. LIVE Mode (Living Portrait): Coherent dual-harmonic hair flow + directional sheen.
-      if (isLive && livingFade > 0.02 && (this.allSettled || globalProgress >= 0.45) && this.hairIndices.length > 0) {
+      // 3b. LIVE Mode (Living Portrait): Coherent dual-harmonic hair flow + directional sheen (photo portrait only).
+      if (!hasVideo && isLive && livingFade > 0.02 && (this.allSettled || globalProgress >= 0.45) && this.hairIndices.length > 0) {
         const clearW = cellW * 0.96;
         const clearH = cellH * 0.96;
         const ampX = Math.max(2.6, cellW * 0.62) * liveInt;
@@ -2138,13 +2129,13 @@
         this._flushBatches(faceCtx);
       }
 
-      // 3b2. LIVE Mode (Living Portrait): Natural anatomically curved portrait eye blinking.
-      if (isLive && livingFade > 0.15 && this.blink.amount > 0.01 && (this.allSettled || globalProgress >= 0.45)) {
+      // 3b2. LIVE Mode (Living Portrait): Natural anatomically curved portrait eye blinking (photo portrait only).
+      if (!hasVideo && isLive && livingFade > 0.15 && this.blink.amount > 0.01 && (this.allSettled || globalProgress >= 0.45)) {
         this._renderLiveEyeBlink(faceCtx, cellW, cellH, fontSpec);
       }
 
-      // 3c. LIVE Mode (Living Portrait): Animated Facial Studio Lighting.
-      if (isLive && livingFade > 0.02 && (this.allSettled || globalProgress >= 0.45)) {
+      // 3c. LIVE Mode (Living Portrait): Animated Facial Studio Lighting (photo portrait only).
+      if (!hasVideo && isLive && livingFade > 0.02 && (this.allSettled || globalProgress >= 0.45)) {
         const orbit = tNow * 0.72 * livingSpeed;
         const lBoost = Math.min(1.5, liveInt);
         const keyX = originX + gridW * (0.50 + 0.24 * Math.cos(orbit));
@@ -2205,9 +2196,9 @@
         this._renderLiquidLight(faceCtx, tNow, fxLiquid, speed, originX, originY, gridW, gridH);
       }
 
-      // 4. Studio Effect: Scanning Effect row-only highlight sweep (draws ~10 rows only).
+      // 4. Studio Effect: Scanning Effect row-only highlight sweep (draws ~10 rows only, photo portrait only).
       const scanBandPx = Math.max(22, gridH * 0.065);
-      if (fxScan.enabled && scanCycle >= -0.08 && scanCycle <= 1.08 && this.allSettled) {
+      if (!hasVideo && fxScan.enabled && scanCycle >= -0.08 && scanCycle <= 1.08 && this.allSettled) {
         const startRow = Math.max(0, Math.floor((scanY - scanBandPx - originY) / cellH));
         const endRow = Math.min(rows - 1, Math.ceil((scanY + scanBandPx - originY) / cellH));
         const boostScale = 0.24 * Math.min(1.8, fxScan.intensity);
@@ -2230,8 +2221,8 @@
         this._flushBatches(faceCtx);
       }
 
-      // 5. Differential living-code shimmer cells (skip active eye slots while blinking).
-      if (this.shimmerMap.size > 0 && this.allSettled) {
+      // 5. Differential living-code shimmer cells (skip active eye slots while blinking; photo portrait only).
+      if (!hasVideo && this.shimmerMap.size > 0 && this.allSettled) {
         const padW = cellW * 1.15;
         const padH = cellH * 1.15;
         const skipEyes = isLive && this.blink.amount > 0.04;

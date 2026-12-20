@@ -24,14 +24,27 @@
 
       this.video = document.createElement("video");
       this.video.playsInline = true;
+      this.video.setAttribute("playsinline", "");
       this.video.muted = false;
+      this.video.defaultMuted = false;
       this.video.volume = 0.85;
       this.video.loop = true;
       this.video.preload = "auto";
       this.video.crossOrigin = "anonymous";
+      this.video.style.cssText =
+        "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1;";
+      this._mountVideoInDom();
 
       this.sampleCanvas = document.createElement("canvas");
       this.sampleCtx = this.sampleCanvas.getContext("2d", { willReadFrequently: true });
+
+      this._frameCacheCanvas = document.createElement("canvas");
+      this._frameCacheCtx = this._frameCacheCanvas.getContext("2d");
+      this._vidBatches = new Map();
+      this._colorStrCache = new Map();
+      this._lastCacheTime = -1;
+      this._lastCacheW = 0;
+      this._lastCacheH = 0;
 
       this.active = false;
       this.ready = false;
@@ -39,6 +52,11 @@
       this.sourceFile = null;
       this.filename = "";
       this.autoplayMutedFallback = false;
+      this._userExplicitMute = false;
+      this._userVolume = 0.85;
+      this._audioUnlockCtx = null;
+      this._pendingAutoplayUnlock = null;
+      this.onAutoplayBlocked = null;
       this.videoWidth = 0;
       this.videoHeight = 0;
       this.cols = 150;
@@ -95,9 +113,9 @@
       const vw = Math.max(16, this.videoWidth || 1280);
       const vh = Math.max(16, this.videoHeight || 720);
       const baseCols = Number(this.params.columns) || 180;
-      // Finer character grid on video (especially widescreen) for crisp visual detail at 60 FPS
-      const boost = vw >= vh ? 1.35 : 1.15;
-      const targetCols = Math.round(clamp(baseCols * boost, 64, 260));
+      // Balanced character grid (~115-136 cols) paired with 1-blit GPU continuous under-paint for crisp 60 FPS video
+      const boost = vw >= vh ? 0.74 : 0.68;
+      const targetCols = Math.round(clamp(baseCols * boost, 72, 136));
       const charAspect = 0.62;
       const targetRows = Math.max(24, Math.round(targetCols * (vh / vw) * charAspect));
       this.cols = targetCols;
@@ -107,6 +125,79 @@
         this.sampleCanvas.height = targetRows;
       }
       this._paramsDirty = true;
+      this._lastCacheTime = -1;
+    }
+
+    _mountVideoInDom() {
+      if (!this.video) return;
+      if (typeof document === "undefined") return;
+      if (document.body) {
+        if (!this.video.isConnected) {
+          document.body.appendChild(this.video);
+        }
+      } else {
+        document.addEventListener(
+          "DOMContentLoaded",
+          () => {
+            if (this.video && document.body && !this.video.isConnected) {
+              document.body.appendChild(this.video);
+            }
+          },
+          { once: true }
+        );
+      }
+    }
+
+    _disarmGestureAutoUnmute() {
+      if (!this._pendingAutoplayUnlock || typeof document === "undefined") return;
+      document.removeEventListener("pointerdown", this._pendingAutoplayUnlock, true);
+      document.removeEventListener("keydown", this._pendingAutoplayUnlock, true);
+      this._pendingAutoplayUnlock = null;
+    }
+
+    _armGestureAutoUnmute() {
+      if (this._pendingAutoplayUnlock || typeof document === "undefined") return;
+      const handler = () => {
+        this._disarmGestureAutoUnmute();
+        this.unlockAudioFromGesture({ forceUnmute: true, playIfPaused: true });
+      };
+      this._pendingAutoplayUnlock = handler;
+      document.addEventListener("pointerdown", handler, { capture: true, once: true });
+      document.addEventListener("keydown", handler, { capture: true, once: true });
+    }
+
+    unlockAudioFromGesture(opts = {}) {
+      const forceUnmute = Boolean(opts && opts.forceUnmute);
+      const playIfPaused = Boolean(opts && opts.playIfPaused);
+      this._mountVideoInDom();
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          if (!this._audioUnlockCtx) {
+            this._audioUnlockCtx = new AudioCtx();
+          }
+          if (this._audioUnlockCtx.state === "suspended") {
+            this._audioUnlockCtx.resume().catch(() => {});
+          }
+        }
+      } catch (_) {}
+
+      if (forceUnmute || this.autoplayMutedFallback) {
+        this._userExplicitMute = false;
+        this.autoplayMutedFallback = false;
+        this.video.muted = false;
+        this.video.defaultMuted = false;
+        this.video.volume = this._userVolume > 0 ? this._userVolume : 0.85;
+        this._disarmGestureAutoUnmute();
+        if (this.onStateChange) this.onStateChange(this.getPlaybackState());
+      } else if (!this._userExplicitMute) {
+        this.video.muted = false;
+        this.video.volume = this._userVolume > 0 ? this._userVolume : 0.85;
+      }
+
+      if (playIfPaused && this.active && this.ready && this.video.paused) {
+        this.video.play().catch(() => {});
+      }
     }
 
     setParams(nextParams = {}) {
@@ -141,6 +232,7 @@
           reject(new Error("No video file provided"));
           return;
         }
+        this._mountVideoInDom();
         this.clear(false);
         this.active = true;
         this.ready = false;
@@ -148,6 +240,12 @@
         this.filename = file.name || "video.mp4";
         this.objectUrl = URL.createObjectURL(file);
         this.autoplayMutedFallback = false;
+        this._lastCacheTime = -1;
+        if (!this._userExplicitMute) {
+          this.video.muted = false;
+          this.video.defaultMuted = false;
+          this.video.volume = this._userVolume > 0 ? this._userVolume : 0.85;
+        }
 
         const cleanup = () => {
           this.video.removeEventListener("loadeddata", onLoaded);
@@ -156,19 +254,27 @@
 
         const onLoaded = async () => {
           cleanup();
+          this._mountVideoInDom();
           this.videoWidth = this.video.videoWidth || 1280;
           this.videoHeight = this.video.videoHeight || 720;
           this.ready = true;
           this.framesRendered = 0;
           this._lastSampledTime = -1;
+          this._lastCacheTime = -1;
           this._recomputeGrid();
+          this.video.muted = Boolean(this._userExplicitMute);
+          this.video.volume = this._userVolume > 0 ? this._userVolume : 0.85;
           try {
             await this.video.play();
+            this.autoplayMutedFallback = false;
+            this._disarmGestureAutoUnmute();
           } catch (_) {
-            // If browser blocks unmuted autoplay, gracefully fall back to muted play rather than freezing video
+            // Browser autoplay blocked unmuted audio after async file load; play muted and auto-unmute on next click
             this.video.muted = true;
             this.autoplayMutedFallback = true;
             await this.video.play().catch(() => {});
+            this._armGestureAutoUnmute();
+            if (this.onAutoplayBlocked) this.onAutoplayBlocked();
           }
           const st = this.getPlaybackState();
           if (this.onReady) this.onReady(st);
@@ -216,6 +322,13 @@
 
     play() {
       if (!this.active || !this.ready) return Promise.resolve();
+      this._mountVideoInDom();
+      if (this.autoplayMutedFallback && !this._userExplicitMute) {
+        this.autoplayMutedFallback = false;
+        this.video.muted = false;
+        this.video.volume = this._userVolume > 0 ? this._userVolume : 0.85;
+        this._disarmGestureAutoUnmute();
+      }
       return this.video.play().catch(() => {});
     }
 
@@ -418,28 +531,91 @@
       return cells;
     }
 
-    renderAsciiToContext(faceCtx, originX, originY, cellW, cellH, fontSize, dpr, getBatch, clearBatches, flushBatches) {
-      const cells = this._sampleCurrentFrame();
-      if (!cells) return false;
+    renderAsciiFrame(faceCtx, originX, originY, cellW, cellH, fontSize, dpr) {
+      if (!this.active || !this.ready || this.video.readyState < 2) return false;
+      const gridW = Math.max(1, this.cols * cellW);
+      const gridH = Math.max(1, this.rows * cellH);
+      const safeDpr = Math.min(1.25, Math.max(1, Number(dpr) || 1));
+      const cacheW = Math.max(64, Math.round(gridW * safeDpr));
+      const cacheH = Math.max(64, Math.round(gridH * safeDpr));
+      const vTime = this.video ? Number(this.video.currentTime || 0) : 0;
+      const sizeChanged = this._frameCacheCanvas.width !== cacheW || this._frameCacheCanvas.height !== cacheH;
+      const frameDue = this._lastCacheTime < 0 || Math.abs(vTime - this._lastCacheTime) >= 0.041;
 
-      faceCtx.font = `700 ${fontSize.toFixed(2)}px "DejaVu Sans Mono", "Courier New", monospace`;
-      faceCtx.textAlign = "center";
-      faceCtx.textBaseline = "middle";
+      if (sizeChanged || this._paramsDirty || frameDue) {
+        const cells = this._sampleCurrentFrame();
+        if (!cells) return false;
 
-      clearBatches();
-      for (let i = 0; i < cells.length; i += 6) {
-        const col = cells[i];
-        const row = cells[i + 1];
-        const ch = cells[i + 2];
-        const r = cells[i + 3];
-        const g = cells[i + 4];
-        const b = cells[i + 5];
-        const px = originX + (col + 0.5) * cellW;
-        const py = originY + (row + 0.5) * cellH;
-        getBatch(r >> 1, g >> 1, b >> 1).push(ch, px, py);
+        if (sizeChanged) {
+          this._frameCacheCanvas.width = cacheW;
+          this._frameCacheCanvas.height = cacheH;
+        }
+        const cctx = this._frameCacheCtx;
+        cctx.setTransform(safeDpr, 0, 0, safeDpr, 0, 0);
+        cctx.clearRect(0, 0, gridW, gridH);
+
+        // Single GPU drawImage under-paint replaces thousands of individual fillRect calls while preserving rich solidity
+        cctx.save();
+        cctx.globalAlpha = 0.56;
+        cctx.imageSmoothingEnabled = true;
+        cctx.imageSmoothingQuality = "medium";
+        cctx.drawImage(this.sampleCanvas, 0, 0, gridW, gridH);
+        cctx.restore();
+
+        cctx.font = `700 ${fontSize.toFixed(2)}px "DejaVu Sans Mono", "Courier New", monospace`;
+        cctx.textAlign = "center";
+        cctx.textBaseline = "middle";
+
+        const batches = this._vidBatches;
+        for (const bucket of batches.values()) bucket.length = 0;
+
+        // 3-bit RGB batching (max 512 colors, typically ~80-120 batches/frame) with zero Map leak
+        for (let i = 0; i < cells.length; i += 6) {
+          const col = cells[i];
+          const row = cells[i + 1];
+          const ch = cells[i + 2];
+          const r = cells[i + 3];
+          const g = cells[i + 4];
+          const b = cells[i + 5];
+          const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+          let bucket = batches.get(key);
+          if (!bucket) {
+            bucket = [];
+            batches.set(key, bucket);
+          }
+          bucket.push(ch, (col + 0.5) * cellW, (row + 0.5) * cellH);
+        }
+
+        for (const [key, bucket] of batches.entries()) {
+          if (bucket.length === 0) continue;
+          let colorStr = this._colorStrCache.get(key);
+          if (!colorStr) {
+            const r3 = Math.min(255, ((key >> 6) & 7) * 36 + 16);
+            const g3 = Math.min(255, ((key >> 3) & 7) * 36 + 16);
+            const b3 = Math.min(255, (key & 7) * 36 + 16);
+            colorStr = `rgb(${r3},${g3},${b3})`;
+            this._colorStrCache.set(key, colorStr);
+          }
+          cctx.fillStyle = colorStr;
+          for (let j = 0; j < bucket.length; j += 3) {
+            cctx.fillText(bucket[j], bucket[j + 1], bucket[j + 2]);
+          }
+        }
+
+        this._lastCacheTime = vTime;
+        this._lastCacheW = cacheW;
+        this._lastCacheH = cacheH;
       }
-      flushBatches(faceCtx);
+
+      faceCtx.save();
+      faceCtx.imageSmoothingEnabled = true;
+      faceCtx.drawImage(this._frameCacheCanvas, originX, originY, gridW, gridH);
+      faceCtx.restore();
       return true;
+    }
+
+    renderAsciiToContext(faceCtx, originX, originY, cellW, cellH, fontSize, dpr) {
+      return this.renderAsciiFrame(faceCtx, originX, originY, cellW, cellH, fontSize, dpr);
     }
 
     async exportRecordedVideo(opts = {}) {

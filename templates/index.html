@@ -1821,13 +1821,17 @@
             },
             onTimeUpdate: (st) => syncVideoControlsUI(st),
             onStateChange: (st) => syncVideoControlsUI(st),
+            onAutoplayBlocked: () => showToast("Click anywhere or 🔊 Sound to enable video audio"),
             onError: (msg) => showToast(msg),
           })
         : null;
       window.videoAsciiEngine = videoAsciiEngine;
 
       if (videoPlayPauseBtn && videoAsciiEngine) {
-        videoPlayPauseBtn.addEventListener("click", () => videoAsciiEngine.togglePlay());
+        videoPlayPauseBtn.addEventListener("click", () => {
+          videoAsciiEngine.unlockAudioFromGesture();
+          videoAsciiEngine.togglePlay();
+        });
       }
       if (videoLoopBtn && videoAsciiEngine) {
         videoLoopBtn.addEventListener("click", () => {
@@ -1838,7 +1842,13 @@
       if (videoMuteBtn && videoAsciiEngine) {
         videoMuteBtn.addEventListener("click", () => {
           const st = videoAsciiEngine.getPlaybackState();
-          videoAsciiEngine.setMuted(!st.muted);
+          if (st.muted) {
+            videoAsciiEngine._userExplicitMute = false;
+            videoAsciiEngine.unlockAudioFromGesture({ forceUnmute: true });
+          } else {
+            videoAsciiEngine._userExplicitMute = true;
+            videoAsciiEngine.setMuted(true);
+          }
         });
       }
       if (videoSeekInput && videoAsciiEngine) {
@@ -2143,10 +2153,18 @@
       });
 
       document.getElementById("photoInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
+        if (e.target.files && e.target.files[0]) {
+          if (isVideoFile(e.target.files[0]) && videoAsciiEngine) {
+            videoAsciiEngine.unlockAudioFromGesture();
+          }
+          uploadFile(e.target.files[0]);
+        }
       });
       document.getElementById("videoInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) uploadVideoFile(e.target.files[0]);
+        if (e.target.files && e.target.files[0]) {
+          if (videoAsciiEngine) videoAsciiEngine.unlockAudioFromGesture();
+          uploadVideoFile(e.target.files[0]);
+        }
       });
       document.getElementById("resetPhotoBtn").addEventListener("click", () => {
         if (videoAsciiEngine && videoAsciiEngine.active) {
@@ -2168,6 +2186,9 @@
         e.preventDefault();
         stage.classList.remove("drag-active");
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          if (isVideoFile(e.dataTransfer.files[0]) && videoAsciiEngine) {
+            videoAsciiEngine.unlockAudioFromGesture();
+          }
           uploadFile(e.dataTransfer.files[0]);
         }
       });
