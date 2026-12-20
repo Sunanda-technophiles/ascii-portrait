@@ -402,6 +402,7 @@
       this.particles = [];
       this.fallingStreams = [];
       this.shimmerMap = new Map();
+      this.videoSource = null;
       this.contours = [];
       this.tracerFireflies = [];
       this.driftingFireflies = [];
@@ -724,6 +725,18 @@
       };
     }
 
+    setVideoSource(videoEngine) {
+      this.videoSource = videoEngine || null;
+      if (this.videoSource && this.videoSource.active) {
+        this.allSettled = true;
+        this._introState.active = false;
+        this._introState.playing = false;
+        this.resize();
+      } else {
+        this.resize();
+      }
+    }
+
     setPortrait(portraitData, preserveProgress = false) {
       this.portrait = portraitData;
       this.contours =
@@ -789,6 +802,14 @@
      */
     setColorMode(mode) {
       const target = mode || "true_color";
+      if (this.videoSource && this.videoSource.active) {
+        this.activeColorMode = target;
+        this.videoSource.setParams({ color_mode: target });
+        if (target === "monochrome") {
+          this.paletteSamples = [[235, 235, 235]];
+        }
+        return true;
+      }
       if (!this.portrait || this.cellCount === 0) return false;
 
       if (target === "monochrome") {
@@ -1157,9 +1178,10 @@
       this.layout.height = height;
       this.layout.dpr = dpr;
 
-      if (this.portrait) {
-        const cols = this.portrait.columns || 180;
-        const rows = this.portrait.rows || 112;
+      const hasVideo = Boolean(this.videoSource && this.videoSource.active);
+      if (hasVideo || this.portrait) {
+        const cols = hasVideo ? this.videoSource.cols : (this.portrait.columns || 180);
+        const rows = hasVideo ? this.videoSource.rows : (this.portrait.rows || 112);
         const charAspect = 0.62;
 
         // Slightly enlarged portrait framing while keeping clean breathing room for the delicate frame.
@@ -1186,32 +1208,34 @@
         this.layout.originY = (height - gridH) * 0.5;
 
         this._bakeAmbientBackdrop();
-        this._bakeStaticPortrait();
-        this._buildEyePatches();
-        this._buildFormationParticles();
-        if (this.allSettled) {
-          this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          this.settledCtx.clearRect(0, 0, width, height);
-          this.settledCtx.drawImage(this.staticBuffer, 0, 0, width, height);
-        } else {
-          // Re-bake any cells already settled before resize.
-          this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          this.settledCtx.clearRect(0, 0, width, height);
-          this.settledCtx.font = `700 ${this.layout.fontSize.toFixed(2)}px "DejaVu Sans Mono", "Courier New", monospace`;
-          this.settledCtx.textAlign = "center";
-          this.settledCtx.textBaseline = "middle";
-          this._clearBatches();
-          for (let i = 0; i < this.cellCount; i++) {
-            if (!this.cellSettled[i]) continue;
-            const px = this.layout.originX + (this.cellCol[i] + 0.5) * cellW;
-            const py = this.layout.originY + (this.cellRow[i] + 0.5) * cellH;
-            this._getBatch(this.cellR[i] >> 1, this.cellG[i] >> 1, this.cellB[i] >> 1).push(
-              this.cellChars[i],
-              px,
-              py
-            );
+        if (!hasVideo && this.portrait) {
+          this._bakeStaticPortrait();
+          this._buildEyePatches();
+          this._buildFormationParticles();
+          if (this.allSettled) {
+            this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            this.settledCtx.clearRect(0, 0, width, height);
+            this.settledCtx.drawImage(this.staticBuffer, 0, 0, width, height);
+          } else {
+            // Re-bake any cells already settled before resize.
+            this.settledCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            this.settledCtx.clearRect(0, 0, width, height);
+            this.settledCtx.font = `700 ${this.layout.fontSize.toFixed(2)}px "DejaVu Sans Mono", "Courier New", monospace`;
+            this.settledCtx.textAlign = "center";
+            this.settledCtx.textBaseline = "middle";
+            this._clearBatches();
+            for (let i = 0; i < this.cellCount; i++) {
+              if (!this.cellSettled[i]) continue;
+              const px = this.layout.originX + (this.cellCol[i] + 0.5) * cellW;
+              const py = this.layout.originY + (this.cellRow[i] + 0.5) * cellH;
+              this._getBatch(this.cellR[i] >> 1, this.cellG[i] >> 1, this.cellB[i] >> 1).push(
+                this.cellChars[i],
+                px,
+                py
+              );
+            }
+            this._flushSettledBatches(this.settledCtx, cellW, cellH);
           }
-          this._flushSettledBatches(this.settledCtx, cellW, cellH);
         }
       }
     }
@@ -1608,12 +1632,12 @@
       }
     }
 
-    _flushSettledBatches(targetCtx, cellW, cellH) {
+    _flushSettledBatches(targetCtx, cellW, cellH, underpaintAlpha = 0.26) {
       // Subtle continuous cell-tone under-paint seals dark inter-glyph grid gaps without dulling crisp ASCII text.
       const fillW = cellW + 0.75;
       const fillH = cellH + 0.75;
       targetCtx.save();
-      targetCtx.globalAlpha = 0.26;
+      targetCtx.globalAlpha = underpaintAlpha;
       for (const [key, list] of this._colorBatches.entries()) {
         if (list.length === 0) continue;
         targetCtx.fillStyle = this._rgbStringCache.get(key);
@@ -1843,7 +1867,8 @@
         this._renderIntroAtmosphere(ctx, tNow, backdropAlpha, width, height, introCfg);
       }
 
-      if (backdropAlpha > 0.01 && this.ambientBuffer.width > 0 && this.portrait) {
+      const hasVideo = Boolean(this.videoSource && this.videoSource.active);
+      if (backdropAlpha > 0.01 && this.ambientBuffer.width > 0 && (hasVideo || this.portrait)) {
         ctx.save();
         ctx.globalAlpha = backdropAlpha;
         ctx.drawImage(this.ambientBuffer, bgShiftX, bgShiftY, width, height);
@@ -1853,7 +1878,7 @@
       faceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       faceCtx.clearRect(0, 0, width, height);
 
-      if (!this.portrait || cellCount === 0) {
+      if (!hasVideo && (!this.portrait || cellCount === 0)) {
         return;
       }
 
@@ -1916,7 +1941,7 @@
       // 1. Update subtle shimmer map (clearly enhanced wave & sparkle density in LIVE mode).
       const shimmerMinLum = isLive ? 24 : 45;
       const shimmerMaxLum = isLive ? 242 : 215;
-      if (config.shimmer && globalProgress >= 0.85) {
+      if (!hasVideo && cellCount > 0 && config.shimmer && globalProgress >= 0.85) {
         const picks = isLive ? Math.max(2, Math.round(11 * Math.min(1.8, livingInt))) : 1;
         const prob = isLive ? 0.96 : 0.34 * speed;
         const blinkLock = isLive && this.blink.amount > 0.04;
@@ -1950,8 +1975,33 @@
 
       const useRunes = mode === "arcane_rune";
       const scrambleSet = useRunes ? ARCANE_RUNES : STANDARD_SCRAMBLE;
+      const breath = 0.96 + 0.04 * Math.sin(now * 0.0016 * speed);
+      const scanSpeed = speed * fxScan.speed;
+      const scanCycle = ((now * 0.00013 * scanSpeed) % 1.35) - 0.15;
+      const scanY = originY + scanCycle * gridH;
+      const lanternActive = pointer.strength > 0.02;
+      const isMagickaMode = mode === "cursor_magicka";
+      const lanternRadius = Math.max(65, Math.min(gridW, gridH) * (isMagickaMode ? 0.22 : 0.16));
 
-      // 2. Progressive reveal vs instant cached steady-state copy.
+      if (hasVideo) {
+        this.allSettled = true;
+        const ok = this.videoSource.renderAsciiToContext(
+          faceCtx,
+          originX,
+          originY,
+          cellW,
+          cellH,
+          fontSize,
+          dpr,
+          (r, g, b) => this._getBatch(r, g, b),
+          () => this._clearBatches(),
+          () => this._flushSettledBatches(faceCtx, cellW, cellH, 0.44)
+        );
+        if (ok && Array.isArray(this.videoSource.paletteSamples) && this.videoSource.paletteSamples.length > 0) {
+          this.paletteSamples = this.videoSource.paletteSamples;
+        }
+      } else {
+        // 2. Progressive reveal vs instant cached steady-state copy.
       if (!this.allSettled && mode !== "instant") {
         let newlySettled = false;
         this._clearBatches();
@@ -2022,7 +2072,6 @@
       }
 
       // 3. GPU-accelerated Radial Astral Pulse & breathing luminescence (source-atop glyphs only).
-      const breath = 0.96 + 0.04 * Math.sin(now * 0.0016 * speed);
       if (mode === "radial_astral") {
         const cx = originX + gridW * 0.5;
         const cy = originY + gridH * 0.44;
@@ -2157,9 +2206,6 @@
       }
 
       // 4. Studio Effect: Scanning Effect row-only highlight sweep (draws ~10 rows only).
-      const scanSpeed = speed * fxScan.speed;
-      const scanCycle = ((now * 0.00013 * scanSpeed) % 1.35) - 0.15;
-      const scanY = originY + scanCycle * gridH;
       const scanBandPx = Math.max(22, gridH * 0.065);
       if (fxScan.enabled && scanCycle >= -0.08 && scanCycle <= 1.08 && this.allSettled) {
         const startRow = Math.max(0, Math.floor((scanY - scanBandPx - originY) / cellH));
@@ -2216,9 +2262,6 @@
       }
 
       // 6. Differential Cursor Magicka / Lantern (only inspects cursor row band + active springs).
-      const lanternActive = pointer.strength > 0.02;
-      const isMagickaMode = mode === "cursor_magicka";
-      const lanternRadius = Math.max(65, Math.min(gridW, gridH) * (isMagickaMode ? 0.22 : 0.16));
       const lanternRadiusSq = lanternRadius * lanternRadius;
       const runSpringStep = (lanternActive || this.hasSpringMotion) && this.allSettled;
 
@@ -2323,6 +2366,7 @@
         this._flushBatches(faceCtx);
         this.hasSpringMotion = anyMotion;
       }
+      } // end !hasVideo static portrait block
 
       // 6b. Studio Effect: Digital Glitch slice-shifts & momentary cyber glyph fragmentation on faceCtx.
       if (fxGlitch.enabled && this.allSettled) {
@@ -4111,7 +4155,8 @@
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 10;
       if (this.config.cosmic_bg_enabled) {
-        const fa = Math.max(0.15, Math.min(0.95, Number(this.config.cosmic_frame_alpha) || 0.56));
+        const baseFa = Math.max(0.15, Math.min(0.95, Number(this.config.cosmic_frame_alpha) || 0.56));
+        const fa = this.videoSource && this.videoSource.active ? Math.max(0.88, baseFa) : baseFa;
         ctx.fillStyle = `rgba(2, 4, 12, ${fa.toFixed(2)})`;
       } else {
         ctx.fillStyle = "#010103";

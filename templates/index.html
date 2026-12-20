@@ -30,13 +30,39 @@
     </div>
 
     <section class="section">
-      <div class="section-title">Source Photograph</div>
-      <div class="btn-row">
+      <div class="section-title">Source Photo / Video</div>
+      <div class="source-btn-grid">
         <label class="upload-label" for="photoInput">
           Upload Photo
           <input class="hidden-input" id="photoInput" type="file" accept="image/*" />
         </label>
-        <button class="action-btn" id="resetPhotoBtn" type="button">Original</button>
+        <label class="upload-label" for="videoInput">
+          Upload Video
+          <input class="hidden-input" id="videoInput" type="file" accept="video/*,.mp4,.webm,.mov,.m4v" />
+        </label>
+      </div>
+      <div class="btn-row" style="margin-top: 8px;">
+        <button class="action-btn" id="resetPhotoBtn" type="button" style="grid-column: 1 / -1;">Reset to Original Photo</button>
+      </div>
+      <div class="video-ctrl-card" id="videoControlCard">
+        <div class="video-ctrl-head">
+          <span class="video-ctrl-name" id="videoFileNameLabel">video.mp4</span>
+          <span class="video-ctrl-badge">ASCII VIDEO</span>
+        </div>
+        <div class="video-transport-row">
+          <button type="button" class="video-mini-btn active" id="videoPlayPauseBtn">❚❚ Pause</button>
+          <button type="button" class="video-mini-btn active" id="videoLoopBtn">↻ Loop</button>
+          <button type="button" class="video-mini-btn active" id="videoMuteBtn">🔊 Sound</button>
+        </div>
+        <div class="video-seek-row">
+          <input type="range" id="videoSeekInput" min="0" max="1" step="0.01" value="0" aria-label="Seek video" />
+          <span class="video-time-readout" id="videoTimeLabel">0:00 / 0:00</span>
+        </div>
+        <div class="video-seek-row">
+          <span class="video-time-readout">Vol</span>
+          <input type="range" id="videoVolumeInput" min="0" max="1" step="0.05" value="0.85" aria-label="Video sound volume" />
+          <span class="video-time-readout" id="videoVolumeLabel">85%</span>
+        </div>
       </div>
     </section>
 
@@ -603,6 +629,7 @@
       <div class="section-title">Export Artwork</div>
       <div class="export-stack">
         <button class="action-btn primary" id="exportPngBtn" type="button">Save 4K True-Color PNG</button>
+        <button class="action-btn video-export-btn" id="exportVideoBtn" type="button" disabled title="Upload a video first to export ASCII MP4">Export ASCII Video (.MP4)</button>
         <div class="btn-row">
           <button class="action-btn" id="exportHtmlBtn" type="button">Export HTML</button>
           <button class="action-btn" id="exportTxtBtn" type="button">Export TXT</button>
@@ -613,6 +640,7 @@
 
   <div class="status-toast" id="statusToast"></div>
 
+  <script src="/static/js/video_ascii.js"></script>
   <script src="/static/js/animation.js"></script>
   <script src="/static/js/audio_visualizer.js"></script>
   <script src="/static/js/space_environment.js"></script>
@@ -1732,7 +1760,105 @@
         },
       });
 
+      // Real-Time Video-to-ASCII Engine & Controls
+      const videoCard = document.getElementById("videoControlCard");
+      const videoFileNameLabel = document.getElementById("videoFileNameLabel");
+      const videoPlayPauseBtn = document.getElementById("videoPlayPauseBtn");
+      const videoLoopBtn = document.getElementById("videoLoopBtn");
+      const videoMuteBtn = document.getElementById("videoMuteBtn");
+      const videoSeekInput = document.getElementById("videoSeekInput");
+      const videoTimeLabel = document.getElementById("videoTimeLabel");
+      const videoVolumeInput = document.getElementById("videoVolumeInput");
+      const videoVolumeLabel = document.getElementById("videoVolumeLabel");
+      const exportVideoBtn = document.getElementById("exportVideoBtn");
+
+      function formatMediaClock(sec) {
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      }
+
+      function syncVideoControlsUI(st) {
+        const state = st || (videoAsciiEngine ? videoAsciiEngine.getPlaybackState() : null);
+        const active = Boolean(state && state.active);
+        if (videoCard) videoCard.classList.toggle("visible", active);
+        if (exportVideoBtn) exportVideoBtn.disabled = !active;
+        if (!active || !state) return;
+        if (videoFileNameLabel) videoFileNameLabel.textContent = state.filename || "video.mp4";
+        if (videoPlayPauseBtn) {
+          videoPlayPauseBtn.textContent = state.paused ? "▶ Play" : "❚❚ Pause";
+          videoPlayPauseBtn.classList.toggle("active", !state.paused);
+        }
+        if (videoLoopBtn) {
+          videoLoopBtn.classList.toggle("active", Boolean(state.loop));
+        }
+        if (videoMuteBtn) {
+          videoMuteBtn.textContent = state.muted ? "🔇 Muted" : "🔊 Sound";
+          videoMuteBtn.classList.toggle("active", !state.muted);
+        }
+        const volPct = Math.round((state.muted ? 0 : (state.volume ?? 0.85)) * 100);
+        if (videoVolumeInput && document.activeElement !== videoVolumeInput) {
+          videoVolumeInput.value = (state.muted ? 0 : (state.volume ?? 0.85)).toFixed(2);
+        }
+        if (videoVolumeLabel) {
+          videoVolumeLabel.textContent = `${volPct}%`;
+        }
+        const dur = state.duration > 0 ? state.duration : 1;
+        if (videoSeekInput && document.activeElement !== videoSeekInput) {
+          videoSeekInput.max = dur.toFixed(2);
+          videoSeekInput.value = Math.min(dur, state.currentTime).toFixed(2);
+        }
+        if (videoTimeLabel) {
+          videoTimeLabel.textContent = `${formatMediaClock(state.currentTime)} / ${formatMediaClock(state.duration)}`;
+        }
+        gridMeta.textContent = `${state.cols} x ${state.rows} (Video)`;
+      }
+
+      const videoAsciiEngine = window.VideoAsciiEngine
+        ? new window.VideoAsciiEngine({
+            onReady: (st) => {
+              animator.setVideoSource(videoAsciiEngine);
+              syncVideoControlsUI(st);
+            },
+            onTimeUpdate: (st) => syncVideoControlsUI(st),
+            onStateChange: (st) => syncVideoControlsUI(st),
+            onError: (msg) => showToast(msg),
+          })
+        : null;
+      window.videoAsciiEngine = videoAsciiEngine;
+
+      if (videoPlayPauseBtn && videoAsciiEngine) {
+        videoPlayPauseBtn.addEventListener("click", () => videoAsciiEngine.togglePlay());
+      }
+      if (videoLoopBtn && videoAsciiEngine) {
+        videoLoopBtn.addEventListener("click", () => {
+          const st = videoAsciiEngine.getPlaybackState();
+          videoAsciiEngine.setLoop(!st.loop);
+        });
+      }
+      if (videoMuteBtn && videoAsciiEngine) {
+        videoMuteBtn.addEventListener("click", () => {
+          const st = videoAsciiEngine.getPlaybackState();
+          videoAsciiEngine.setMuted(!st.muted);
+        });
+      }
+      if (videoSeekInput && videoAsciiEngine) {
+        videoSeekInput.addEventListener("input", () => {
+          videoAsciiEngine.seek(parseFloat(videoSeekInput.value));
+        });
+      }
+      if (videoVolumeInput && videoAsciiEngine) {
+        videoVolumeInput.addEventListener("input", () => {
+          videoAsciiEngine.setVolume(parseFloat(videoVolumeInput.value));
+        });
+      }
+
       async function generatePortrait(preserveProgress = false) {
+        if (videoAsciiEngine && videoAsciiEngine.active) {
+          videoAsciiEngine.setParams(getGenParams());
+          animator.resize();
+          syncVideoControlsUI();
+          return;
+        }
         try {
           const res = await fetch("/api/generate", {
             method: "POST",
@@ -1758,8 +1884,37 @@
         regenTimer = setTimeout(() => generatePortrait(preserveProgress), 95);
       }
 
+      function isVideoFile(file) {
+        if (!file) return false;
+        if (file.type && file.type.startsWith("video/")) return true;
+        return /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name || "");
+      }
+
+      async function uploadVideoFile(file) {
+        if (!file || !videoAsciiEngine) return;
+        showToast(`Converting "${file.name}" into ASCII Video…`);
+        videoAsciiEngine.setParams(getGenParams());
+        try {
+          const st = await videoAsciiEngine.loadFile(file);
+          animator.setVideoSource(videoAsciiEngine);
+          syncVideoControlsUI(st);
+          showToast(`Playing ASCII Video (${st.cols}x${st.rows}): ${file.name}`);
+        } catch (err) {
+          showToast(err.message || "Could not load video");
+        }
+      }
+
       async function uploadFile(file) {
         if (!file) return;
+        if (isVideoFile(file)) {
+          await uploadVideoFile(file);
+          return;
+        }
+        if (videoAsciiEngine && videoAsciiEngine.active) {
+          videoAsciiEngine.clear();
+          animator.setVideoSource(null);
+          syncVideoControlsUI();
+        }
         const fd = new FormData();
         fd.append("image", file);
         showToast("Sampling true RGB colors from photograph…");
@@ -1774,6 +1929,60 @@
           showToast("True-color portrait built from " + file.name);
         } catch (err) {
           showToast(err.message || "Could not process image");
+        }
+      }
+
+      async function triggerVideoExport() {
+        if (!videoAsciiEngine || !videoAsciiEngine.active) {
+          showToast("Upload a video first to export ASCII MP4");
+          return;
+        }
+        if (exportVideoBtn) {
+          exportVideoBtn.disabled = true;
+          exportVideoBtn.textContent = "Recording ASCII Video… 0%";
+        }
+        try {
+          const rec = await videoAsciiEngine.exportRecordedVideo({
+            fps: 24,
+            maxDurationSec: 45,
+            foregroundCanvas: canvas,
+            backgroundCanvas: cosmicBgCanvas,
+            includeCosmicBg: Boolean(cosmicBgState.enabled),
+            overlay: getOverlayConfig(),
+            onProgress: (pct) => {
+              if (exportVideoBtn) exportVideoBtn.textContent = `Recording ASCII Video… ${pct}%`;
+            },
+          });
+          if (exportVideoBtn) exportVideoBtn.textContent = "Encoding MP4 on Server…";
+          const fd = new FormData();
+          fd.append("video", rec.blob, "ascii_capture.webm");
+          const curSt = videoAsciiEngine.getPlaybackState();
+          if (videoAsciiEngine.sourceFile && !curSt.muted) {
+            fd.append("audio_source", videoAsciiEngine.sourceFile, curSt.filename || "source.mp4");
+          }
+          const res = await fetch("/api/export/video", { method: "POST", body: fd });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || "Server MP4 conversion failed");
+          }
+          const savedPath = res.headers.get("X-Saved-Path") || "";
+          const mp4Blob = await res.blob();
+          const url = URL.createObjectURL(mp4Blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `ascii_video_${controls.colorMode.value}.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast(savedPath ? `Saved & downloaded MP4 (${savedPath})` : "Downloaded ASCII Video (.MP4)");
+        } catch (err) {
+          showToast(err.message || "Video export failed");
+        } finally {
+          if (exportVideoBtn) {
+            exportVideoBtn.textContent = "Export ASCII Video (.MP4)";
+            exportVideoBtn.disabled = !(videoAsciiEngine && videoAsciiEngine.active);
+          }
         }
       }
 
@@ -1936,7 +2145,15 @@
       document.getElementById("photoInput").addEventListener("change", (e) => {
         if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
       });
+      document.getElementById("videoInput").addEventListener("change", (e) => {
+        if (e.target.files && e.target.files[0]) uploadVideoFile(e.target.files[0]);
+      });
       document.getElementById("resetPhotoBtn").addEventListener("click", () => {
+        if (videoAsciiEngine && videoAsciiEngine.active) {
+          videoAsciiEngine.clear();
+          animator.setVideoSource(null);
+          syncVideoControlsUI();
+        }
         imageToken = "default";
         generatePortrait(false);
         showToast("Restored original portrait");
@@ -1969,6 +2186,7 @@
       });
 
       document.getElementById("exportPngBtn").addEventListener("click", () => triggerExport("png"));
+      if (exportVideoBtn) exportVideoBtn.addEventListener("click", () => triggerVideoExport());
       document.getElementById("exportHtmlBtn").addEventListener("click", () => triggerExport("html"));
       document.getElementById("exportTxtBtn").addEventListener("click", () => triggerExport("txt"));
 

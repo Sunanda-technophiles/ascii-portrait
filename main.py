@@ -13,6 +13,9 @@ import json
 import mimetypes
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import urllib.parse
 import uuid
@@ -60,6 +63,7 @@ OUTPUT_DIR = BASE_DIR / "output"
 DEFAULT_PORTRAIT = STATIC_DIR / "samples" / "default_portrait.jpg"
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_VIDEO_EXPORT_BYTES = 120 * 1024 * 1024  # 120 MB
 
 _UPLOAD_LOCK = threading.Lock()
 _UPLOAD_STORE: dict[str, bytes] = {}
@@ -146,8 +150,8 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
     return portrait, anim_cfg, overlay_cfg
 
 
-def _parse_multipart_image(content_type: str, body: bytes) -> bytes:
-    """Extract uploaded image bytes from multipart/form-data (Python 3.13+ safe)."""
+def _parse_multipart_optional(content_type: str, body: bytes, field_name: str) -> bytes | None:
+    """Extract an optional uploaded file field from multipart/form-data."""
     header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
     msg = BytesParser(policy=email_policy).parsebytes(header_bytes + body)
     if not msg.is_multipart():
@@ -156,11 +160,24 @@ def _parse_multipart_image(content_type: str, body: bytes) -> bytes:
     for part in msg.iter_parts():
         disp = part.get_content_disposition()
         name = part.get_param("name", header="content-disposition")
-        if disp == "form-data" and name == "image":
+        if disp == "form-data" and name == field_name:
             payload = part.get_payload(decode=True)
             if payload:
                 return payload
-    raise ValueError("Missing 'image' file field in upload")
+    return None
+
+
+def _parse_multipart_field(content_type: str, body: bytes, field_name: str = "image") -> bytes:
+    """Extract a required uploaded file field from multipart/form-data (Python 3.13+ safe)."""
+    payload = _parse_multipart_optional(content_type, body, field_name)
+    if payload:
+        return payload
+    raise ValueError(f"Missing '{field_name}' file field in upload")
+
+
+def _parse_multipart_image(content_type: str, body: bytes) -> bytes:
+    """Extract uploaded image bytes from multipart/form-data (Python 3.13+ safe)."""
+    return _parse_multipart_field(content_type, body, field_name="image")
 
 
 class AsciiPortraitHandler(BaseHTTPRequestHandler):
@@ -199,12 +216,13 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
         raw = json.dumps(obj).encode("utf-8")
         self._send_bytes(raw, status=status, content_type="application/json; charset=utf-8")
 
-    def _read_body(self) -> bytes:
+    def _read_body(self, max_bytes: int = MAX_UPLOAD_BYTES) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0:
             return b""
-        if length > MAX_UPLOAD_BYTES:
-            raise ValueError("Payload exceeds 20 MB limit")
+        if length > max_bytes:
+            mb = max_bytes // (1024 * 1024)
+            raise ValueError(f"Payload exceeds {mb} MB limit")
         return self.rfile.read(length)
 
     def do_GET(self) -> None:
@@ -367,6 +385,90 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
                 self._send_json({"image_id": token, "width": w, "height": h})
             except Exception as exc:
                 self._send_json({"error": f"Invalid image upload: {exc}"}, HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/export/video":
+            tmp_webm: Path | None = None
+            tmp_audio_src: Path | None = None
+            try:
+                ffmpeg_bin = shutil.which("ffmpeg")
+                if not ffmpeg_bin:
+                    raise RuntimeError("ffmpeg is not installed on this system")
+
+                content_type = self.headers.get("Content-Type", "")
+                body = self._read_body(max_bytes=MAX_VIDEO_EXPORT_BYTES)
+                video_bytes = _parse_multipart_field(content_type, body, field_name="video")
+                audio_src_bytes = _parse_multipart_optional(content_type, body, field_name="audio_source")
+
+                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                out_file = OUTPUT_DIR / f"ascii_video_{stamp}.mp4"
+
+                with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as tf:
+                    tf.write(video_bytes)
+                    tmp_webm = Path(tf.name)
+
+                cmd = [ffmpeg_bin, "-y", "-i", str(tmp_webm)]
+                if audio_src_bytes:
+                    with tempfile.NamedTemporaryFile(suffix=".src", delete=False) as af:
+                        af.write(audio_src_bytes)
+                        tmp_audio_src = Path(af.name)
+                    cmd.extend(
+                        [
+                            "-i",
+                            str(tmp_audio_src),
+                            "-map",
+                            "0:v:0",
+                            "-map",
+                            "1:a:0?",
+                            "-c:a",
+                            "aac",
+                            "-b:a",
+                            "192k",
+                            "-shortest",
+                        ]
+                    )
+
+                cmd.extend(
+                    [
+                        "-vf",
+                        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "fast",
+                        "-crf",
+                        "20",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-movflags",
+                        "+faststart",
+                        str(out_file),
+                    ]
+                )
+
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                if proc.returncode != 0 or not out_file.exists():
+                    raise RuntimeError(proc.stderr[-300:] if proc.stderr else "ffmpeg conversion failed")
+
+                mp4_bytes = out_file.read_bytes()
+                self._send_bytes(
+                    mp4_bytes,
+                    content_type="video/mp4",
+                    extra_headers={
+                        "Content-Disposition": f'attachment; filename="{out_file.name}"',
+                        "X-Saved-Path": f"output/{out_file.name}",
+                    },
+                )
+            except Exception as exc:
+                self._send_json({"error": f"Video export failed: {exc}"}, HTTPStatus.BAD_REQUEST)
+            finally:
+                for tfp in (tmp_webm, tmp_audio_src):
+                    if tfp is not None and tfp.exists():
+                        try:
+                            tfp.unlink()
+                        except OSError:
+                            pass
             return
 
         if path in ("/api/generate", "/api/export/txt", "/api/export/html", "/api/export/png"):

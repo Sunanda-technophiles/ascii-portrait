@@ -1147,3 +1147,115 @@ body.ui-idle #asciiCanvas,
 body.ui-idle .main-magic-canvas {
   cursor: none !important;
 }
+
+/* Video ASCII Upload & Playback Controls */
+.source-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.video-ctrl-card {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(132, 114, 255, 0.08);
+  border: 1px solid rgba(176, 166, 255, 0.22);
+}
+
+.video-ctrl-card.visible {
+  display: flex;
+}
+
+.video-ctrl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: #e8ecff;
+}
+
+.video-ctrl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.video-ctrl-badge {
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: #ffd992;
+  background: rgba(255, 204, 116, 0.14);
+  border: 1px solid rgba(255, 214, 134, 0.28);
+  border-radius: 999px;
+  padding: 2px 7px;
+  flex-shrink: 0;
+}
+
+.video-transport-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.video-mini-btn {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6ecff;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 7px;
+  padding: 6px 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.video-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.video-mini-btn.active {
+  background: rgba(160, 128, 255, 0.26);
+  border-color: rgba(196, 178, 255, 0.5);
+  color: #ffffff;
+}
+
+.video-seek-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.video-seek-row input[type="range"] {
+  flex: 1;
+}
+
+.video-time-readout {
+  font-family: "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 10px;
+  color: #b4bedf;
+  white-space: nowrap;
+}
+
+.action-btn.video-export-btn {
+  border-color: rgba(255, 212, 138, 0.36);
+  background: rgba(255, 206, 122, 0.12);
+  color: #ffefd0;
+}
+
+.action-btn.video-export-btn:hover:not(:disabled) {
+  background: rgba(255, 206, 122, 0.22);
+  border-color: rgba(255, 220, 152, 0.56);
+}
+
+.action-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
