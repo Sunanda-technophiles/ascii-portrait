@@ -26,7 +26,7 @@
   ];
 
   const DEFAULT_CONFIG = {
-    environment: "moon",
+    environment: "galaxy",
     planetSize: 1.15,
     planetPosition: "edge",
     bgBrightness: 1.0,
@@ -747,7 +747,7 @@
     }
 
     _getFocalPoint(w, h) {
-      const envId = this.targetEnv || "moon";
+      const envId = this.targetEnv || "galaxy";
       if (envId === "deep_space") {
         return {
           cx: w * 0.5 - this.pointer.x * 16,

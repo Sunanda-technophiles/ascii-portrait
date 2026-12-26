@@ -497,9 +497,9 @@
           <label for="cosmicEnvSelect">Universe Scene</label>
         </div>
         <select id="cosmicEnvSelect">
-          <option value="moon" selected>Moon Universe</option>
+          <option value="moon">Moon Universe</option>
           <option value="deep_space">Deep Space</option>
-          <option value="galaxy">Galaxy</option>
+          <option value="galaxy" selected>Galaxy</option>
           <option value="saturn">Saturn Orbit</option>
           <option value="earth">Earth from Space</option>
           <option value="purple_nebula">Purple Nebula</option>
@@ -1514,7 +1514,7 @@
       let overlayGate = 1.0;
 
       // Dedicated Cosmic Portrait Background Engine & persistent state
-      const COSMIC_BG_KEY = "ascii_cosmic_bg_v1";
+      const COSMIC_BG_KEY = "ascii_cosmic_bg_v2";
       const COSMIC_THEME_MAP = {
         moon: "206, 218, 255",
         deep_space: "146, 168, 255",
@@ -1526,7 +1526,7 @@
       };
       const DEFAULT_COSMIC_BG = {
         enabled: true,
-        environment: "moon",
+        environment: "galaxy",
         planetPosition: "edge",
         planetSize: 1.15,
         bgBrightness: 1.0,
@@ -1577,7 +1577,7 @@
       let mainMagicLastPtr = null;
       const mainMagicEngine = window.MagicUniverseEngine && mainMagicCanvasEl
         ? new window.MagicUniverseEngine(mainMagicCanvasEl, {
-            themeId: cosmicBgState ? cosmicBgState.environment : "moon",
+            themeId: cosmicBgState ? cosmicBgState.environment : "galaxy",
           })
         : null;
       window.mainMagicEngine = mainMagicEngine;
@@ -1590,7 +1590,7 @@
         if (next && mainMagicEngine) {
           mainMagicEngine.resize();
           if (typeof mainMagicEngine.setTheme === "function") {
-            mainMagicEngine.setTheme(themeId || cosmicBgState.environment || "moon");
+            mainMagicEngine.setTheme(themeId || cosmicBgState.environment || "galaxy");
           }
           if (mainMagicEngine.spellCount === 0) {
             const w = mainMagicEngine.width || window.innerWidth || 1280;
@@ -1659,7 +1659,7 @@
 
       function syncCosmicBgUI() {
         if (cosmicBgControls.enabled) cosmicBgControls.enabled.checked = Boolean(cosmicBgState.enabled);
-        if (cosmicBgControls.env) cosmicBgControls.env.value = cosmicBgState.environment || "moon";
+        if (cosmicBgControls.env) cosmicBgControls.env.value = cosmicBgState.environment || "galaxy";
         if (cosmicBgControls.pos) cosmicBgControls.pos.value = cosmicBgState.planetPosition || "edge";
         const setR = (el, vEl, v, suffix = "x") => {
           if (el) el.value = Number(v).toFixed(2);
@@ -1680,7 +1680,7 @@
           animator.setCosmicBackgroundConfig(
             Boolean(cosmicBgState.enabled),
             cosmicBgState.frameAlpha,
-            COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.moon
+            COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.galaxy
           );
         }
       }
@@ -1713,7 +1713,7 @@
         ...getAnimConfig(),
         cosmic_bg_enabled: Boolean(cosmicBgState.enabled),
         cosmic_frame_alpha: cosmicBgState.frameAlpha,
-        cosmic_theme_rgb: COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.moon,
+        cosmic_theme_rgb: COSMIC_THEME_MAP[cosmicBgState.environment] || COSMIC_THEME_MAP.galaxy,
         onRenderCosmicBg: (nowMs, dtSec, backdropAlpha, _isLive, ptr) => {
           // Pause main page background & magic redraws when fullscreen Music Studio overlay covers it
           if (window.musicStudio && window.musicStudio.isExpanded) return;
@@ -2253,7 +2253,7 @@
         if (!el) return;
         const handler = () => {
           cosmicBgState.enabled = cosmicBgControls.enabled ? cosmicBgControls.enabled.checked : true;
-          cosmicBgState.environment = cosmicBgControls.env ? cosmicBgControls.env.value : "moon";
+          cosmicBgState.environment = cosmicBgControls.env ? cosmicBgControls.env.value : "galaxy";
           cosmicBgState.planetPosition = cosmicBgControls.pos ? cosmicBgControls.pos.value : "edge";
           cosmicBgState.bgBrightness = cosmicBgControls.brightness ? parseFloat(cosmicBgControls.brightness.value) : 1.0;
           cosmicBgState.particleDensity = cosmicBgControls.particles ? parseFloat(cosmicBgControls.particles.value) : 1.0;
@@ -2305,7 +2305,7 @@
           cosmicBgRenderer.setVizConfig(vizCfg);
         }
         if (mainMagicEngine && typeof mainMagicEngine.setTheme === "function") {
-          mainMagicEngine.setTheme(cosmicBgState.environment || "moon");
+          mainMagicEngine.setTheme(cosmicBgState.environment || "galaxy");
         }
       }
 

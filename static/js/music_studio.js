@@ -1469,7 +1469,7 @@
       const defaultSpace = global.SpaceEnvironmentRenderer
         ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
         : {
-            environment: "moon",
+            environment: "galaxy",
             planetSize: 1.15,
             planetPosition: "edge",
             bgBrightness: 1.0,
@@ -1573,7 +1573,7 @@
       }
       if (global.MagicUniverseEngine && this.dom.magicCanvas) {
         this.magicCanvas = new global.MagicUniverseEngine(this.dom.magicCanvas, {
-          themeId: this.spaceConfig ? this.spaceConfig.environment : "moon",
+          themeId: this.spaceConfig ? this.spaceConfig.environment : "galaxy",
         });
       }
       this._syncSpaceControlsUI();
@@ -2788,9 +2788,9 @@
       bindSlider(this.dom.spaceNebula, this.dom.spaceNebulaVal, cfg.nebulaIntensity);
       bindSlider(this.dom.spaceGlow, this.dom.spaceGlowVal, cfg.glowIntensity);
       bindSlider(this.dom.spaceBrightness, this.dom.spaceBrightnessVal, cfg.bgBrightness);
-      this.overlay.setAttribute("data-space-env", cfg.environment || "moon");
+      this.overlay.setAttribute("data-space-env", cfg.environment || "galaxy");
       if (this.magicCanvas && typeof this.magicCanvas.setTheme === "function") {
-        this.magicCanvas.setTheme(cfg.environment || "moon");
+        this.magicCanvas.setTheme(cfg.environment || "galaxy");
       }
     }
 
@@ -3177,7 +3177,7 @@
           const def = global.SpaceEnvironmentRenderer
             ? global.SpaceEnvironmentRenderer.DEFAULT_CONFIG
             : {
-                environment: "moon",
+                environment: "galaxy",
                 planetSize: 1.15,
                 planetPosition: "edge",
                 bgBrightness: 1.0,
@@ -5643,7 +5643,7 @@
         if (this.magicCanvas) {
           this.magicCanvas.resize();
           if (typeof this.magicCanvas.setTheme === "function" && this.spaceConfig) {
-            this.magicCanvas.setTheme(this.spaceConfig.environment || "moon");
+            this.magicCanvas.setTheme(this.spaceConfig.environment || "galaxy");
           }
           if (this.magicCanvas.spellCount === 0) {
             const w = this.magicCanvas.width || global.innerWidth || 1280;
@@ -5662,7 +5662,7 @@
       }
       if (this.onMagicModeChange) {
         try {
-          this.onMagicModeChange(next, this.spaceConfig ? this.spaceConfig.environment : "moon");
+          this.onMagicModeChange(next, this.spaceConfig ? this.spaceConfig.environment : "galaxy");
         } catch (_) {}
       }
       return this.magicMode;
