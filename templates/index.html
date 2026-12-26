@@ -4,34 +4,182 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>True-Color ASCII Portrait Studio</title>
+  <title>ASCII Portrait Studio — Transform Your Photos Into Living Art</title>
   <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="static/css/style.css" />
   <link rel="stylesheet" href="static/css/music_studio.css" />
 </head>
-<body>
+<body class="view-home">
+  <header class="studio-topbar" id="studioTopbar" role="banner">
+    <a class="studio-brand" href="#home" id="brandHomeLink">
+      <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+      <span class="brand-name">ASCII PORTRAIT STUDIO</span>
+    </a>
+
+    <button class="nav-menu-toggle" id="mobileNavToggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <line x1="3" y1="7" x2="21" y2="7" />
+        <line x1="3" y1="12" x2="21" y2="12" />
+        <line x1="3" y1="17" x2="21" y2="17" />
+      </svg>
+    </button>
+
+    <nav class="studio-nav" id="studioMainNav" aria-label="Main Navigation">
+      <button class="nav-link active" id="navHomeBtn" type="button" data-nav="home">Home</button>
+      <button class="nav-link" id="navCreateBtn" type="button" data-nav="create">Create</button>
+      <button class="nav-link" id="navAdvancedBtn" type="button" data-nav="advanced">Advanced Studio</button>
+      <button class="nav-link" id="navAboutBtn" type="button" data-nav="about">About</button>
+    </nav>
+
+    <div class="floating-bar" id="floatingBar">
+      <button class="pill-btn skip-pill hidden-skip" id="floatingSkipIntroBtn" title="Skip intro to finished portrait">Skip Intro</button>
+      <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
+      <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
+      <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
+    </div>
+  </header>
+
   <main class="stage" id="stage">
     <canvas id="cosmicPortraitBgCanvas" class="cosmic-portrait-bg"></canvas>
     <canvas id="asciiCanvas"></canvas>
     <canvas id="mainMagicCanvas" class="main-magic-canvas" aria-label="Interactive Portrait Magic Canvas"></canvas>
     <div id="overlayTitle" class="typography-overlay pos-bottom">LOVE</div>
+
+    <!-- Landing Experience Overlay (Home View) -->
+    <section class="landing-overlay" id="landingOverlay" aria-label="ASCII Portrait Studio Welcome">
+      <div class="landing-grid">
+        <div class="landing-copy">
+          <h1 class="landing-title">ASCII PORTRAIT STUDIO</h1>
+          <p class="landing-tagline">Transform Your Photos Into Living Art.</p>
+          <p class="landing-desc">
+            Convert photographs, uploaded videos, and live camera feeds into photorealistic true-color character grids with optical bloom, cosmic backgrounds, interactive light spells, and synchronized music playback.
+          </p>
+
+          <div class="landing-actions">
+            <button class="hero-cta hero-cta-primary" id="heroUploadBtn" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>Upload Photo</span>
+            </button>
+            <button class="hero-cta hero-cta-secondary" id="heroCameraBtn" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+              <span>Use Camera</span>
+            </button>
+            <button class="hero-cta hero-cta-ghost" id="heroDemoBtn" type="button">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="6 3 20 12 6 21 6 3" />
+              </svg>
+              <span>Try Demo</span>
+            </button>
+          </div>
+
+          <div class="landing-secondary-row">
+            <button class="text-action-link" id="heroVideoBtn" type="button">Or upload a video clip with sound</button>
+            <button class="text-action-link" id="heroEnterStudioBtn" type="button">Open Studio Workspace</button>
+          </div>
+
+          <div class="landing-how" aria-label="How the studio works">
+            <div class="how-item">
+              <strong>Choose Media</strong>
+              <span>Upload a portrait, drop a video with audio, or enable your live webcam feed.</span>
+            </div>
+            <div class="how-item">
+              <strong>Shape &amp; Animate</strong>
+              <span>Switch Full Colour or B&amp;W, tune ASCII density, and blend Galaxy atmospheres.</span>
+            </div>
+            <div class="how-item">
+              <strong>Export &amp; Listen</strong>
+              <span>Save high-resolution PNG, standalone HTML, TXT, or launch Music Studio.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="landing-preview-wrap">
+          <div class="landing-preview-frame">
+            <div class="preview-frame-head">
+              <span class="preview-status-dot" aria-hidden="true"></span>
+              <span class="preview-frame-label">Live True-Color ASCII Preview</span>
+              <span class="preview-frame-dims" id="heroPreviewDims">180 × 168</span>
+            </div>
+            <div class="preview-canvas-shell">
+              <canvas id="heroPreviewCanvas" aria-label="Animated ASCII Portrait Live Preview"></canvas>
+            </div>
+            <div class="preview-frame-foot">
+              <button class="preview-chip" id="heroPreviewBwBtn" type="button">B&amp;W</button>
+              <button class="preview-chip active" id="heroPreviewColorBtn" type="button">Colour</button>
+              <button class="preview-chip" id="heroPreviewReplayBtn" type="button">Replay Reveal</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Camera Floating HUD -->
+    <div class="camera-hud-bar" id="cameraHudBar" aria-hidden="true">
+      <span class="camera-live-pill">LIVE CAMERA</span>
+      <button class="cam-hud-btn primary" id="cameraCaptureBtn" type="button">Capture Photo</button>
+      <button class="cam-hud-btn active" id="cameraMirrorBtn" type="button">Mirror On</button>
+      <button class="cam-hud-btn danger" id="cameraStopBtn" type="button">Stop Camera</button>
+    </div>
+
+    <!-- About Modal -->
+    <section class="about-modal" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" aria-hidden="true">
+      <div class="about-card">
+        <div class="about-head">
+          <h2 id="aboutTitle">About ASCII Portrait Studio</h2>
+          <button class="about-close-btn" id="aboutCloseBtn" type="button" aria-label="Close About">✕</button>
+        </div>
+        <p class="about-lead">
+          ASCII Portrait Studio converts photographs, live camera streams, and videos into photorealistic true-color character matrices rendered on a 60 FPS GPU-composited HTML5 Canvas stage.
+        </p>
+        <div class="about-grid">
+          <div class="about-block">
+            <h3>True-Color Engine</h3>
+            <p>Samples luminance, contrast, Sobel edge detail, and RGB hues per character cell across curated glyph sets without distorting facial contours.</p>
+          </div>
+          <div class="about-block">
+            <h3>Camera &amp; Video ASCII</h3>
+            <p>Stream webcam video live into interactive ASCII or drop MP4/WebM clips with synchronized playback controls and browser audio routing.</p>
+          </div>
+          <div class="about-block">
+            <h3>Cosmic &amp; Music Integration</h3>
+            <p>Pairs your artwork with Galaxy, Saturn, Earth, and Moon atmospheres plus a persistent floating Music Studio supporting YouTube, Spotify embeds, Audius, and direct streams.</p>
+          </div>
+          <div class="about-block">
+            <h3>Keyboard Shortcuts</h3>
+            <p><code>C</code> Controls · <code>R</code> Replay · <code>F</code> Fullscreen · <code>M</code> Colour / B&amp;W · <code>L</code> Live Portrait · <code>U</code> Music Studio</p>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <div class="floating-bar" id="floatingBar">
-    <button class="pill-btn skip-pill hidden-skip" id="floatingSkipIntroBtn" title="Skip intro to finished portrait">Skip Intro</button>
-    <button class="pill-btn" id="replayBtn" title="Replay animation (R)">Replay</button>
-    <button class="pill-btn" id="fullscreenBtn" title="Toggle fullscreen (F)">Fullscreen</button>
-    <button class="pill-btn" id="drawerToggleBtn" title="Toggle studio controls (C)">Controls</button>
-  </div>
-
-  <aside class="control-drawer" id="controlDrawer" aria-label="Portrait Controls">
+  <aside class="control-drawer" id="controlDrawer" data-tier="quick" aria-label="Portrait Controls">
     <div class="drawer-header">
-      <h2>True-Color ASCII</h2>
-      <span class="grid-meta" id="gridMeta">-- x --</span>
+      <div class="drawer-title-group">
+        <h2>Studio Controls</h2>
+        <span class="grid-meta" id="gridMeta">-- x --</span>
+      </div>
+      <div class="drawer-tier-tabs" role="tablist" aria-label="Studio Mode">
+        <button class="tier-tab-btn active" id="tierQuickBtn" type="button" role="tab" aria-selected="true">Create</button>
+        <button class="tier-tab-btn" id="tierAdvancedBtn" type="button" role="tab" aria-selected="false">Advanced</button>
+      </div>
     </div>
 
     <section class="section">
-      <div class="section-title">Source Photo / Video</div>
+      <div class="section-title">Source Photo / Video / Camera</div>
       <div class="source-btn-grid">
         <label class="upload-label" for="photoInput">
           Upload Photo
@@ -43,7 +191,8 @@
         </label>
       </div>
       <div class="btn-row" style="margin-top: 8px;">
-        <button class="action-btn" id="resetPhotoBtn" type="button" style="grid-column: 1 / -1;">Reset to Original Photo</button>
+        <button class="action-btn camera-trigger-btn" id="useCameraBtn" type="button">Use Camera</button>
+        <button class="action-btn" id="resetPhotoBtn" type="button">Reset Demo</button>
       </div>
       <div class="video-ctrl-card" id="videoControlCard">
         <div class="video-ctrl-head">
@@ -75,7 +224,7 @@
         <button class="mode-btn active" id="drawerColorBtn" type="button" data-mode="true_color">Full Colour</button>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="colorModeSelect">Colour Profile</label>
         </div>
@@ -86,7 +235,7 @@
         </select>
       </div>
 
-      <div class="field" id="saturationField">
+      <div class="field" id="saturationField" data-tier="advanced">
         <div class="field-head">
           <label for="saturationInput">Color Vibrance / Saturation</label>
           <span class="field-val" id="saturationVal">1.00</span>
@@ -94,7 +243,7 @@
         <input id="saturationInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="shadowCutoffInput">Background Black Threshold</label>
           <span class="field-val" id="shadowCutoffVal">0</span>
@@ -102,7 +251,7 @@
         <input id="shadowCutoffInput" type="range" min="0" max="90" step="2" value="0" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="rimLightInput">Rim-Light Halo</label>
           <span class="field-val" id="rimLightVal">0.00</span>
@@ -110,7 +259,7 @@
         <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="bloomInput">Optical Bloom</label>
           <span class="field-val" id="bloomVal">0.85</span>
@@ -119,7 +268,7 @@
       </div>
     </section>
 
-    <section class="section" id="introStudioSection">
+    <section class="section" id="introStudioSection" data-tier="advanced">
       <div class="studio-header">
         <div class="section-title" style="margin-bottom: 0;">The Awakening · Intro</div>
         <div class="intro-header-right">
@@ -319,7 +468,7 @@
         <button class="mode-btn" id="drawerLiveBtn" type="button" data-live="true">Live</button>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="animModeSelect">Reveal Style</label>
         </div>
@@ -335,7 +484,7 @@
         </select>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="speedInput">Global Speed</label>
           <span class="field-val" id="speedVal">1.0x</span>
@@ -343,7 +492,7 @@
         <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="globalIntensityInput">Global FX Intensity</label>
           <span class="field-val" id="globalIntensityVal">1.00x</span>
@@ -351,7 +500,7 @@
         <input id="globalIntensityInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
-      <div class="toggle-grid">
+      <div class="toggle-grid" data-tier="advanced">
         <label class="toggle-chip">
           <span>Cursor Lantern</span>
           <input id="magickaToggle" type="checkbox" checked />
@@ -369,9 +518,9 @@
         <button class="preset-pill" type="button" data-preset="cyber">Cyber</button>
       </div>
 
-      <div class="fx-list" id="studioFxList" aria-label="Toggleable Animation Effects"></div>
+      <div class="fx-list" id="studioFxList" data-tier="advanced" aria-label="Toggleable Animation Effects"></div>
 
-      <div class="studio-subhead">
+      <div class="studio-subhead" data-tier="advanced">
         <span class="studio-subhead-title">Seasonal Atmosphere</span>
         <div class="studio-subhead-actions">
           <button class="clear-seasons-btn" id="clearSeasonsBtn" type="button" title="Turn off all active seasonal effects">Clear</button>
@@ -379,7 +528,7 @@
         </div>
       </div>
 
-      <div class="seasonal-controls-card">
+      <div class="seasonal-controls-card" data-tier="advanced">
         <div class="field">
           <div class="field-head">
             <label for="seasonalWindInput">Wind Strength</label>
@@ -403,10 +552,10 @@
         </div>
       </div>
 
-      <div class="fx-list" id="seasonalFxList" aria-label="Toggleable Seasonal Effects"></div>
+      <div class="fx-list" id="seasonalFxList" data-tier="advanced" aria-label="Toggleable Seasonal Effects"></div>
     </section>
 
-    <section class="section">
+    <section class="section" data-tier="advanced">
       <div class="section-title">ASCII Construction</div>
 
       <div class="field">
@@ -507,7 +656,7 @@
         </select>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicPosSelect">Planet / Core Framing</label>
         </div>
@@ -520,7 +669,7 @@
         </select>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicBrightnessInput">Background Brightness</label>
           <span class="field-val" id="cosmicBrightnessVal">1.00x</span>
@@ -528,7 +677,7 @@
         <input id="cosmicBrightnessInput" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicParticlesInput">Particle Density</label>
           <span class="field-val" id="cosmicParticlesVal">1.00x</span>
@@ -536,7 +685,7 @@
         <input id="cosmicParticlesInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicMovementInput">Planet Movement</label>
           <span class="field-val" id="cosmicMovementVal">1.00x</span>
@@ -544,7 +693,7 @@
         <input id="cosmicMovementInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicNebulaInput">Nebula Intensity</label>
           <span class="field-val" id="cosmicNebulaVal">1.00x</span>
@@ -552,7 +701,7 @@
         <input id="cosmicNebulaInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicSpeedInput">Animation Speed</label>
           <span class="field-val" id="cosmicSpeedVal">1.00x</span>
@@ -560,7 +709,7 @@
         <input id="cosmicSpeedInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicReactiveInput">Audio-Reactive Intensity</label>
           <span class="field-val" id="cosmicReactiveVal">1.00x</span>
@@ -568,7 +717,7 @@
         <input id="cosmicReactiveInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicPlanetSizeInput">Planet Scale</label>
           <span class="field-val" id="cosmicPlanetSizeVal">1.15x</span>
@@ -576,7 +725,7 @@
         <input id="cosmicPlanetSizeInput" type="range" min="0.4" max="1.8" step="0.05" value="1.15" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="cosmicFrameAlphaInput">Portrait Backing Contrast</label>
           <span class="field-val" id="cosmicFrameAlphaVal">56%</span>
@@ -584,7 +733,7 @@
         <input id="cosmicFrameAlphaInput" type="range" min="0.15" max="0.92" step="0.02" value="0.56" />
       </div>
 
-      <button class="action-btn" id="cosmicBgResetBtn" type="button" style="width:100%;margin-top:4px;">Reset Universe Background</button>
+      <button class="action-btn" id="cosmicBgResetBtn" data-tier="advanced" type="button" style="width:100%;margin-top:4px;">Reset Universe Background</button>
     </section>
 
     <section class="section">
@@ -597,7 +746,7 @@
         <input id="overlayTextInput" type="text" maxlength="32" value="LOVE" placeholder="LOVE" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="overlayPosSelect">Position</label>
         </div>
@@ -609,7 +758,7 @@
         </select>
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="overlaySizeInput">Typography Size</label>
           <span class="field-val" id="overlaySizeVal">1.00x</span>
@@ -617,7 +766,7 @@
         <input id="overlaySizeInput" type="range" min="0.5" max="1.6" step="0.05" value="1.00" />
       </div>
 
-      <div class="field">
+      <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="overlayOpacityInput">Typography Opacity</label>
           <span class="field-val" id="overlayOpacityVal">90%</span>
@@ -1736,6 +1885,10 @@
         onShouldAutoPlayIntro: (cfg) => {
           if (!cfg || !cfg.enabled) return false;
           if (cfg.frequency === "manual") return false;
+          if (firstPortraitBoot && document.body.classList.contains("view-home")) {
+            firstPortraitBoot = false;
+            return false;
+          }
           if (!firstPortraitBoot) return true;
           firstPortraitBoot = false;
           if (cfg.frequency === "first_launch") {
@@ -1881,6 +2034,8 @@
           const data = await res.json();
           animator.setPortrait(data, preserveProgress);
           gridMeta.textContent = `${data.columns} x ${data.rows}`;
+          const heroDimsEl = document.getElementById("heroPreviewDims");
+          if (heroDimsEl) heroDimsEl.textContent = `${data.columns} × ${data.rows}`;
           if (Array.isArray(data.palette_samples) && data.palette_samples.length > 0) {
             const c = data.palette_samples[Math.floor(data.palette_samples.length / 2)];
             document.documentElement.style.setProperty("--overlay-glow", `rgba(${c[0]},${c[1]},${c[2]},0.34)`);
@@ -1904,6 +2059,7 @@
 
       async function uploadVideoFile(file) {
         if (!file || !videoAsciiEngine) return;
+        if (typeof window.setStudioSection === "function") window.setStudioSection("create", false);
         showToast(`Converting "${file.name}" into ASCII Video…`);
         videoAsciiEngine.setParams(getGenParams());
         try {
@@ -1922,6 +2078,7 @@
           await uploadVideoFile(file);
           return;
         }
+        if (typeof window.setStudioSection === "function") window.setStudioSection("create", false);
         if (videoAsciiEngine && videoAsciiEngine.active) {
           videoAsciiEngine.clear();
           animator.setVideoSource(null);
@@ -2380,6 +2537,346 @@
       });
       document.addEventListener("focusout", () => scheduleUiIdle(UI_IDLE_TIMEOUT_MS), true);
       scheduleUiIdle(UI_IDLE_TIMEOUT_MS);
+
+      // Studio UI Navigation, Landing Hero, Live Preview Mirror, Camera Studio & About Modal
+      (function initModernStudioShell() {
+        const landingOverlay = document.getElementById("landingOverlay");
+        const aboutModal = document.getElementById("aboutModal");
+        const mobileNavToggle = document.getElementById("mobileNavToggle");
+        const studioMainNav = document.getElementById("studioMainNav");
+        const navButtons = {
+          home: document.getElementById("navHomeBtn"),
+          create: document.getElementById("navCreateBtn"),
+          advanced: document.getElementById("navAdvancedBtn"),
+          about: document.getElementById("navAboutBtn"),
+        };
+        const tierQuickBtn = document.getElementById("tierQuickBtn");
+        const tierAdvancedBtn = document.getElementById("tierAdvancedBtn");
+        const heroPreviewCanvas = document.getElementById("heroPreviewCanvas");
+        const heroPreviewCtx = heroPreviewCanvas ? heroPreviewCanvas.getContext("2d") : null;
+        const heroPreviewBwBtn = document.getElementById("heroPreviewBwBtn");
+        const heroPreviewColorBtn = document.getElementById("heroPreviewColorBtn");
+        const heroPreviewReplayBtn = document.getElementById("heroPreviewReplayBtn");
+        const cameraHudBar = document.getElementById("cameraHudBar");
+        const cameraCaptureBtn = document.getElementById("cameraCaptureBtn");
+        const cameraMirrorBtn = document.getElementById("cameraMirrorBtn");
+        const cameraStopBtn = document.getElementById("cameraStopBtn");
+        const useCameraBtn = document.getElementById("useCameraBtn");
+
+        let activeSection = "home";
+        let demoIdx = 0;
+
+        function setDrawerTier(tier) {
+          const isAdv = tier === "advanced";
+          drawer.setAttribute("data-tier", isAdv ? "advanced" : "quick");
+          if (tierQuickBtn) {
+            tierQuickBtn.classList.toggle("active", !isAdv);
+            tierQuickBtn.setAttribute("aria-selected", String(!isAdv));
+          }
+          if (tierAdvancedBtn) {
+            tierAdvancedBtn.classList.toggle("active", isAdv);
+            tierAdvancedBtn.setAttribute("aria-selected", String(isAdv));
+          }
+        }
+
+        function updateNavHighlights(section) {
+          Object.entries(navButtons).forEach(([k, btn]) => {
+            if (!btn) return;
+            btn.classList.toggle("active", k === section);
+          });
+        }
+
+        function setAboutOpen(open) {
+          if (!aboutModal) return;
+          aboutModal.classList.toggle("open", Boolean(open));
+          aboutModal.setAttribute("aria-hidden", String(!open));
+          document.body.classList.toggle("about-open", Boolean(open));
+          if (open) updateNavHighlights("about");
+          else updateNavHighlights(activeSection);
+        }
+
+        function setStudioSection(section, openDrawer = true) {
+          activeSection = section;
+          const isHome = section === "home";
+          document.body.classList.toggle("view-home", isHome);
+          if (landingOverlay) {
+            landingOverlay.setAttribute("aria-hidden", String(!isHome));
+          }
+          setAboutOpen(false);
+          updateNavHighlights(section);
+
+          if (mobileNavToggle && studioMainNav) {
+            studioMainNav.classList.remove("open");
+            mobileNavToggle.setAttribute("aria-expanded", "false");
+          }
+
+          if (isHome) {
+            drawer.classList.remove("open");
+            floatingBar.classList.remove("drawer-open");
+          } else if (section === "create") {
+            setDrawerTier("quick");
+            drawer.classList.toggle("open", Boolean(openDrawer));
+            floatingBar.classList.toggle("drawer-open", Boolean(openDrawer));
+          } else if (section === "advanced") {
+            setDrawerTier("advanced");
+            drawer.classList.toggle("open", Boolean(openDrawer));
+            floatingBar.classList.toggle("drawer-open", Boolean(openDrawer));
+          }
+          if (typeof window.bumpUiActivity === "function") window.bumpUiActivity();
+        }
+        window.setStudioSection = setStudioSection;
+
+        // Live Hero Preview Canvas mirror (crops cleanly to portrait bounds from #asciiCanvas)
+        function syncHeroPreview() {
+          if (document.body.classList.contains("view-home") && heroPreviewCanvas && heroPreviewCtx && canvas.width > 0 && canvas.height > 0) {
+            const shell = heroPreviewCanvas.parentElement;
+            const cssW = shell ? shell.clientWidth : 420;
+            const cssH = shell ? shell.clientHeight : 420;
+            const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+            const cw = Math.max(240, Math.round(cssW * dpr));
+            const ch = Math.max(240, Math.round(cssH * dpr));
+            if (heroPreviewCanvas.width !== cw || heroPreviewCanvas.height !== ch) {
+              heroPreviewCanvas.width = cw;
+              heroPreviewCanvas.height = ch;
+            }
+            heroPreviewCtx.clearRect(0, 0, cw, ch);
+            heroPreviewCtx.fillStyle = "#040712";
+            heroPreviewCtx.fillRect(0, 0, cw, ch);
+
+            // Calculate exact centered portrait region within #asciiCanvas
+            const p = animator && animator.portrait;
+            const cols = p && p.columns ? p.columns : 180;
+            const rows = p && p.rows ? p.rows : 168;
+            const padX = Math.round(canvas.width * 0.04);
+            const padY = Math.round(canvas.height * 0.04);
+            const availW = Math.max(64, canvas.width - padX * 2);
+            const availH = Math.max(64, canvas.height - padY * 2);
+            const pAspect = (cols * 0.62) / Math.max(1, rows);
+            let sw = availH * pAspect;
+            let sh = availH;
+            if (sw > availW) {
+              sw = availW;
+              sh = availW / Math.max(0.1, pAspect);
+            }
+            const cropPad = 24;
+            sw = Math.min(canvas.width, sw + cropPad * 2);
+            sh = Math.min(canvas.height, sh + cropPad * 2);
+            const sx = Math.max(0, (canvas.width - sw) * 0.5);
+            const sy = Math.max(0, (canvas.height - sh) * 0.5);
+
+            const drawAspect = sw / Math.max(1, sh);
+            const boxAspect = cw / Math.max(1, ch);
+            let dw = cw;
+            let dh = ch;
+            let dx = 0;
+            let dy = 0;
+            if (drawAspect > boxAspect) {
+              dh = cw / drawAspect;
+              dy = (ch - dh) * 0.5;
+            } else {
+              dw = ch * drawAspect;
+              dx = (cw - dw) * 0.5;
+            }
+            heroPreviewCtx.drawImage(canvas, sx, sy, sw, sh, dx, dy, dw, dh);
+          }
+          requestAnimationFrame(syncHeroPreview);
+        }
+        requestAnimationFrame(syncHeroPreview);
+
+        // Real Live Camera Integration using VideoAsciiEngine.loadStream
+        function syncCameraHud(state) {
+          const isCam = Boolean(state && state.active && state.isLiveStream);
+          if (cameraHudBar) {
+            cameraHudBar.classList.toggle("visible", isCam);
+            cameraHudBar.setAttribute("aria-hidden", String(!isCam));
+          }
+          if (useCameraBtn) {
+            useCameraBtn.textContent = isCam ? "Stop Camera" : "Use Camera";
+            useCameraBtn.classList.toggle("active", isCam);
+          }
+          if (cameraMirrorBtn && state) {
+            cameraMirrorBtn.textContent = state.mirror ? "Mirror On" : "Mirror Off";
+            cameraMirrorBtn.classList.toggle("active", Boolean(state.mirror));
+          }
+        }
+
+        async function startCameraAscii() {
+          if (!videoAsciiEngine) {
+            showToast("Video engine unavailable");
+            return;
+          }
+          const stNow = videoAsciiEngine.getPlaybackState();
+          if (stNow.active && stNow.isLiveStream) {
+            stopCameraAscii();
+            return;
+          }
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast("Camera API is unavailable in this browser context — upload a photo or use HTTPS");
+            return;
+          }
+          try {
+            showToast("Requesting camera access…");
+            const stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: false,
+            });
+            videoAsciiEngine.setParams(getGenParams());
+            const st = await videoAsciiEngine.loadStream(stream, { mirror: true, filename: "Live Camera" });
+            animator.setVideoSource(videoAsciiEngine);
+            syncVideoControlsUI(st);
+            syncCameraHud(st);
+            setStudioSection("create", false);
+            showToast("Live Camera ASCII active — click Capture Photo or tune filters");
+          } catch (err) {
+            const msg = err && err.name === "NotAllowedError"
+              ? "Camera permission denied — allow camera access or upload a photo"
+              : "No accessible camera found — upload a photo or try demo";
+            showToast(msg);
+          }
+        }
+
+        function stopCameraAscii() {
+          if (!videoAsciiEngine) return;
+          videoAsciiEngine.clear();
+          animator.setVideoSource(null);
+          syncVideoControlsUI();
+          syncCameraHud({ active: false, isLiveStream: false });
+          generatePortrait(false);
+          showToast("Camera stopped");
+        }
+
+        if (videoAsciiEngine) {
+          const origOnState = videoAsciiEngine.onStateChange;
+          videoAsciiEngine.onStateChange = (st) => {
+            if (origOnState) origOnState(st);
+            syncCameraHud(st);
+          };
+        }
+
+        if (cameraCaptureBtn && videoAsciiEngine) {
+          cameraCaptureBtn.addEventListener("click", async () => {
+            try {
+              showToast("Capturing camera snapshot…");
+              const blob = await videoAsciiEngine.captureSnapshotBlob();
+              const file = new File([blob], "camera_portrait.jpg", { type: blob.type || "image/jpeg" });
+              videoAsciiEngine.clear();
+              animator.setVideoSource(null);
+              syncCameraHud({ active: false, isLiveStream: false });
+              await uploadFile(file);
+              setStudioSection("create", true);
+            } catch (err) {
+              showToast(err.message || "Could not capture photo");
+            }
+          });
+        }
+        if (cameraMirrorBtn && videoAsciiEngine) {
+          cameraMirrorBtn.addEventListener("click", () => {
+            const st = videoAsciiEngine.getPlaybackState();
+            videoAsciiEngine.setMirror(!st.mirror);
+          });
+        }
+        if (cameraStopBtn) cameraStopBtn.addEventListener("click", stopCameraAscii);
+        if (useCameraBtn) useCameraBtn.addEventListener("click", startCameraAscii);
+
+        // Wire Top Navigation & Hero CTAs
+        const brandHomeLink = document.getElementById("brandHomeLink");
+        if (brandHomeLink) {
+          brandHomeLink.addEventListener("click", (e) => {
+            e.preventDefault();
+            setStudioSection("home", false);
+          });
+        }
+        if (navButtons.home) navButtons.home.addEventListener("click", () => setStudioSection("home", false));
+        if (navButtons.create) navButtons.create.addEventListener("click", () => setStudioSection("create", true));
+        if (navButtons.advanced) navButtons.advanced.addEventListener("click", () => setStudioSection("advanced", true));
+        if (navButtons.about) navButtons.about.addEventListener("click", () => setAboutOpen(true));
+        if (tierQuickBtn) tierQuickBtn.addEventListener("click", () => setDrawerTier("quick"));
+        if (tierAdvancedBtn) tierAdvancedBtn.addEventListener("click", () => setDrawerTier("advanced"));
+
+        if (mobileNavToggle && studioMainNav) {
+          mobileNavToggle.addEventListener("click", () => {
+            const open = studioMainNav.classList.toggle("open");
+            mobileNavToggle.setAttribute("aria-expanded", String(open));
+          });
+        }
+
+        const heroUploadBtn = document.getElementById("heroUploadBtn");
+        const heroCameraBtn = document.getElementById("heroCameraBtn");
+        const heroDemoBtn = document.getElementById("heroDemoBtn");
+        const heroVideoBtn = document.getElementById("heroVideoBtn");
+        const heroEnterStudioBtn = document.getElementById("heroEnterStudioBtn");
+        const aboutCloseBtn = document.getElementById("aboutCloseBtn");
+
+        if (heroUploadBtn) heroUploadBtn.addEventListener("click", () => document.getElementById("photoInput").click());
+        if (heroVideoBtn) heroVideoBtn.addEventListener("click", () => document.getElementById("videoInput").click());
+        if (heroCameraBtn) heroCameraBtn.addEventListener("click", startCameraAscii);
+        if (heroEnterStudioBtn) heroEnterStudioBtn.addEventListener("click", () => setStudioSection("create", true));
+        if (heroDemoBtn) {
+          heroDemoBtn.addEventListener("click", async () => {
+            if (videoAsciiEngine && videoAsciiEngine.active) {
+              videoAsciiEngine.clear();
+              animator.setVideoSource(null);
+              syncCameraHud({ active: false, isLiveStream: false });
+            }
+            setStudioSection("create", true);
+            demoIdx = (demoIdx + 1) % 2;
+            if (demoIdx === 1) {
+              try {
+                const resp = await fetch("static/samples/bw_portrait.jpg");
+                const blob = await resp.blob();
+                await uploadFile(new File([blob], "bw_portrait.jpg", { type: "image/jpeg" }));
+              } catch (_) {
+                animator.replay();
+              }
+            } else {
+              imageToken = "default";
+              await generatePortrait(false);
+              animator.replay();
+            }
+          });
+        }
+
+        if (heroPreviewBwBtn) {
+          heroPreviewBwBtn.addEventListener("click", () => {
+            switchColorMode("monochrome");
+            heroPreviewBwBtn.classList.add("active");
+            if (heroPreviewColorBtn) heroPreviewColorBtn.classList.remove("active");
+          });
+        }
+        if (heroPreviewColorBtn) {
+          heroPreviewColorBtn.addEventListener("click", () => {
+            switchColorMode("true_color");
+            heroPreviewColorBtn.classList.add("active");
+            if (heroPreviewBwBtn) heroPreviewBwBtn.classList.remove("active");
+          });
+        }
+        if (heroPreviewReplayBtn) {
+          heroPreviewReplayBtn.addEventListener("click", () => animator.replay());
+        }
+
+        if (aboutCloseBtn) aboutCloseBtn.addEventListener("click", () => setAboutOpen(false));
+        if (aboutModal) {
+          aboutModal.addEventListener("click", (e) => {
+            if (e.target === aboutModal) setAboutOpen(false);
+          });
+        }
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && aboutModal && aboutModal.classList.contains("open")) {
+            setAboutOpen(false);
+          }
+        });
+
+        // Override idle hiding check so Home landing overlay, drawer open, and About stay accessible
+        const origSetUiIdle = window.setUiIdle;
+        window.setUiIdle = (idle) => {
+          if (idle && (document.body.classList.contains("view-home") || document.body.classList.contains("about-open") || drawer.classList.contains("open"))) {
+            return;
+          }
+          origSetUiIdle(idle);
+        };
+
+        setStudioSection("home", false);
+      })();
     })();
   </script>
 </body>

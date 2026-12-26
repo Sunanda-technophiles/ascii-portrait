@@ -48,6 +48,10 @@
 
       this.active = false;
       this.ready = false;
+      this.isLiveStream = false;
+      this.mediaStream = null;
+      this.mirrorStream = true;
+      this._lastStreamTickMs = 0;
       this.objectUrl = "";
       this.sourceFile = null;
       this.filename = "";
@@ -297,9 +301,89 @@
       });
     }
 
+    loadStream(stream, opts = {}) {
+      return new Promise((resolve, reject) => {
+        if (!stream) {
+          reject(new Error("No camera stream provided"));
+          return;
+        }
+        this._mountVideoInDom();
+        this.clear(false);
+        this.active = true;
+        this.ready = false;
+        this.isLiveStream = true;
+        this.mediaStream = stream;
+        this.mirrorStream = opts.mirror !== false;
+        this.filename = opts.filename || "Live Camera";
+        this._lastCacheTime = -1;
+        this._lastStreamTickMs = 0;
+        this.video.muted = true;
+        this.video.srcObject = stream;
+
+        const finishReady = async () => {
+          this.videoWidth = this.video.videoWidth || 1280;
+          this.videoHeight = this.video.videoHeight || 720;
+          this.ready = true;
+          this.framesRendered = 0;
+          this._lastSampledTime = -1;
+          this._lastCacheTime = -1;
+          this._recomputeGrid();
+          await this.video.play().catch(() => {});
+          const st = this.getPlaybackState();
+          if (this.onReady) this.onReady(st);
+          if (this.onStateChange) this.onStateChange(st);
+          resolve(st);
+        };
+
+        if (this.video.readyState >= 2) {
+          finishReady();
+        } else {
+          this.video.addEventListener("loadeddata", finishReady, { once: true });
+          this.video.play().catch(() => {});
+        }
+      });
+    }
+
+    setMirror(enabled) {
+      this.mirrorStream = Boolean(enabled);
+      this._paramsDirty = true;
+      this._lastCacheTime = -1;
+      if (this.onStateChange) this.onStateChange(this.getPlaybackState());
+    }
+
+    captureSnapshotBlob() {
+      if (!this.active || !this.ready || this.video.readyState < 2) {
+        return Promise.reject(new Error("No active camera or video frame to capture"));
+      }
+      const w = Math.max(64, this.videoWidth || this.video.videoWidth || 1280);
+      const h = Math.max(64, this.videoHeight || this.video.videoHeight || 720);
+      const snap = document.createElement("canvas");
+      snap.width = w;
+      snap.height = h;
+      const sctx = snap.getContext("2d");
+      if (this.isLiveStream && this.mirrorStream) {
+        sctx.translate(w, 0);
+        sctx.scale(-1, 1);
+      }
+      sctx.drawImage(this.video, 0, 0, w, h);
+      return new Promise((resolve, reject) => {
+        snap.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Could not capture camera snapshot"));
+        }, "image/jpeg", 0.94);
+      });
+    }
+
     clear(notify = true) {
+      if (this.mediaStream) {
+        try {
+          this.mediaStream.getTracks().forEach((t) => t.stop());
+        } catch (_) {}
+        this.mediaStream = null;
+      }
       try {
         this.video.pause();
+        this.video.srcObject = null;
         this.video.removeAttribute("src");
         this.video.load();
       } catch (_) {}
@@ -309,12 +393,14 @@
       }
       this.active = false;
       this.ready = false;
+      this.isLiveStream = false;
       this.sourceFile = null;
       this.filename = "";
       this.autoplayMutedFallback = false;
       this.framesRendered = 0;
       this._cachedRows = null;
       this._lastSampledTime = -1;
+      this._lastStreamTickMs = 0;
       if (notify && this.onStateChange) {
         this.onStateChange(this.getPlaybackState());
       }
@@ -383,6 +469,8 @@
       return {
         active: this.active,
         ready: this.ready,
+        isLiveStream: Boolean(this.isLiveStream),
+        mirror: Boolean(this.mirrorStream),
         paused: this.video.paused,
         ended: this.video.ended,
         currentTime: Number.isFinite(this.video.currentTime) ? this.video.currentTime : 0,
@@ -405,17 +493,31 @@
       const cols = this.cols;
       const rows = this.rows;
       const vTime = this.video.currentTime;
-      if (!this._paramsDirty && this._cachedRows && Math.abs(vTime - this._lastSampledTime) < 0.002) {
+      const nowMs = performance.now();
+      if (
+        !this.isLiveStream &&
+        !this._paramsDirty &&
+        this._cachedRows &&
+        Math.abs(vTime - this._lastSampledTime) < 0.002
+      ) {
         return this._cachedRows;
       }
 
       this._lastSampledTime = vTime;
+      this._lastStreamTickMs = nowMs;
       this._paramsDirty = false;
       this.framesRendered += 1;
 
+      this.sampleCtx.save();
+      this.sampleCtx.setTransform(1, 0, 0, 1, 0, 0);
       this.sampleCtx.imageSmoothingEnabled = true;
       this.sampleCtx.imageSmoothingQuality = "high";
+      if (this.isLiveStream && this.mirrorStream) {
+        this.sampleCtx.translate(cols, 0);
+        this.sampleCtx.scale(-1, 1);
+      }
       this.sampleCtx.drawImage(this.video, 0, 0, cols, rows);
+      this.sampleCtx.restore();
       const pixels = this.sampleCtx.getImageData(0, 0, cols, rows).data;
 
       const ramp = this._resolveRamp();
@@ -540,7 +642,8 @@
       const cacheH = Math.max(64, Math.round(gridH * safeDpr));
       const vTime = this.video ? Number(this.video.currentTime || 0) : 0;
       const sizeChanged = this._frameCacheCanvas.width !== cacheW || this._frameCacheCanvas.height !== cacheH;
-      const frameDue = this._lastCacheTime < 0 || Math.abs(vTime - this._lastCacheTime) >= 0.041;
+      const streamDue = this.isLiveStream && performance.now() - this._lastStreamTickMs >= 41;
+      const frameDue = this._lastCacheTime < 0 || streamDue || Math.abs(vTime - this._lastCacheTime) >= 0.041;
 
       if (sizeChanged || this._paramsDirty || frameDue) {
         const cells = this._sampleCurrentFrame();
