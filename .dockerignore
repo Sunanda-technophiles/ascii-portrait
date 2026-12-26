@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+venv
+.vscode
+__pycache__
+*.py[cod]
+.DS_Store
+Thumbs.db
+.env
+.env.*
+.oauth_tokens*.json
+output/*
+!output/default_portrait_ascii.html
+!output/default_portrait_ascii.png
+!output/default_portrait_ascii.txt

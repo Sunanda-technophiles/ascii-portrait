@@ -2,8 +2,14 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.vscode/
 .DS_Store
 Thumbs.db
 .env
 .env.*
+!.env.example
 .oauth_tokens*.json
+output/*
+!output/default_portrait_ascii.html
+!output/default_portrait_ascii.png
+!output/default_portrait_ascii.txt

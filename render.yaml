@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ascii-portrait-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: HOST
+        value: 0.0.0.0

@@ -1,32 +1,42 @@
 # True-Color ASCII Portrait Studio
 
-A photorealistic Python + HTML5 Canvas ASCII face portrait engine that renders every character in the true RGB color of the source photograph on a pure black background.
+A photorealistic Python + HTML5 Canvas ASCII Portrait, ASCII Video, Cosmic Space Visualizer, and Universal Music Studio web application.
 
-## Features
+## Key Features
 
-- **True-Color RGB Pixel Sampling**: Resamples the EXIF-corrected RGB photo with `LANCZOS` alongside calibrated luminance and unsharp masking, preserving natural skin tones, hair, eye color, glasses reflections, clothing colors, and colored bindis up to **320 columns**.
-- **Color Grading & Modes**: Switch between **True Photo Color**, **Vivid Studio Color**, and **Monochrome Terminal**, with tunable **Color Vibrance / Saturation** (`0.0–2.0`) and **Background Black Threshold** (`0–90`).
-- **60 FPS Optical Bloom & Cursor Magicka**: Offscreen 1/4-resolution true-color bloom, radial/rune/scanline reveal animations, palette-sampled stardust motes, and interactive spring-physics cursor lantern illumination.
-- **Editorial Typography Overlay**: Large serif overlay initially displaying `LOVE`, customizable in text, position, size, and opacity.
-- **Full Export Parity**: Export plain-text `.txt`, self-contained animated true-color `.html`, and 4K optical-bloom `.png` into `output/`.
+- **True-Color ASCII Portrait & Live Video**: Renders uploaded photos and videos (`.mp4`, `.webm`, `.mov`, `.m4v`) in crisp true RGB ASCII with real-time browser playback, audio routing, and `.mp4` / `.png` / `.html` / `.txt` export.
+- **Animation Studio & Cosmic Universe**: 60 FPS optical bloom, orbital rings, seasonal atmosphere, interactive Magic Mode cursor spells, and selectable 3D planetary environments (Moon, Earth, Saturn, Deep Space, Galaxy).
+- **Universal Music Studio**: Floating luminous Moon disc player paired with quota-free YouTube search, Spotify/SoundCloud embeds, Audius/Internet Archive/Deezer resolution, direct audio streams, and optional YouTube OAuth 2.0 integration.
 
-## Installation & Running (Linux)
+## Local Installation & Running
+
+**System prerequisites:** Python 3.11+ and `ffmpeg` (optional `yt-dlp` for expanded YouTube search).
 
 ```bash
-cd "/home/sunanda/picture frame/ascii-portrait"
+cd ascii-portrait
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env   # Optional: add API / OAuth keys
 python3 main.py
 ```
 
 Open `http://127.0.0.1:8000` in your browser.
 
-### Headless CLI Export
+### Headless CLI Portrait Export
 
 ```bash
 python3 main.py --cli static/samples/default_portrait.jpg --columns 220 --color-mode true_color --overlay LOVE
 ```
+
+## Free Deployment (Render Docker — $0/month)
+
+1. Push this repository cleanly to GitHub (`.env` and `.oauth_tokens*.json` are gitignored).
+2. Create a free account at **Render** and select **New → Blueprint** (uses [render.yaml](render.yaml)) or **New → Web Service** (Runtime: **Docker**).
+3. Connect this GitHub repo — Render builds the [Dockerfile](Dockerfile) (installing Python, `Pillow`, `Jinja2`, `ffmpeg`, and `yt-dlp`) and listens on `0.0.0.0:$PORT`.
+4. *(Optional)* Add `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` (`https://<your-app>.onrender.com/api/youtube/oauth/callback`) under **Environment** in Render.
+
+> **Free-tier note:** Render's `$0` Hobby instance uses 512 MB RAM / 0.1 CPU and sleeps after 15 minutes of inactivity (~50–60s cold start on wake). Live ASCII video playback runs smoothly in the visitor's browser, while server-side `ffmpeg` MP4 exports run slower under free CPU limits.
 
 ## Keyboard Shortcuts (Web UI)
 

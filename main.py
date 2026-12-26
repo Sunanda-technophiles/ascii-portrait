@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
@@ -227,6 +228,10 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
+
+        if path == "/healthz":
+            self._send_json({"ok": True})
+            return
 
         if path == "/" or path == "/index.html":
             index_file = TEMPLATES_DIR / "index.html"
@@ -609,9 +614,13 @@ def run_cli(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    env_port = os.environ.get("PORT", "").strip()
+    default_port = int(env_port) if env_port.isdigit() else 8000
+    default_host = os.environ.get("HOST", "").strip() or ("0.0.0.0" if env_port else "127.0.0.1")
+
     parser = argparse.ArgumentParser(description="True-Color Photorealistic ASCII Portrait Studio")
-    parser.add_argument("--host", default="127.0.0.1", help="Server bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8000, help="Server port (default: 8000)")
+    parser.add_argument("--host", default=default_host, help="Server bind host (default: 127.0.0.1, or 0.0.0.0 when PORT is set)")
+    parser.add_argument("--port", type=int, default=default_port, help="Server port (default: 8000 or $PORT)")
     parser.add_argument("--cli", metavar="IMAGE_PATH", help="Run headless export on an image file")
     parser.add_argument("--columns", type=int, default=180, help="ASCII grid width in characters (up to 400)")
     parser.add_argument("--contrast", type=float, default=1.25, help="Contrast multiplier")
