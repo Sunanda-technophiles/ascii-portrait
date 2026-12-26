@@ -226,7 +226,7 @@
           checkReady();
         } catch (_) {}
       };
-      img.src = "/static/samples/earth_map.jpg";
+      img.src = "static/samples/earth_map.jpg";
     } catch (_) {}
 
     try {
@@ -256,7 +256,7 @@
           checkReady();
         } catch (_) {}
       };
-      aux.src = "/static/samples/earth_aux.jpg";
+      aux.src = "static/samples/earth_aux.jpg";
     } catch (_) {}
   }
 
@@ -287,7 +287,7 @@
           _REAL_SATURN_MAP.ready = true;
         } catch (_) {}
       };
-      img.src = "/static/samples/saturn_map.jpg";
+      img.src = "static/samples/saturn_map.jpg";
     } catch (_) {}
   }
 
@@ -623,7 +623,7 @@
           _REAL_MOON_MAP.ready = true;
         } catch (_) {}
       };
-      img.src = "/static/samples/moon_lro_map.jpg";
+      img.src = "static/samples/moon_lro_map.jpg";
     } catch (_) {}
   }
 

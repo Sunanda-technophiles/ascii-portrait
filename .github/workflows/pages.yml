@@ -1,0 +1,52 @@
+name: Deploy Static Site to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble GitHub Pages static bundle
+        run: |
+          mkdir -p _site
+          cp -r static _site/static
+          python3 -c '
+          from pathlib import Path
+          html = Path("templates/index.html").read_text(encoding="utf-8")
+          marker = "<script src=\"static/js/static_pages_shim.js\"></script>"
+          inject = "<script>window.__ASCII_STATIC_PAGES__ = true;</script>\n  " + marker
+          assert marker in html, "Expected static_pages_shim.js tag in templates/index.html"
+          Path("_site/index.html").write_text(html.replace(marker, inject, 1), encoding="utf-8")
+          '
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

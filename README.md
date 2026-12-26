@@ -8,6 +8,12 @@ A photorealistic Python + HTML5 Canvas ASCII Portrait, ASCII Video, Cosmic Space
 - **Animation Studio & Cosmic Universe**: 60 FPS optical bloom, orbital rings, seasonal atmosphere, interactive Magic Mode cursor spells, and selectable 3D planetary environments (Moon, Earth, Saturn, Deep Space, Galaxy).
 - **Universal Music Studio**: Floating luminous Moon disc player paired with quota-free YouTube search, Spotify/SoundCloud embeds, Audius/Internet Archive/Deezer resolution, direct audio streams, and optional YouTube OAuth 2.0 integration.
 
+## Live Demo on GitHub Pages
+
+This project automatically deploys as a static site to **GitHub Pages** via [.github/workflows/pages.yml](.github/workflows/pages.yml) (`https://sunanda-technophiles.github.io/ascii-portrait/`), using [static_pages_shim.js](static/js/static_pages_shim.js) for client-side Photo/Video ASCII rendering, PNG/TXT/HTML export, and CORS-enabled public music search without any external server.
+
+> Note: Server-side `ffmpeg` MP4 transcoding and personal YouTube OAuth account sync are available when running `python3 main.py` locally.
+
 ## Local Installation & Running
 
 **System prerequisites:** Python 3.11+ and `ffmpeg` (optional `yt-dlp` for expanded YouTube search).
