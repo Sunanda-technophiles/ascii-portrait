@@ -1591,6 +1591,7 @@
       this._renderTrackList();
       this._syncTransportUI();
       this._startTicker();
+      this.toggleMagicMode(true, { silent: true });
     }
 
     _loadState() {
@@ -1792,7 +1793,7 @@
         this.navBtn.type = "button";
         this.navBtn.id = "musicStudioNavBtn";
         this.navBtn.className = "pill-btn ms-nav-btn";
-        this.navBtn.title = "Toggle Floating Music Panel (U)";
+        this.navBtn.title = "Open / Close Music Studio (U)";
         this.navBtn.innerHTML = `
           <span class="ms-nav-dot" aria-hidden="true"></span>
           <span class="ms-nav-eq" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -2867,11 +2868,8 @@
         this.navBtn.addEventListener("click", () => {
           if (this.isExpanded) {
             this.minimizeToPortrait();
-          } else if (!this.miniVisible) {
-            this.miniVisible = true;
-            this.toggleDiskExpanded(true);
           } else {
-            this.toggleDiskExpanded();
+            this.openOverlay();
           }
         });
       }
@@ -3373,11 +3371,8 @@
         if (e.key === "u" || e.key === "U") {
           if (this.isExpanded) {
             this.minimizeToPortrait();
-          } else if (!this.miniVisible) {
-            this.miniVisible = true;
-            this.toggleDiskExpanded(true);
           } else {
-            this.toggleDiskExpanded();
+            this.openOverlay();
           }
         } else if (e.key === "Escape") {
           if (this.isExpanded) {
@@ -3451,6 +3446,9 @@
       if (this.navBtn) this.navBtn.classList.add("active");
       this._syncEmbedStagePosition();
       this._syncTransportUI();
+      if (this.magicMode && this.magicCanvas) {
+        this.magicCanvas.resize();
+      }
       this._ensureTickerRunning();
     }
 
@@ -5627,7 +5625,8 @@
       }
     }
 
-    toggleMagicMode(force) {
+    toggleMagicMode(force, opts = {}) {
+      const silent = Boolean(opts && opts.silent);
       const next = typeof force === "boolean" ? force : !this.magicMode;
       this.magicMode = next;
       if (this.overlay) {
@@ -5652,13 +5651,17 @@
           }
         }
         this._ensureTickerRunning();
-        this.onStatus("Enchanted Magic Mode active — click Magic again to clear & exit");
+        if (!silent) {
+          this.onStatus("Enchanted Magic Mode active — click Magic again to clear & exit");
+        }
       } else {
         if (this.magicCanvas) {
           this.magicCanvas.clear(false);
         }
         this._magicLastPtr = null;
-        this.onStatus("Magic Mode turned off & cleared");
+        if (!silent) {
+          this.onStatus("Magic Mode turned off & cleared");
+        }
       }
       if (this.onMagicModeChange) {
         try {
