@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>ASCII Portrait Studio — Transform Your Photos Into Living Art</title>
   <link rel="icon" href="data:," />
@@ -3014,10 +3014,14 @@
         const isOpen = Boolean(drawer && drawer.classList.contains("open"));
         document.body.classList.toggle("drawer-open", isOpen);
         const vw = window.innerWidth || 1280;
-        if (isOpen && vw > 768) {
+        const vh = window.innerHeight || 720;
+        const isLandscapeCompact = vw <= 960 && vh <= 520;
+        const sideBySide = vw > 768 || isLandscapeCompact;
+        if (isOpen && sideBySide) {
           const drawerW = Math.round(drawer.getBoundingClientRect().width || 364);
-          const safeRight = Math.min(vw - 260, drawerW + 30);
-          document.documentElement.style.setProperty("--drawer-safe-right", `${Math.max(280, safeRight)}px`);
+          const minCanvasW = isLandscapeCompact ? 240 : 260;
+          const safeRight = Math.min(vw - minCanvasW, drawerW + (isLandscapeCompact ? 12 : 30));
+          document.documentElement.style.setProperty("--drawer-safe-right", `${Math.max(220, safeRight)}px`);
         } else {
           document.documentElement.style.setProperty("--drawer-safe-right", "0px");
         }

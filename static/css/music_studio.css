@@ -2185,72 +2185,40 @@
   }
 }
 
-@media (max-width: 640px) {
-  .ms-brand-text p,
-  .ms-live-pill {
-    display: none;
-  }
-
-  .ms-mini-player.ms-disk-player {
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
-    width: auto;
-  }
-
+@media (min-width: 769px) and (max-width: 1100px) {
   .ms-disk-orb-wrap {
-    width: 126px;
-    height: 126px;
+    width: 210px;
+    height: 210px;
   }
 
   .ms-disk-orb {
-    width: 116px;
-    height: 116px;
-    margin-left: -14px;
+    width: 188px;
+    height: 188px;
+    margin-left: -28px;
   }
 
   .ms-disk-ring-canvas {
-    width: 198px;
-    height: 198px;
+    width: 300px;
+    height: 300px;
   }
 
   .ms-orbital-play-btn {
-    width: 42px;
-    height: 42px;
-    right: -2px;
-  }
-
-  .ms-disk-pill-bar {
-    margin-left: 0;
-    transform: none;
+    width: 46px;
+    height: 46px;
+    right: 2px;
   }
 
   .ms-disk-card.ms-disk-floating-stack {
-    min-width: 0;
-    flex: 1;
-    max-width: none;
-    margin-left: -12px;
-    margin-top: 0;
+    margin-left: -46px;
+    min-width: 190px;
+    max-width: 235px;
   }
+}
 
-  .ms-disk-now-block {
-    margin-left: 0;
-    transform: none;
-  }
-
-  .ms-np-accent-bar {
-    height: 30px;
-  }
-
-  .ms-disk-now-block .ms-mini-title {
-    font-size: 14px;
-  }
-
-  .ms-dq-row.ms-dq-0,
-  .ms-dq-row.ms-dq-1,
-  .ms-dq-row.ms-dq-2 {
-    margin-left: 0;
-    transform: none;
+@media (max-width: 768px), (max-width: 960px) and (max-height: 520px) {
+  .ms-brand-text p,
+  .ms-live-pill {
+    display: none;
   }
 
   .ms-head-btn {
@@ -2260,6 +2228,301 @@
 
   .ms-track-titles h2 {
     font-size: 18px;
+  }
+
+  /* Dedicated Compact Bottom Mini-Player (Mobile Portrait & Landscape) */
+  .ms-mini-player.ms-disk-player {
+    position: fixed;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    top: auto !important;
+    width: 100%;
+    max-width: 100vw;
+    z-index: 36;
+    padding: 8px max(10px, env(safe-area-inset-right, 10px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 10px));
+    background: rgba(8, 12, 26, 0.94);
+    border-top: 1px solid rgba(154, 178, 255, 0.24);
+    border-radius: 16px 16px 0 0;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.65);
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .ms-mini-player.ms-disk-player .ms-disk-ring-canvas {
+    display: none;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-dock-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-orb-wrap {
+    width: auto;
+    height: auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-orb-wrap:hover {
+    transform: none;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-orb {
+    width: 40px;
+    height: 40px;
+    margin-left: 0;
+    flex-shrink: 0;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-orbital-play-btn {
+    position: static;
+    transform: none;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-orbital-play-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-card.ms-disk-floating-stack {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    max-width: none;
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-now-block {
+    order: 1;
+    margin: 0;
+    transform: none;
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-np-accent-bar {
+    height: 26px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-status-wrap {
+    gap: 4px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-status-badge {
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-source-badge {
+    display: none;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-now-block .ms-mini-title {
+    font-size: 12.5px;
+    margin-top: 0;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-now-block .ms-mini-artist {
+    font-size: 10px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-pill-bar {
+    order: 2;
+    margin: 0;
+    padding: 0;
+    transform: none;
+    gap: 4px;
+    flex-shrink: 0;
+    cursor: default;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-pill-bar .ms-mini-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  /* Move secondary actions cleanly into Expanded Bottom Sheet when compact */
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-vol-dock,
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-hide-btn,
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-queue-preview,
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-expanded-extras {
+    display: none;
+  }
+
+  /* Flip chevron up on collapsed bottom dock so direction matches bottom sheet expansion */
+  .ms-mini-player.ms-disk-player:not(.expanded) #msMiniExpandControlsBtn svg {
+    transform: rotate(180deg);
+  }
+
+  /* Expanded Bottom Sheet (Full Controls + Queue + Search/Playlists Drawer) */
+  .ms-mini-player.ms-disk-player.expanded {
+    z-index: 44;
+    max-height: min(76dvh, calc(100dvh - 64px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px max(14px, env(safe-area-inset-right, 14px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 14px));
+    border-radius: 20px 20px 0 0;
+    background: rgba(8, 12, 26, 0.97);
+    border-top: 1px solid rgba(164, 186, 255, 0.30);
+    box-shadow: 0 -22px 60px rgba(0, 0, 0, 0.88);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded::before {
+    content: "";
+    display: block;
+    align-self: center;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(206, 218, 255, 0.28);
+    flex-shrink: 0;
+    order: 0;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-dock-row {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-orb-wrap {
+    width: 100%;
+    height: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-orb {
+    width: 52px;
+    height: 52px;
+    margin-left: 0;
+    flex-shrink: 0;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-orbital-play-btn {
+    position: static;
+    transform: none;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-card.ms-disk-floating-stack {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-pill-bar {
+    order: 2;
+    margin: 0;
+    transform: none;
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+    cursor: default;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-pill-bar .ms-mini-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-vol-popover {
+    width: 84px;
+    opacity: 1;
+    padding: 6px 9px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-now-block {
+    order: 1;
+    margin: 0;
+    transform: none;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-now-block .ms-mini-title {
+    font-size: 16px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-expanded-extras {
+    order: 3;
+    display: flex;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-extra-btns .ms-mini-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-disk-queue-preview {
+    order: 4;
+    gap: 6px;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-dq-row.ms-dq-0,
+  .ms-mini-player.ms-disk-player.expanded .ms-dq-row.ms-dq-1,
+  .ms-mini-player.ms-disk-player.expanded .ms-dq-row.ms-dq-2 {
+    margin-left: 0;
+    transform: none;
+  }
+
+  .ms-mini-player.ms-disk-player.expanded .ms-float-lib-drawer.open {
+    order: 5;
+    width: 100%;
+    max-width: 100%;
+    box-shadow: none;
+    background: rgba(14, 20, 42, 0.72);
+  }
+}
+
+@media (max-width: 360px) {
+  .ms-mini-player.ms-disk-player:not(.expanded) {
+    padding: 6px max(8px, env(safe-area-inset-right, 8px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 8px));
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-disk-orb {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) .ms-orbital-play-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ms-mini-player.ms-disk-player:not(.expanded) #msMiniLibBtn {
+    display: none;
   }
 }
 

@@ -2482,9 +2482,15 @@
       return out;
     }
 
+    _isMobileMiniDock() {
+      const vw = global.innerWidth || 1280;
+      const vh = global.innerHeight || 720;
+      return vw <= 768 || (vw <= 960 && vh <= 520);
+    }
+
     _applyDiskPosition() {
       if (!this.miniPlayer) return;
-      if (this.diskPosition && global.innerWidth > 640) {
+      if (this.diskPosition && !this._isMobileMiniDock()) {
         const w = this.miniPlayer.offsetWidth || 340;
         const h = this.miniPlayer.offsetHeight || 130;
         const left = Math.max(12, Math.min(global.innerWidth - w - 12, this.diskPosition.left));
@@ -2509,6 +2515,7 @@
       let origTop = 0;
 
       const onDown = (e) => {
+        if (this._isMobileMiniDock()) return;
         if (e.button !== undefined && e.button !== 0) return;
         const target = e.target;
         if (target && target.closest("input, select, .ms-float-list, .ms-float-search-row")) return;
@@ -5349,6 +5356,10 @@
       this.miniPlayer.classList.toggle("visible", showMini);
       this.miniPlayer.classList.toggle("playing", this.isPlaying);
       this.miniPlayer.classList.toggle("expanded", this.diskExpanded);
+      this._applyDiskPosition();
+      if (this.dom.diskExpandControlsBtn) {
+        this.dom.diskExpandControlsBtn.setAttribute("aria-expanded", String(this.diskExpanded));
+      }
       if (this.dom.diskStatusBadge) {
         const diskBadgeMap = {
           standby: "STANDBY",
