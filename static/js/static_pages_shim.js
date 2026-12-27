@@ -271,7 +271,8 @@
   }
 
   async function renderPortraitPngBlob(payload, params) {
-    const scale = 2;
+    const reqScale = Number(params && params.export_scale);
+    const scale = reqScale >= 5 ? 2.5 : reqScale <= 2 ? 1.4 : 2;
     const cellW = 10 * scale;
     const cellH = 16 * scale;
     const padX = 44 * scale;
@@ -306,12 +307,22 @@
     if (ov.text && ov.position !== "hidden") {
       const op = Math.max(0, Math.min(1, Number(ov.opacity ?? 0.9)));
       const sz = Math.round(72 * scale * Number(ov.size ?? 1.0));
+      const fStyle = String(ov.font_style || "serif");
+      const fontMap = {
+        sans: `700 ${sz}px "Space Grotesk", "Inter", sans-serif`,
+        italic: `italic 600 ${sz}px Georgia, "Times New Roman", serif`,
+        mono: `700 ${sz}px "JetBrains Mono", "DejaVu Sans Mono", monospace`,
+        serif: `600 ${sz}px Georgia, "Times New Roman", serif`,
+      };
       ctx.save();
       ctx.globalAlpha = op;
-      ctx.font = `600 ${sz}px Georgia, "Times New Roman", serif`;
-      ctx.fillStyle = "#f4f6ff";
-      ctx.textAlign = "center";
-      ctx.fillText(String(ov.text), w * 0.5, ov.position === "top" ? padY + sz : h - padY * 0.9);
+      ctx.font = fontMap[fStyle] || fontMap.serif;
+      ctx.fillStyle = String(ov.color || "#f4f6ff");
+      const align = String(ov.align || "center");
+      ctx.textAlign = align === "left" ? "left" : align === "right" ? "right" : "center";
+      const tx = align === "left" ? padX * 1.4 : align === "right" ? w - padX * 1.4 : w * 0.5;
+      const ty = ov.position === "top" ? padY + sz : ov.position === "center" ? h * 0.56 : h - padY * 0.9;
+      ctx.fillText(String(ov.text), tx, ty);
       ctx.restore();
     }
 

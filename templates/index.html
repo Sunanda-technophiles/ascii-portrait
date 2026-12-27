@@ -478,8 +478,14 @@
         <span class="grid-meta" id="gridMeta">-- x --</span>
       </div>
       <div class="drawer-tier-tabs" role="tablist" aria-label="Studio Mode">
-        <button class="tier-tab-btn active" id="tierQuickBtn" type="button" role="tab" aria-selected="true">Create</button>
-        <button class="tier-tab-btn" id="tierAdvancedBtn" type="button" role="tab" aria-selected="false">Advanced</button>
+        <button class="tier-tab-btn active" id="tierQuickBtn" type="button" role="tab" aria-selected="true">Quick Create</button>
+        <button class="tier-tab-btn" id="tierAdvancedBtn" type="button" role="tab" aria-selected="false">Advanced Studio</button>
+      </div>
+      <div class="drawer-utility-row">
+        <button class="drawer-util-btn" id="drawerUndoBtn" type="button" title="Undo setting change (Ctrl+Z)">Undo</button>
+        <button class="drawer-util-btn" id="drawerRedoBtn" type="button" title="Redo setting change (Ctrl+Y)">Redo</button>
+        <button class="drawer-util-btn" id="drawerResetBtn" type="button" title="Reset visual controls cleanly">Reset</button>
+        <button class="drawer-util-btn accent" id="drawerOpenGuidedBtn" type="button" title="Open 4-Step Beginner Workflow">Guided ↗</button>
       </div>
     </div>
 
@@ -521,579 +527,676 @@
       </div>
     </section>
 
-    <section class="section">
-      <div class="section-title">Rendering Mode &amp; Colour</div>
-
-      <div class="mode-switch mode-switch-drawer" role="group" aria-label="Black and White or Full Colour">
-        <button class="mode-btn" id="drawerBwBtn" type="button" data-mode="monochrome">Black &amp; White</button>
-        <button class="mode-btn active" id="drawerColorBtn" type="button" data-mode="true_color">Full Colour</button>
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="colorModeSelect">Colour Profile</label>
+    <!-- GROUP 1: VISUAL CONTROLS -->
+    <details class="studio-accordion" open data-acc="visual">
+      <summary class="studio-acc-summary">
+        <span>Visual Controls</span>
+        <span class="studio-acc-meta">Colour · Density · Grid</span>
+      </summary>
+      <div class="studio-acc-body">
+        <div class="mode-switch mode-switch-drawer" role="group" aria-label="Black and White or Full Colour">
+          <button class="mode-btn" id="drawerBwBtn" type="button" data-mode="monochrome">Black &amp; White</button>
+          <button class="mode-btn active" id="drawerColorBtn" type="button" data-mode="true_color">Full Colour</button>
         </div>
-        <select id="colorModeSelect">
-          <option value="true_color" selected>Full Colour (Natural)</option>
-          <option value="true_color_vivid">Full Colour (Vivid)</option>
-          <option value="monochrome">Black &amp; White</option>
-        </select>
-      </div>
 
-      <div class="field" id="saturationField" data-tier="advanced">
-        <div class="field-head">
-          <label for="saturationInput">Color Vibrance / Saturation</label>
-          <span class="field-val" id="saturationVal">1.00</span>
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="colorModeSelect">Colour Profile</label>
+          </div>
+          <select id="colorModeSelect">
+            <option value="true_color" selected>Full Colour (Natural)</option>
+            <option value="true_color_vivid">Full Colour (Vivid)</option>
+            <option value="monochrome">Black &amp; White</option>
+          </select>
         </div>
-        <input id="saturationInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
-      </div>
 
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="shadowCutoffInput">Background Black Threshold</label>
-          <button type="button" class="help-tip-btn" aria-label="Help for Background Black Threshold" data-tip="Turns very dark background pixels completely black so stray noise does not draw extra characters.">?</button>
-          <span class="field-val" id="shadowCutoffVal">0</span>
+        <div class="field" id="saturationField" data-tier="advanced">
+          <div class="field-head">
+            <label for="saturationInput">Color Vibrance / Saturation</label>
+            <span class="field-val" id="saturationVal">1.00</span>
+          </div>
+          <input id="saturationInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
         </div>
-        <input id="shadowCutoffInput" type="range" min="0" max="90" step="2" value="0" />
-      </div>
 
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="rimLightInput">Rim-Light Halo</label>
-          <button type="button" class="help-tip-btn" aria-label="Help for Rim-Light Halo" data-tip="Boosts brightness along high-contrast outlines and hair edges to help the subject stand out.">?</button>
-          <span class="field-val" id="rimLightVal">0.00</span>
+        <div class="field">
+          <div class="field-head">
+            <label for="densityInput">Character Density</label>
+            <button type="button" class="help-tip-btn" aria-label="Help for Character Density" data-tip="Columns of text across the image. More columns produce finer photographic detail.">?</button>
+            <span class="field-val" id="densityVal">180 cols</span>
+          </div>
+          <input id="densityInput" type="range" min="70" max="400" step="5" value="180" />
         </div>
-        <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.00" />
-      </div>
 
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="bloomInput">Optical Bloom</label>
-          <button type="button" class="help-tip-btn" aria-label="Help for Optical Bloom" data-tip="Adds soft atmospheric glow around bright glyphs for a cinematic CRT studio feel.">?</button>
-          <span class="field-val" id="bloomVal">0.85</span>
+        <div class="field">
+          <div class="field-head">
+            <label for="contrastInput">Contrast</label>
+            <span class="field-val" id="contrastVal">1.25</span>
+          </div>
+          <input id="contrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.25" />
         </div>
-        <input id="bloomInput" type="range" min="0" max="1.5" step="0.05" value="0.85" />
-      </div>
-    </section>
 
-    <section class="section" id="introStudioSection" data-tier="advanced">
-      <div class="studio-header">
-        <div class="section-title" style="margin-bottom: 0;">The Awakening · Intro</div>
-        <div class="intro-header-right">
-          <span class="intro-dirty-badge" id="introDirtyBadge">UNSAVED</span>
-          <label class="fx-switch" title="Enable / Disable The Awakening Intro">
-            <input id="introEnabledToggle" type="checkbox" checked />
-            <span class="fx-slider-pill"></span>
+        <div class="field">
+          <div class="field-head">
+            <label for="brightnessInput">Brightness</label>
+            <span class="field-val" id="brightnessVal">1.00</span>
+          </div>
+          <input id="brightnessInput" type="range" min="0.5" max="1.8" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="sharpnessInput">Detail Crispness</label>
+            <button type="button" class="help-tip-btn" aria-label="Help for Detail Crispness" data-tip="Sharpens edges before selecting ASCII symbols so eyes, glasses, and fine hair stay legible.">?</button>
+            <span class="field-val" id="sharpnessVal">1.35</span>
+          </div>
+          <input id="sharpnessInput" type="range" min="0.0" max="2.5" step="0.05" value="1.35" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="shadowCutoffInput">Background Black Threshold</label>
+            <button type="button" class="help-tip-btn" aria-label="Help for Background Black Threshold" data-tip="Turns very dark background pixels completely black so stray noise does not draw extra characters.">?</button>
+            <span class="field-val" id="shadowCutoffVal">0</span>
+          </div>
+          <input id="shadowCutoffInput" type="range" min="0" max="90" step="2" value="0" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="rimLightInput">Rim-Light Halo</label>
+            <button type="button" class="help-tip-btn" aria-label="Help for Rim-Light Halo" data-tip="Boosts brightness along high-contrast outlines and hair edges to help the subject stand out.">?</button>
+            <span class="field-val" id="rimLightVal">0.00</span>
+          </div>
+          <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.00" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="bloomInput">Optical Bloom</label>
+            <button type="button" class="help-tip-btn" aria-label="Help for Optical Bloom" data-tip="Adds soft atmospheric glow around bright glyphs for a cinematic CRT studio feel.">?</button>
+            <span class="field-val" id="bloomVal">0.85</span>
+          </div>
+          <input id="bloomInput" type="range" min="0" max="1.5" step="0.05" value="0.85" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="charsetSelect">Character Set</label>
+          </div>
+          <select id="charsetSelect">
+            <option value="living_code" selected>Living Code (087?+=*:-.)</option>
+            <option value="standard">Standard (@#%&amp;*+=-:.)</option>
+            <option value="detailed">Detailed (70-level ramp)</option>
+            <option value="minimal">Minimal (@#*+=-:.)</option>
+            <option value="editorial">Editorial (#WMB8&amp;%*o+=-:.)</option>
+            <option value="binary">Binary (10+=-:.)</option>
+            <option value="blocks">Terminal Blocks (█▓▒░)</option>
+            <option value="custom">Custom Characters…</option>
+          </select>
+        </div>
+
+        <div class="field" id="customCharsetWrap" data-tier="advanced" style="display: none;">
+          <div class="field-head">
+            <label for="customCharsetInput">Custom Ramp (Dense → Light)</label>
+          </div>
+          <input id="customCharsetInput" type="text" value="@#%&*+=-:." placeholder="Dense to light chars" />
+        </div>
+
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="polaritySelect">Shading Polarity</label>
+          </div>
+          <select id="polaritySelect">
+            <option value="terminal_glow" selected>Terminal Glow (Black BG)</option>
+            <option value="dark_to_dense">Classic Density (@ = Dark)</option>
+          </select>
+        </div>
+
+        <div class="toggle-grid" data-tier="advanced">
+          <label class="toggle-chip">
+            <span>Isolate Black BG</span>
+            <input id="removeBgToggle" type="checkbox" />
           </label>
         </div>
       </div>
+    </details>
 
-      <div class="intro-action-row">
-        <button class="intro-act-btn" id="introPreviewBtn" type="button" title="Preview draft intro before saving">Preview</button>
-        <button class="intro-act-btn save" id="introSaveBtn" type="button" title="Save intro settings persistently">Save</button>
-        <button class="intro-act-btn" id="introSkipBtn" type="button" title="Skip active intro immediately">Skip</button>
-        <button class="intro-act-btn" id="introReplayBtn" type="button" title="Replay intro sequence">Replay</button>
-        <button class="intro-act-btn" id="introResetBtn" type="button" title="Reset intro controls to factory defaults">Reset</button>
-      </div>
-
-      <div class="timeline-box">
-        <div class="timeline-head">
-          <span>Timeline Sequencer</span>
-          <span class="timeline-total" id="introTotalDurVal">9.3s</span>
-        </div>
-        <div class="timeline-track" id="introTimelineTrack" aria-label="Intro Scene Visual Timeline">
-          <div class="timeline-playhead" id="introPlayhead"></div>
-        </div>
-        <div class="scene-list" id="introSceneList" aria-label="Intro Scenes Order and Duration"></div>
-      </div>
-
-      <div class="intro-grid-2">
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head"><label for="introFreqSelect">Launch Frequency</label></div>
-          <select id="introFreqSelect">
-            <option value="every_launch" selected>Every Launch</option>
-            <option value="first_launch">First Launch Only</option>
-            <option value="manual">Manual Only</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head"><label for="introAtmSelect">Atmosphere</label></div>
-          <select id="introAtmSelect">
-            <option value="obsidian_dark" selected>Obsidian Dark</option>
-            <option value="starlight_veil">Starlight Veil</option>
-            <option value="purple_nebula">Purple Nebula</option>
-            <option value="golden_haze">Golden Haze</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="intro-grid-2">
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head"><label for="introColorSelect">Particle Colour</label></div>
-          <select id="introColorSelect">
-            <option value="gold_warm" selected>Gold &amp; Warm</option>
-            <option value="astral_violet">Astral Violet</option>
-            <option value="emerald_gold">Emerald &amp; Gold</option>
-            <option value="aurora_cyan">Aurora Cyan</option>
-            <option value="crimson_amber">Crimson &amp; Amber</option>
-            <option value="monochrome_ice">Monochrome Ice</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head"><label for="introDirSelect">Direction</label></div>
-          <select id="introDirSelect">
-            <option value="converge" selected>Converge Inward</option>
-            <option value="expand">Expand Outward</option>
-            <option value="vortex">Spiral Vortex</option>
-            <option value="ascend">Rise Upward</option>
-            <option value="contour">Follow Contours</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="introDurScaleInput">Intro Duration Scale</label>
-          <span class="field-val" id="introDurScaleVal">1.00x</span>
-        </div>
-        <input id="introDurScaleInput" type="range" min="0.4" max="2.5" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="introSpeedInput">Intro Speed</label>
-          <span class="field-val" id="introSpeedVal">1.00x</span>
-        </div>
-        <input id="introSpeedInput" type="range" min="0.25" max="3.0" step="0.05" value="1.00" />
-      </div>
-
-      <div class="intro-grid-2" style="margin-bottom: 8px;">
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head">
-            <label for="introQtyInput">Particle Qty</label>
-            <span class="field-val" id="introQtyVal">1.00x</span>
+    <!-- GROUP 2: ANIMATION STUDIO -->
+    <details class="studio-accordion" open data-acc="animation">
+      <summary class="studio-acc-summary">
+        <span>Animation Studio</span>
+        <span class="studio-badge" id="activeFxCount">5 ACTIVE</span>
+      </summary>
+      <div class="studio-acc-body">
+        <div class="anim-live-bar">
+          <button class="drawer-util-btn accent" id="drawerAnimReplayBtn" type="button">▶ Replay Preview</button>
+          <div class="mode-switch mode-switch-drawer" style="margin-bottom:0;" role="group" aria-label="Still or Live Portrait">
+            <button class="mode-btn active" id="drawerStillBtn" type="button" data-live="false">Still</button>
+            <button class="mode-btn" id="drawerLiveBtn" type="button" data-live="true">Live</button>
           </div>
-          <input id="introQtyInput" type="range" min="0.2" max="2.5" step="0.05" value="1.00" />
         </div>
-        <div class="field" style="margin-bottom: 0;">
-          <div class="field-head">
-            <label for="introSizeInput">Particle Size</label>
-            <span class="field-val" id="introSizeVal">1.00x</span>
+
+        <div class="studio-presets" role="group" aria-label="Animation Studio Presets">
+          <button class="preset-pill" type="button" data-preset="classic">Classic</button>
+          <button class="preset-pill" type="button" data-preset="cinema">Cinema</button>
+          <button class="preset-pill" type="button" data-preset="astral">Astral</button>
+          <button class="preset-pill" type="button" data-preset="cyber">Cyber</button>
+        </div>
+
+        <div class="custom-preset-bar" data-tier="advanced">
+          <div class="custom-preset-head">
+            <span>Custom Presets</span>
+            <button class="drawer-util-btn" id="saveCustomPresetBtn" type="button">+ Save Current</button>
           </div>
-          <input id="introSizeInput" type="range" min="0.5" max="2.2" step="0.05" value="1.00" />
+          <div class="custom-preset-list" id="customPresetList"></div>
         </div>
-      </div>
 
-      <div class="field">
-        <div class="field-head">
-          <label for="introGlowInput">Intro Glow Intensity</label>
-          <span class="field-val" id="introGlowVal">1.00x</span>
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="animModeSelect">Reveal Style</label>
+          </div>
+          <select id="animModeSelect">
+            <option value="firefly_contour" selected>Firefly Contour Reveal</option>
+            <option value="radial_astral">Radial Astral Pulse</option>
+            <option value="arcane_rune">Arcane Rune Decode</option>
+            <option value="cursor_magicka">Interactive Cursor Lantern</option>
+            <option value="stardust_embers">Floating Stardust &amp; Motes</option>
+            <option value="luminance">Luminance Build</option>
+            <option value="scanline">Terminal Sweep</option>
+            <option value="instant">Instant Reveal</option>
+          </select>
         </div>
-        <input id="introGlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
-      </div>
 
-      <div class="toggle-grid">
-        <label class="toggle-chip" style="grid-column: span 2;">
-          <span>Intro Sound Effects (Web Audio)</span>
-          <input id="introSoundToggle" type="checkbox" />
-        </label>
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="introSfxVolInput">Intro SFX Volume</label>
-          <span class="field-val" id="introSfxVolVal">75%</span>
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="speedInput">Global Speed</label>
+            <span class="field-val" id="speedVal">1.0x</span>
+          </div>
+          <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
         </div>
-        <input id="introSfxVolInput" type="range" min="0" max="1" step="0.01" value="0.75" />
-      </div>
 
-      <details class="orbital-studio-box" id="orbitalStudioDetails">
-        <summary class="orbital-studio-summary">
-          <span>3D Orbital Mechanism</span>
-          <span style="font-size: 10px; color: #a799d8;">▾ Tune</span>
-        </summary>
-        <div class="orbital-studio-body">
-          <button type="button" class="orbital-hold-btn" id="orbitalHoldBtn" title="Hold 3D Energy Portal open for live tuning">
-            Hold 3D Portal Preview
-          </button>
+        <div class="field" data-tier="advanced">
+          <div class="field-head">
+            <label for="globalIntensityInput">Global FX Intensity</label>
+            <span class="field-val" id="globalIntensityVal">1.00x</span>
+          </div>
+          <input id="globalIntensityInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+        </div>
 
-          <div class="orbital-toggles">
-            <label class="toggle-chip"><span>Ring 1 (Gold)</span><input id="orbR1Toggle" type="checkbox" checked /></label>
-            <label class="toggle-chip"><span>Ring 2 (Ivory)</span><input id="orbR2Toggle" type="checkbox" checked /></label>
-            <label class="toggle-chip"><span>Ring 3 (Violet)</span><input id="orbR3Toggle" type="checkbox" checked /></label>
-            <label class="toggle-chip"><span>Central Core</span><input id="orbCoreToggle" type="checkbox" checked /></label>
-            <label class="toggle-chip"><span>Energy Trails</span><input id="orbTrailsToggle" type="checkbox" checked /></label>
-            <label class="toggle-chip"><span>Depth Particles</span><input id="orbParticlesToggle" type="checkbox" checked /></label>
-            <label class="toggle-chip" style="grid-column: span 2;"><span>Volumetric Light Rays</span><input id="orbRaysToggle" type="checkbox" checked /></label>
+        <div class="toggle-grid" data-tier="advanced">
+          <label class="toggle-chip">
+            <span>Cursor Lantern</span>
+            <input id="magickaToggle" type="checkbox" checked />
+          </label>
+          <label class="toggle-chip">
+            <span>Ascii Shimmer</span>
+            <input id="shimmerToggle" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="fx-list" id="studioFxList" data-tier="advanced" aria-label="Toggleable Animation Effects"></div>
+
+        <div class="studio-subhead" id="introStudioSection" data-tier="advanced" style="margin-top: 14px;">
+          <span class="studio-subhead-title">Awakening Intro Timeline</span>
+          <div class="intro-header-right">
+            <span class="intro-dirty-badge" id="introDirtyBadge">UNSAVED</span>
+            <label class="fx-switch" title="Enable / Disable The Awakening Intro">
+              <input id="introEnabledToggle" type="checkbox" checked />
+              <span class="fx-slider-pill"></span>
+            </label>
+          </div>
+        </div>
+
+        <div data-tier="advanced">
+          <div class="intro-action-row">
+            <button class="intro-act-btn" id="introPreviewBtn" type="button" title="Preview draft intro before saving">Preview</button>
+            <button class="intro-act-btn save" id="introSaveBtn" type="button" title="Save intro settings persistently">Save</button>
+            <button class="intro-act-btn" id="introSkipBtn" type="button" title="Skip active intro immediately">Skip</button>
+            <button class="intro-act-btn" id="introReplayBtn" type="button" title="Replay intro sequence">Replay</button>
+            <button class="intro-act-btn" id="introResetBtn" type="button" title="Reset intro controls to factory defaults">Reset</button>
+          </div>
+
+          <div class="timeline-box">
+            <div class="timeline-head">
+              <span>Timeline Sequencer</span>
+              <span class="timeline-total" id="introTotalDurVal">9.3s</span>
+            </div>
+            <div class="timeline-track" id="introTimelineTrack" aria-label="Intro Scene Visual Timeline">
+              <div class="timeline-playhead" id="introPlayhead"></div>
+            </div>
+            <div class="scene-list" id="introSceneList" aria-label="Intro Scenes Order and Duration"></div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head"><label for="introFreqSelect">Launch Frequency</label></div>
+              <select id="introFreqSelect">
+                <option value="every_launch" selected>Every Launch</option>
+                <option value="first_launch">First Launch Only</option>
+                <option value="manual">Manual Only</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head"><label for="introAtmSelect">Atmosphere</label></div>
+              <select id="introAtmSelect">
+                <option value="obsidian_dark" selected>Obsidian Dark</option>
+                <option value="starlight_veil">Starlight Veil</option>
+                <option value="purple_nebula">Purple Nebula</option>
+                <option value="golden_haze">Golden Haze</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="intro-grid-2">
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head"><label for="introColorSelect">Particle Colour</label></div>
+              <select id="introColorSelect">
+                <option value="gold_warm" selected>Gold &amp; Warm</option>
+                <option value="astral_violet">Astral Violet</option>
+                <option value="emerald_gold">Emerald &amp; Gold</option>
+                <option value="aurora_cyan">Aurora Cyan</option>
+                <option value="crimson_amber">Crimson &amp; Amber</option>
+                <option value="monochrome_ice">Monochrome Ice</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head"><label for="introDirSelect">Direction</label></div>
+              <select id="introDirSelect">
+                <option value="converge" selected>Converge Inward</option>
+                <option value="expand">Expand Outward</option>
+                <option value="vortex">Spiral Vortex</option>
+                <option value="ascend">Rise Upward</option>
+                <option value="contour">Follow Contours</option>
+              </select>
+            </div>
           </div>
 
           <div class="field">
-            <div class="field-head"><label for="orbSpeedInput">Overall Orbital Speed</label><span class="field-val" id="orbSpeedVal">1.00x</span></div>
-            <input id="orbSpeedInput" type="range" min="0.2" max="3.0" step="0.05" value="1.00" />
+            <div class="field-head">
+              <label for="introDurScaleInput">Intro Duration Scale</label>
+              <span class="field-val" id="introDurScaleVal">1.00x</span>
+            </div>
+            <input id="introDurScaleInput" type="range" min="0.4" max="2.5" step="0.05" value="1.00" />
           </div>
 
-          <div class="intro-grid-2">
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTiltInput">3D Tilt</label><span class="field-val" id="orbTiltVal">1.00x</span></div><input id="orbTiltInput" type="range" min="0.0" max="1.5" step="0.05" value="1.00" /></div>
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbAngleInput">Orbital Angle</label><span class="field-val" id="orbAngleVal">0°</span></div><input id="orbAngleInput" type="range" min="-180" max="180" step="5" value="0" /></div>
+          <div class="field">
+            <div class="field-head">
+              <label for="introSpeedInput">Intro Speed</label>
+              <span class="field-val" id="introSpeedVal">1.00x</span>
+            </div>
+            <input id="introSpeedInput" type="range" min="0.25" max="3.0" step="0.05" value="1.00" />
           </div>
 
-          <div class="intro-grid-2">
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1SpeedInput">Ring 1 Speed</label><span class="field-val" id="orbR1SpeedVal">1.15x</span></div><input id="orbR1SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="1.15" /></div>
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1GlowInput">Ring 1 Glow</label><span class="field-val" id="orbR1GlowVal">1.00x</span></div><input id="orbR1GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          <div class="intro-grid-2" style="margin-bottom: 8px;">
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head">
+                <label for="introQtyInput">Particle Qty</label>
+                <span class="field-val" id="introQtyVal">1.00x</span>
+              </div>
+              <input id="introQtyInput" type="range" min="0.2" max="2.5" step="0.05" value="1.00" />
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <div class="field-head">
+                <label for="introSizeInput">Particle Size</label>
+                <span class="field-val" id="introSizeVal">1.00x</span>
+              </div>
+              <input id="introSizeInput" type="range" min="0.5" max="2.2" step="0.05" value="1.00" />
+            </div>
           </div>
 
-          <div class="intro-grid-2">
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2SpeedInput">Ring 2 Speed</label><span class="field-val" id="orbR2SpeedVal">-1.35x</span></div><input id="orbR2SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="-1.35" /></div>
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2GlowInput">Ring 2 Glow</label><span class="field-val" id="orbR2GlowVal">1.00x</span></div><input id="orbR2GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          <div class="field">
+            <div class="field-head">
+              <label for="introGlowInput">Intro Glow Intensity</label>
+              <span class="field-val" id="introGlowVal">1.00x</span>
+            </div>
+            <input id="introGlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
           </div>
 
-          <div class="intro-grid-2">
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3SpeedInput">Ring 3 Speed</label><span class="field-val" id="orbR3SpeedVal">0.85x</span></div><input id="orbR3SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="0.85" /></div>
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3GlowInput">Ring 3 Glow</label><span class="field-val" id="orbR3GlowVal">1.00x</span></div><input id="orbR3GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          <div class="toggle-grid">
+            <label class="toggle-chip" style="grid-column: span 2;">
+              <span>Intro Sound Effects (Web Audio)</span>
+              <input id="introSoundToggle" type="checkbox" />
+            </label>
           </div>
 
-          <div class="intro-grid-2">
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbCoreInput">Central Core</label><span class="field-val" id="orbCoreVal">1.00x</span></div><input id="orbCoreInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
-            <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTrailsInput">Trail Glow</label><span class="field-val" id="orbTrailsVal">1.00x</span></div><input id="orbTrailsInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          <div class="field">
+            <div class="field-head">
+              <label for="introSfxVolInput">Intro SFX Volume</label>
+              <span class="field-val" id="introSfxVolVal">75%</span>
+            </div>
+            <input id="introSfxVolInput" type="range" min="0" max="1" step="0.01" value="0.75" />
           </div>
+        </div>
+      </div>
+    </details>
 
+    <!-- GROUP 3: ATMOSPHERE & ENVIRONMENT -->
+    <details class="studio-accordion" id="cosmicBackgroundSection" data-tier="advanced" data-acc="atmosphere">
+      <summary class="studio-acc-summary">
+        <span>Atmosphere &amp; Environment</span>
+        <span class="studio-acc-meta">Universe · Seasons · Lighting</span>
+      </summary>
+      <div class="studio-acc-body">
+        <div class="toggle-grid">
+          <label class="toggle-chip" style="grid-column: span 2;">
+            <span>Enable Cosmic Universe Behind Portrait</span>
+            <input id="cosmicBgToggle" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicEnvSelect">Universe Scene</label>
+          </div>
+          <select id="cosmicEnvSelect">
+            <option value="moon">Moon Universe</option>
+            <option value="deep_space">Deep Space</option>
+            <option value="galaxy" selected>Galaxy</option>
+            <option value="saturn">Saturn Orbit</option>
+            <option value="earth">Earth from Space</option>
+            <option value="purple_nebula">Purple Nebula</option>
+            <option value="golden_cosmic">Golden Cosmic Universe</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicPosSelect">Planet / Core Framing</label>
+          </div>
+          <select id="cosmicPosSelect">
+            <option value="edge" selected>Horizon Arc (Cinematic Edge)</option>
+            <option value="right">Right Orbit</option>
+            <option value="left">Left Orbit</option>
+            <option value="center">Center Halo</option>
+            <option value="bottom">Low Horizon</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicBrightnessInput">Background Brightness</label>
+            <span class="field-val" id="cosmicBrightnessVal">1.00x</span>
+          </div>
+          <input id="cosmicBrightnessInput" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicParticlesInput">Particle Density</label>
+            <span class="field-val" id="cosmicParticlesVal">1.00x</span>
+          </div>
+          <input id="cosmicParticlesInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicMovementInput">Planet Movement</label>
+            <span class="field-val" id="cosmicMovementVal">1.00x</span>
+          </div>
+          <input id="cosmicMovementInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicNebulaInput">Nebula Intensity</label>
+            <span class="field-val" id="cosmicNebulaVal">1.00x</span>
+          </div>
+          <input id="cosmicNebulaInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicSpeedInput">Animation Speed</label>
+            <span class="field-val" id="cosmicSpeedVal">1.00x</span>
+          </div>
+          <input id="cosmicSpeedInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicReactiveInput">Audio-Reactive Intensity</label>
+            <span class="field-val" id="cosmicReactiveVal">1.00x</span>
+          </div>
+          <input id="cosmicReactiveInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicPlanetSizeInput">Planet Scale</label>
+            <span class="field-val" id="cosmicPlanetSizeVal">1.15x</span>
+          </div>
+          <input id="cosmicPlanetSizeInput" type="range" min="0.4" max="1.8" step="0.05" value="1.15" />
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <label for="cosmicFrameAlphaInput">Portrait Backing Contrast</label>
+            <span class="field-val" id="cosmicFrameAlphaVal">56%</span>
+          </div>
+          <input id="cosmicFrameAlphaInput" type="range" min="0.15" max="0.92" step="0.02" value="0.56" />
+        </div>
+
+        <button class="action-btn" id="cosmicBgResetBtn" type="button" style="width:100%;margin-top:4px;margin-bottom:14px;">Reset Universe Background</button>
+
+        <div class="studio-subhead">
+          <span class="studio-subhead-title">Seasonal Atmosphere</span>
+          <div class="studio-subhead-actions">
+            <button class="clear-seasons-btn" id="clearSeasonsBtn" type="button" title="Turn off all active seasonal effects">Clear</button>
+            <span class="studio-badge seasonal" id="activeSeasonalCount">0 ACTIVE</span>
+          </div>
+        </div>
+
+        <div class="seasonal-controls-card">
+          <div class="field">
+            <div class="field-head">
+              <label for="seasonalWindInput">Wind Strength</label>
+              <span class="field-val" id="seasonalWindVal">1.00x</span>
+            </div>
+            <input id="seasonalWindInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="seasonalDensityInput">Particle Density</label>
+              <span class="field-val" id="seasonalDensityVal">1.00x</span>
+            </div>
+            <input id="seasonalDensityInput" type="range" min="0.25" max="2.0" step="0.05" value="1.00" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label for="seasonalSpeedInput">Seasonal Speed</label>
+              <span class="field-val" id="seasonalSpeedVal">1.0x</span>
+            </div>
+            <input id="seasonalSpeedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+          </div>
+        </div>
+
+        <div class="fx-list" id="seasonalFxList" aria-label="Toggleable Seasonal Effects"></div>
+      </div>
+    </details>
+
+    <!-- GROUP 4: 3D EXPERIENCE -->
+    <details class="studio-accordion" id="orbitalStudioDetails" data-tier="advanced" data-acc="3d">
+      <summary class="studio-acc-summary">
+        <span>3D Experience</span>
+        <span class="studio-acc-meta">Celestial Orbital Rings</span>
+      </summary>
+      <div class="studio-acc-body">
+        <div class="orbital-preview-banner">
+          <span id="orbitalLiveStatus">Hold preview below to tune 3D rings live on canvas</span>
+        </div>
+        <button type="button" class="orbital-hold-btn" id="orbitalHoldBtn" title="Hold 3D Energy Portal open for interactive live preview">
+          Hold 3D Portal Preview
+        </button>
+
+        <div class="orbital-toggles">
+          <label class="toggle-chip"><span>Ring 1 (Gold)</span><input id="orbR1Toggle" type="checkbox" checked /></label>
+          <label class="toggle-chip"><span>Ring 2 (Ivory)</span><input id="orbR2Toggle" type="checkbox" checked /></label>
+          <label class="toggle-chip"><span>Ring 3 (Violet)</span><input id="orbR3Toggle" type="checkbox" checked /></label>
+          <label class="toggle-chip"><span>Central Core</span><input id="orbCoreToggle" type="checkbox" checked /></label>
+          <label class="toggle-chip"><span>Energy Trails</span><input id="orbTrailsToggle" type="checkbox" checked /></label>
+          <label class="toggle-chip"><span>Depth Particles</span><input id="orbParticlesToggle" type="checkbox" checked /></label>
+          <label class="toggle-chip" style="grid-column: span 2;"><span>Volumetric Light Rays</span><input id="orbRaysToggle" type="checkbox" checked /></label>
+        </div>
+
+        <div class="field">
+          <div class="field-head"><label for="orbSpeedInput">Overall Orbital Speed</label><span class="field-val" id="orbSpeedVal">1.00x</span></div>
+          <input id="orbSpeedInput" type="range" min="0.2" max="3.0" step="0.05" value="1.00" />
+        </div>
+
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTiltInput">3D Tilt</label><span class="field-val" id="orbTiltVal">1.00x</span></div><input id="orbTiltInput" type="range" min="0.0" max="1.5" step="0.05" value="1.00" /></div>
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbAngleInput">Orbital Angle</label><span class="field-val" id="orbAngleVal">0°</span></div><input id="orbAngleInput" type="range" min="-180" max="180" step="5" value="0" /></div>
+        </div>
+
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1SpeedInput">Ring 1 Speed</label><span class="field-val" id="orbR1SpeedVal">1.15x</span></div><input id="orbR1SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="1.15" /></div>
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR1GlowInput">Ring 1 Glow</label><span class="field-val" id="orbR1GlowVal">1.00x</span></div><input id="orbR1GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+        </div>
+
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2SpeedInput">Ring 2 Speed</label><span class="field-val" id="orbR2SpeedVal">-1.35x</span></div><input id="orbR2SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="-1.35" /></div>
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR2GlowInput">Ring 2 Glow</label><span class="field-val" id="orbR2GlowVal">1.00x</span></div><input id="orbR2GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+        </div>
+
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3SpeedInput">Ring 3 Speed</label><span class="field-val" id="orbR3SpeedVal">0.85x</span></div><input id="orbR3SpeedInput" type="range" min="-3.0" max="3.0" step="0.05" value="0.85" /></div>
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbR3GlowInput">Ring 3 Glow</label><span class="field-val" id="orbR3GlowVal">1.00x</span></div><input id="orbR3GlowInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+        </div>
+
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbCoreInput">Central Core</label><span class="field-val" id="orbCoreVal">1.00x</span></div><input id="orbCoreInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+          <div class="field" style="margin-bottom:0;"><div class="field-head"><label for="orbTrailsInput">Trail Glow</label><span class="field-val" id="orbTrailsVal">1.00x</span></div><input id="orbTrailsInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" /></div>
+        </div>
+
+        <div class="field" style="margin-bottom:0;">
+          <div class="field-head"><label for="orbDensityInput">Particle Density</label><span class="field-val" id="orbDensityVal">1.00x</span></div>
+          <input id="orbDensityInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+        </div>
+      </div>
+    </details>
+
+    <!-- GROUP 5: TYPOGRAPHY -->
+    <details class="studio-accordion" data-tier="advanced" data-acc="typography">
+      <summary class="studio-acc-summary">
+        <span>Typography</span>
+        <span class="studio-acc-meta">Font · Align · Colour</span>
+      </summary>
+      <div class="studio-acc-body">
+        <div class="field">
+          <div class="field-head">
+            <label for="overlayTextInput">Overlay Word</label>
+          </div>
+          <input id="overlayTextInput" type="text" maxlength="32" value="LOVE" placeholder="LOVE" />
+        </div>
+
+        <div class="intro-grid-2">
           <div class="field" style="margin-bottom:0;">
-            <div class="field-head"><label for="orbDensityInput">Particle Density</label><span class="field-val" id="orbDensityVal">1.00x</span></div>
-            <input id="orbDensityInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
+            <div class="field-head"><label for="overlayFontSelect">Font Style</label></div>
+            <select id="overlayFontSelect">
+              <option value="serif" selected>Classic Serif</option>
+              <option value="sans">Modern Display</option>
+              <option value="italic">Editorial Italic</option>
+              <option value="mono">Technical Mono</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <div class="field-head"><label for="overlayAlignSelect">Alignment</label></div>
+            <select id="overlayAlignSelect">
+              <option value="center" selected>Center</option>
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+            </select>
           </div>
         </div>
-      </details>
-    </section>
 
-    <section class="section">
-      <div class="studio-header">
-        <div class="section-title" style="margin-bottom: 0;">Animation Studio</div>
-        <span class="studio-badge" id="activeFxCount">5 ACTIVE</span>
-      </div>
-
-      <div class="mode-switch mode-switch-drawer" role="group" aria-label="Still or Live Portrait">
-        <button class="mode-btn active" id="drawerStillBtn" type="button" data-live="false">Still</button>
-        <button class="mode-btn" id="drawerLiveBtn" type="button" data-live="true">Live</button>
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="animModeSelect">Reveal Style</label>
+        <div class="intro-grid-2">
+          <div class="field" style="margin-bottom:0;">
+            <div class="field-head"><label for="overlayPosSelect">Position</label></div>
+            <select id="overlayPosSelect">
+              <option value="bottom" selected>Lower Frame</option>
+              <option value="center">Center</option>
+              <option value="top">Upper Frame</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <div class="field-head"><label for="overlayColorInput">Text Colour</label></div>
+            <label class="color-chip"><span>Fill</span><input id="overlayColorInput" type="color" value="#f4f7ff" /></label>
+          </div>
         </div>
-        <select id="animModeSelect">
-          <option value="firefly_contour" selected>Firefly Contour Reveal</option>
-          <option value="radial_astral">Radial Astral Pulse</option>
-          <option value="arcane_rune">Arcane Rune Decode</option>
-          <option value="cursor_magicka">Interactive Cursor Lantern</option>
-          <option value="stardust_embers">Floating Stardust &amp; Motes</option>
-          <option value="luminance">Luminance Build</option>
-          <option value="scanline">Terminal Sweep</option>
-          <option value="instant">Instant Reveal</option>
-        </select>
-      </div>
 
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="speedInput">Global Speed</label>
-          <span class="field-val" id="speedVal">1.0x</span>
-        </div>
-        <input id="speedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="globalIntensityInput">Global FX Intensity</label>
-          <span class="field-val" id="globalIntensityVal">1.00x</span>
-        </div>
-        <input id="globalIntensityInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
-      </div>
-
-      <div class="toggle-grid" data-tier="advanced">
-        <label class="toggle-chip">
-          <span>Cursor Lantern</span>
-          <input id="magickaToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-chip">
-          <span>Ascii Shimmer</span>
-          <input id="shimmerToggle" type="checkbox" checked />
-        </label>
-      </div>
-
-      <div class="studio-presets" role="group" aria-label="Animation Studio Presets">
-        <button class="preset-pill" type="button" data-preset="classic">Classic</button>
-        <button class="preset-pill" type="button" data-preset="cinema">Cinema</button>
-        <button class="preset-pill" type="button" data-preset="astral">Astral</button>
-        <button class="preset-pill" type="button" data-preset="cyber">Cyber</button>
-      </div>
-
-      <div class="fx-list" id="studioFxList" data-tier="advanced" aria-label="Toggleable Animation Effects"></div>
-
-      <div class="studio-subhead" data-tier="advanced">
-        <span class="studio-subhead-title">Seasonal Atmosphere</span>
-        <div class="studio-subhead-actions">
-          <button class="clear-seasons-btn" id="clearSeasonsBtn" type="button" title="Turn off all active seasonal effects">Clear</button>
-          <span class="studio-badge seasonal" id="activeSeasonalCount">0 ACTIVE</span>
-        </div>
-      </div>
-
-      <div class="seasonal-controls-card" data-tier="advanced">
         <div class="field">
           <div class="field-head">
-            <label for="seasonalWindInput">Wind Strength</label>
-            <span class="field-val" id="seasonalWindVal">1.00x</span>
+            <label for="overlaySizeInput">Typography Size</label>
+            <span class="field-val" id="overlaySizeVal">1.00x</span>
           </div>
-          <input id="seasonalWindInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
+          <input id="overlaySizeInput" type="range" min="0.5" max="1.6" step="0.05" value="1.00" />
         </div>
+
         <div class="field">
           <div class="field-head">
-            <label for="seasonalDensityInput">Particle Density</label>
-            <span class="field-val" id="seasonalDensityVal">1.00x</span>
+            <label for="overlayOpacityInput">Typography Opacity</label>
+            <span class="field-val" id="overlayOpacityVal">90%</span>
           </div>
-          <input id="seasonalDensityInput" type="range" min="0.25" max="2.0" step="0.05" value="1.00" />
+          <input id="overlayOpacityInput" type="range" min="0" max="1" step="0.05" value="0.90" />
         </div>
-        <div class="field">
-          <div class="field-head">
-            <label for="seasonalSpeedInput">Seasonal Speed</label>
-            <span class="field-val" id="seasonalSpeedVal">1.0x</span>
+      </div>
+    </details>
+
+    <!-- EXPORT PANEL -->
+    <section class="section drawer-export-panel" id="drawerExportSection">
+      <div class="section-title">Export Studio</div>
+
+      <div class="export-quality-row" data-tier="advanced">
+        <div class="field" style="margin-bottom:0;">
+          <div class="field-head"><label for="exportScaleSelect">PNG Quality</label></div>
+          <select id="exportScaleSelect">
+            <option value="2">2× HD (Fast)</option>
+            <option value="4" selected>4× Ultra 4K</option>
+            <option value="5">5× Print Master</option>
+          </select>
+        </div>
+        <div class="field" id="exportVideoFpsWrap" style="margin-bottom:0;">
+          <div class="field-head"><label for="exportVideoFpsSelect">Video FPS</label></div>
+          <select id="exportVideoFpsSelect">
+            <option value="24" selected>24 FPS Cinema</option>
+            <option value="30">30 FPS Smooth</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="export-card-list">
+        <button class="export-format-btn primary" id="exportPngBtn" type="button">
+          <div>
+            <strong>PNG Image</strong>
+            <span>True-color ASCII + optical bloom &amp; typography</span>
           </div>
-          <input id="seasonalSpeedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
-        </div>
-      </div>
+          <span class="export-dl-tag">Download</span>
+        </button>
 
-      <div class="fx-list" id="seasonalFxList" data-tier="advanced" aria-label="Toggleable Seasonal Effects"></div>
-    </section>
+        <button class="export-format-btn video-export-btn" id="exportVideoBtn" type="button" disabled title="Upload a video first to export ASCII MP4">
+          <div>
+            <strong>MP4 Video</strong>
+            <span>Encoded ASCII movie with original audio track</span>
+          </div>
+          <span class="export-dl-tag">Download</span>
+        </button>
 
-    <section class="section" data-tier="advanced">
-      <div class="section-title">ASCII Construction</div>
+        <button class="export-format-btn" id="exportHtmlBtn" type="button">
+          <div>
+            <strong>HTML Artwork</strong>
+            <span>Self-contained animated interactive webpage</span>
+          </div>
+          <span class="export-dl-tag">Download</span>
+        </button>
 
-      <div class="field">
-        <div class="field-head">
-          <label for="densityInput">Character Density</label>
-          <button type="button" class="help-tip-btn" aria-label="Help for Character Density" data-tip="Columns of text across the image. More columns produce finer photographic detail.">?</button>
-          <span class="field-val" id="densityVal">180 cols</span>
-        </div>
-        <input id="densityInput" type="range" min="70" max="400" step="5" value="180" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="contrastInput">Contrast</label>
-          <span class="field-val" id="contrastVal">1.25</span>
-        </div>
-        <input id="contrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.25" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="brightnessInput">Brightness</label>
-          <span class="field-val" id="brightnessVal">1.00</span>
-        </div>
-        <input id="brightnessInput" type="range" min="0.5" max="1.8" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="sharpnessInput">Detail Crispness</label>
-          <button type="button" class="help-tip-btn" aria-label="Help for Detail Crispness" data-tip="Sharpens edges before selecting ASCII symbols so eyes, glasses, and fine hair stay legible.">?</button>
-          <span class="field-val" id="sharpnessVal">1.35</span>
-        </div>
-        <input id="sharpnessInput" type="range" min="0.0" max="2.5" step="0.05" value="1.35" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="charsetSelect">Character Set</label>
-        </div>
-        <select id="charsetSelect">
-          <option value="living_code" selected>Living Code (087?+=*:-.)</option>
-          <option value="standard">Standard (@#%&amp;*+=-:.)</option>
-          <option value="detailed">Detailed (70-level ramp)</option>
-          <option value="minimal">Minimal (@#*+=-:.)</option>
-          <option value="editorial">Editorial (#WMB8&amp;%*o+=-:.)</option>
-          <option value="binary">Binary (10+=-:.)</option>
-          <option value="blocks">Terminal Blocks (█▓▒░)</option>
-          <option value="custom">Custom Characters…</option>
-        </select>
-      </div>
-
-      <div class="field" id="customCharsetWrap" style="display: none;">
-        <div class="field-head">
-          <label for="customCharsetInput">Custom Ramp (Dense → Light)</label>
-        </div>
-        <input id="customCharsetInput" type="text" value="@#%&*+=-:." placeholder="Dense to light chars" />
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="polaritySelect">Shading Polarity</label>
-        </div>
-        <select id="polaritySelect">
-          <option value="terminal_glow" selected>Terminal Glow (Black BG)</option>
-          <option value="dark_to_dense">Classic Density (@ = Dark)</option>
-        </select>
-      </div>
-
-      <div class="toggle-grid">
-        <label class="toggle-chip">
-          <span>Isolate Black BG</span>
-          <input id="removeBgToggle" type="checkbox" />
-        </label>
-      </div>
-    </section>
-
-    <section class="section" id="cosmicBackgroundSection">
-      <div class="section-title">Cosmic Universe Background</div>
-
-      <div class="toggle-grid">
-        <label class="toggle-chip" style="grid-column: span 2;">
-          <span>Enable Cosmic Universe Behind Portrait</span>
-          <input id="cosmicBgToggle" type="checkbox" checked />
-        </label>
-      </div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="cosmicEnvSelect">Universe Scene</label>
-        </div>
-        <select id="cosmicEnvSelect">
-          <option value="moon">Moon Universe</option>
-          <option value="deep_space">Deep Space</option>
-          <option value="galaxy" selected>Galaxy</option>
-          <option value="saturn">Saturn Orbit</option>
-          <option value="earth">Earth from Space</option>
-          <option value="purple_nebula">Purple Nebula</option>
-          <option value="golden_cosmic">Golden Cosmic Universe</option>
-        </select>
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicPosSelect">Planet / Core Framing</label>
-        </div>
-        <select id="cosmicPosSelect">
-          <option value="edge" selected>Horizon Arc (Cinematic Edge)</option>
-          <option value="right">Right Orbit</option>
-          <option value="left">Left Orbit</option>
-          <option value="center">Center Halo</option>
-          <option value="bottom">Low Horizon</option>
-        </select>
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicBrightnessInput">Background Brightness</label>
-          <span class="field-val" id="cosmicBrightnessVal">1.00x</span>
-        </div>
-        <input id="cosmicBrightnessInput" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicParticlesInput">Particle Density</label>
-          <span class="field-val" id="cosmicParticlesVal">1.00x</span>
-        </div>
-        <input id="cosmicParticlesInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicMovementInput">Planet Movement</label>
-          <span class="field-val" id="cosmicMovementVal">1.00x</span>
-        </div>
-        <input id="cosmicMovementInput" type="range" min="0.0" max="2.5" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicNebulaInput">Nebula Intensity</label>
-          <span class="field-val" id="cosmicNebulaVal">1.00x</span>
-        </div>
-        <input id="cosmicNebulaInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicSpeedInput">Animation Speed</label>
-          <span class="field-val" id="cosmicSpeedVal">1.00x</span>
-        </div>
-        <input id="cosmicSpeedInput" type="range" min="0.1" max="2.5" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicReactiveInput">Audio-Reactive Intensity</label>
-          <span class="field-val" id="cosmicReactiveVal">1.00x</span>
-        </div>
-        <input id="cosmicReactiveInput" type="range" min="0.0" max="2.0" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicPlanetSizeInput">Planet Scale</label>
-          <span class="field-val" id="cosmicPlanetSizeVal">1.15x</span>
-        </div>
-        <input id="cosmicPlanetSizeInput" type="range" min="0.4" max="1.8" step="0.05" value="1.15" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="cosmicFrameAlphaInput">Portrait Backing Contrast</label>
-          <span class="field-val" id="cosmicFrameAlphaVal">56%</span>
-        </div>
-        <input id="cosmicFrameAlphaInput" type="range" min="0.15" max="0.92" step="0.02" value="0.56" />
-      </div>
-
-      <button class="action-btn" id="cosmicBgResetBtn" data-tier="advanced" type="button" style="width:100%;margin-top:4px;">Reset Universe Background</button>
-    </section>
-
-    <section class="section">
-      <div class="section-title">Typography Overlay</div>
-
-      <div class="field">
-        <div class="field-head">
-          <label for="overlayTextInput">Overlay Word</label>
-        </div>
-        <input id="overlayTextInput" type="text" maxlength="32" value="LOVE" placeholder="LOVE" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="overlayPosSelect">Position</label>
-        </div>
-        <select id="overlayPosSelect">
-          <option value="bottom" selected>Lower Frame</option>
-          <option value="center">Center</option>
-          <option value="top">Upper Frame</option>
-          <option value="hidden">Hidden</option>
-        </select>
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="overlaySizeInput">Typography Size</label>
-          <span class="field-val" id="overlaySizeVal">1.00x</span>
-        </div>
-        <input id="overlaySizeInput" type="range" min="0.5" max="1.6" step="0.05" value="1.00" />
-      </div>
-
-      <div class="field" data-tier="advanced">
-        <div class="field-head">
-          <label for="overlayOpacityInput">Typography Opacity</label>
-          <span class="field-val" id="overlayOpacityVal">90%</span>
-        </div>
-        <input id="overlayOpacityInput" type="range" min="0" max="1" step="0.05" value="0.90" />
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="section-title">Export Artwork</div>
-      <div class="export-stack">
-        <button class="action-btn primary" id="exportPngBtn" type="button">Save 4K True-Color PNG</button>
-        <button class="action-btn video-export-btn" id="exportVideoBtn" type="button" disabled title="Upload a video first to export ASCII MP4">Export ASCII Video (.MP4)</button>
-        <div class="btn-row">
-          <button class="action-btn" id="exportHtmlBtn" type="button">Export HTML</button>
-          <button class="action-btn" id="exportTxtBtn" type="button">Export TXT</button>
-        </div>
+        <button class="export-format-btn" id="exportTxtBtn" type="button">
+          <div>
+            <strong>TXT Art</strong>
+            <span>Pure monospace UTF-8 character matrix</span>
+          </div>
+          <span class="export-dl-tag">Download</span>
+        </button>
       </div>
     </section>
   </aside>
@@ -1153,9 +1256,14 @@
         polarity: document.getElementById("polaritySelect"),
         removeBg: document.getElementById("removeBgToggle"),
         overlayText: document.getElementById("overlayTextInput"),
+        overlayFont: document.getElementById("overlayFontSelect"),
+        overlayAlign: document.getElementById("overlayAlignSelect"),
         overlayPos: document.getElementById("overlayPosSelect"),
+        overlayColor: document.getElementById("overlayColorInput"),
         overlaySize: document.getElementById("overlaySizeInput"),
         overlayOpacity: document.getElementById("overlayOpacityInput"),
+        exportScale: document.getElementById("exportScaleSelect"),
+        exportVideoFps: document.getElementById("exportVideoFpsSelect"),
       };
 
       let imageToken = "default";
@@ -1930,6 +2038,9 @@
           position: controls.overlayPos.value,
           size: parseFloat(controls.overlaySize.value),
           opacity: parseFloat(controls.overlayOpacity.value),
+          font_style: controls.overlayFont ? controls.overlayFont.value : "serif",
+          align: controls.overlayAlign ? controls.overlayAlign.value : "center",
+          color: controls.overlayColor ? controls.overlayColor.value : "#f4f7ff",
         };
       }
 
@@ -2161,9 +2272,10 @@
       function applyOverlay() {
         const cfg = getOverlayConfig();
         overlayTitle.textContent = cfg.text;
-        overlayTitle.className = "typography-overlay pos-" + cfg.position;
+        overlayTitle.className = `typography-overlay pos-${cfg.position} align-${cfg.align || "center"} font-${cfg.font_style || "serif"}`;
         const targetOpacity = cfg.position === "hidden" ? 0 : cfg.opacity;
         overlayTitle.style.opacity = String(targetOpacity * overlayGate);
+        overlayTitle.style.color = cfg.color || "#f4f7ff";
         const basePx = Math.min(window.innerWidth * 0.075, 86);
         overlayTitle.style.fontSize = Math.max(20, Math.round(basePx * cfg.size)) + "px";
       }
@@ -2461,8 +2573,9 @@
           exportVideoBtn.textContent = "Recording ASCII Video… 0%";
         }
         try {
+          const fpsChoice = controls.exportVideoFps ? parseInt(controls.exportVideoFps.value, 10) || 24 : 24;
           const rec = await videoAsciiEngine.exportRecordedVideo({
-            fps: 24,
+            fps: fpsChoice,
             maxDurationSec: 45,
             foregroundCanvas: canvas,
             backgroundCanvas: cosmicBgCanvas,
@@ -2506,9 +2619,28 @@
       }
 
       async function triggerExport(kind) {
-        showToast(kind === "png" ? "Rendering 4K True-Color PNG…" : `Preparing ${kind.toUpperCase()} export…`);
+        if (kind === "png" && videoAsciiEngine && videoAsciiEngine.active) {
+          const pngBlob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+          if (!pngBlob) {
+            showToast("Could not capture ASCII frame PNG");
+            return;
+          }
+          const url = URL.createObjectURL(pngBlob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `ascii_frame_${controls.colorMode.value}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast("Downloaded current ASCII frame PNG");
+          return;
+        }
+        const scaleChoice = controls.exportScale ? parseInt(controls.exportScale.value, 10) || 4 : 4;
+        showToast(kind === "png" ? `Rendering ${scaleChoice}× True-Color PNG…` : `Preparing ${kind.toUpperCase()} export…`);
         const payload = {
           ...getGenParams(),
+          export_scale: scaleChoice,
           animation: getAnimConfig(),
           overlay: getOverlayConfig(),
         };
@@ -2632,14 +2764,185 @@
         scheduleGenerate(true);
       });
 
-      [controls.overlayText, controls.overlaySize, controls.overlayOpacity].forEach((el) => {
+      [controls.overlayText, controls.overlaySize, controls.overlayOpacity, controls.overlayColor].forEach((el) => {
+        if (!el) return;
         el.addEventListener("input", () => {
           updateValueReadouts();
           applyOverlay();
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.syncGuidedControls();
         });
       });
-      controls.overlayPos.addEventListener("change", applyOverlay);
+      [controls.overlayPos, controls.overlayFont, controls.overlayAlign].forEach((el) => {
+        if (!el) return;
+        el.addEventListener("change", () => {
+          applyOverlay();
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.syncGuidedControls();
+        });
+      });
       window.addEventListener("resize", applyOverlay);
+
+      // Drawer Undo / Redo / Reset / Open Guided & Live Animation Preview + Custom Presets Manager
+      const drawerUndoBtn = document.getElementById("drawerUndoBtn");
+      const drawerRedoBtn = document.getElementById("drawerRedoBtn");
+      const drawerResetBtn = document.getElementById("drawerResetBtn");
+      const drawerOpenGuidedBtn = document.getElementById("drawerOpenGuidedBtn");
+      const drawerAnimReplayBtn = document.getElementById("drawerAnimReplayBtn");
+      const saveCustomPresetBtn = document.getElementById("saveCustomPresetBtn");
+      const customPresetListEl = document.getElementById("customPresetList");
+      const CUSTOM_PRESETS_KEY = "ascii_custom_presets_v1";
+
+      function loadCustomPresets() {
+        try {
+          const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveCustomPresetsList(list) {
+        try {
+          localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      function renderCustomPresets() {
+        if (!customPresetListEl) return;
+        const list = loadCustomPresets();
+        if (list.length === 0) {
+          customPresetListEl.innerHTML = '<span class="custom-preset-empty">Save current look to reuse anytime</span>';
+          return;
+        }
+        customPresetListEl.innerHTML = "";
+        list.forEach((item, idx) => {
+          const wrap = document.createElement("div");
+          wrap.className = "custom-preset-pill-wrap";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "preset-pill";
+          btn.textContent = item.name;
+          btn.addEventListener("click", async () => {
+            if (window.guidedStudioCtrl && item.snapshot) {
+              await applyCustomPresetSnapshot(item.snapshot);
+              showToast(`Applied custom preset: ${item.name}`);
+            }
+          });
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "custom-preset-del";
+          del.textContent = "×";
+          del.title = `Delete ${item.name}`;
+          del.addEventListener("click", () => {
+            const next = loadCustomPresets().filter((_, i) => i !== idx);
+            saveCustomPresetsList(next);
+            renderCustomPresets();
+          });
+          wrap.appendChild(btn);
+          wrap.appendChild(del);
+          customPresetListEl.appendChild(wrap);
+        });
+      }
+
+      async function applyCustomPresetSnapshot(snap) {
+        if (!snap) return;
+        controls.density.value = String(snap.columns ?? 180);
+        controls.brightness.value = String(snap.brightness ?? 1.0);
+        controls.contrast.value = String(snap.contrast ?? 1.25);
+        controls.sharpness.value = String(snap.sharpness ?? 1.35);
+        controls.saturation.value = String(snap.saturation ?? 1.0);
+        controls.bloom.value = String(snap.bloom ?? 0.85);
+        if (cosmicBgControls.env && snap.cosmicEnv) {
+          cosmicBgControls.env.value = snap.cosmicEnv;
+          cosmicBgState.environment = snap.cosmicEnv;
+          saveAndApplyCosmicBg();
+        }
+        if (snap.effects && typeof snap.effects === "object") {
+          for (const k of Object.keys(snap.effects)) {
+            if (studioEffectsState[k]) studioEffectsState[k].enabled = Boolean(snap.effects[k]);
+          }
+          syncStudioFxUI();
+          animator.setStudioEffects(studioEffectsState);
+        }
+        updateValueReadouts();
+        applyOverlay();
+        animator.updateConfig(getAnimConfig());
+        await switchColorMode(snap.colorMode || "true_color");
+        await generatePortrait(true);
+      }
+
+      if (saveCustomPresetBtn) {
+        saveCustomPresetBtn.addEventListener("click", () => {
+          const list = loadCustomPresets();
+          const name = `Studio Look ${list.length + 1}`;
+          const effectsMap = {};
+          for (const item of STUDIO_FX_SCHEMA) {
+            effectsMap[item.key] = Boolean(studioEffectsState[item.key] && studioEffectsState[item.key].enabled);
+          }
+          list.push({
+            name,
+            snapshot: {
+              columns: parseInt(controls.density.value, 10) || 180,
+              brightness: parseFloat(controls.brightness.value) || 1.0,
+              contrast: parseFloat(controls.contrast.value) || 1.25,
+              sharpness: parseFloat(controls.sharpness.value) || 1.35,
+              saturation: parseFloat(controls.saturation.value) || 1.0,
+              bloom: parseFloat(controls.bloom.value) ?? 0.85,
+              colorMode: controls.colorMode.value || "true_color",
+              cosmicEnv: cosmicBgState.environment || "galaxy",
+              effects: effectsMap,
+            },
+          });
+          saveCustomPresetsList(list.slice(-6));
+          renderCustomPresets();
+          showToast(`Saved "${name}" preset`);
+        });
+      }
+      renderCustomPresets();
+
+      if (drawerAnimReplayBtn) drawerAnimReplayBtn.addEventListener("click", () => animator.replay());
+      if (drawerUndoBtn) drawerUndoBtn.addEventListener("click", () => window.guidedStudioCtrl && window.guidedStudioCtrl.undo());
+      if (drawerRedoBtn) drawerRedoBtn.addEventListener("click", () => window.guidedStudioCtrl && window.guidedStudioCtrl.redo());
+      if (drawerResetBtn) {
+        drawerResetBtn.addEventListener("click", () => {
+          const btn = document.getElementById("gwResetSettingsBtn");
+          if (btn) btn.click();
+        });
+      }
+      if (drawerOpenGuidedBtn) {
+        drawerOpenGuidedBtn.addEventListener("click", () => {
+          if (typeof window.setStudioSection === "function") window.setStudioSection("create", false);
+        });
+      }
+
+      // Check backend ffmpeg capability for drawer Export Panel too
+      fetch("/healthz", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : {}))
+        .then((d) => {
+          const hasFfmpeg = Boolean(d && d.ffmpeg && !window.__ASCII_STATIC_PAGES__);
+          if (exportVideoBtn) exportVideoBtn.style.display = hasFfmpeg ? "" : "none";
+          const fpsWrap = document.getElementById("exportVideoFpsWrap");
+          if (fpsWrap) fpsWrap.style.display = hasFfmpeg ? "" : "none";
+        })
+        .catch(() => {
+          if (exportVideoBtn) exportVideoBtn.style.display = "none";
+          const fpsWrap = document.getElementById("exportVideoFpsWrap");
+          if (fpsWrap) fpsWrap.style.display = "none";
+        });
+
+      // Live readout inside 3D Experience panel
+      const orbitalLiveStatus = document.getElementById("orbitalLiveStatus");
+      ["orbSpeedInput", "orbTiltInput", "orbAngleInput"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener("input", () => {
+          if (orbitalLiveStatus) {
+            const sp = document.getElementById("orbSpeedInput")?.value || "1.00";
+            const tlt = document.getElementById("orbTiltInput")?.value || "1.00";
+            const ang = document.getElementById("orbAngleInput")?.value || "0";
+            orbitalLiveStatus.textContent = `Speed ${sp}x · Tilt ${tlt}x · Angle ${ang}°`;
+          }
+        });
+      });
 
       controls.animMode.addEventListener("change", () => {
         animator.updateConfig(getAnimConfig());
@@ -3353,6 +3656,10 @@
               bloom: parseFloat(controls.bloom.value) ?? 0.85,
               cosmicEnv: cosmicBgState.environment || "galaxy",
               overlayText: controls.overlayText.value || "",
+              overlayFont: controls.overlayFont ? controls.overlayFont.value : "serif",
+              overlayAlign: controls.overlayAlign ? controls.overlayAlign.value : "center",
+              overlayColor: controls.overlayColor ? controls.overlayColor.value : "#f4f7ff",
+              overlayPos: controls.overlayPos ? controls.overlayPos.value : "bottom",
             }),
             applySettingsSnapshot: async (snap) => {
               controls.density.value = String(snap.columns ?? 180);
@@ -3362,6 +3669,10 @@
               controls.saturation.value = String(snap.saturation ?? 1.0);
               controls.bloom.value = String(snap.bloom ?? 0.85);
               controls.overlayText.value = snap.overlayText !== undefined ? snap.overlayText : "LOVE";
+              if (controls.overlayFont && snap.overlayFont) controls.overlayFont.value = snap.overlayFont;
+              if (controls.overlayAlign && snap.overlayAlign) controls.overlayAlign.value = snap.overlayAlign;
+              if (controls.overlayColor && snap.overlayColor) controls.overlayColor.value = snap.overlayColor;
+              if (controls.overlayPos && snap.overlayPos) controls.overlayPos.value = snap.overlayPos;
               if (cosmicBgControls.env && snap.cosmicEnv) {
                 cosmicBgControls.env.value = snap.cosmicEnv;
                 cosmicBgState.environment = snap.cosmicEnv;
@@ -3412,6 +3723,10 @@
               controls.saturation.value = "1.00";
               controls.bloom.value = "0.85";
               controls.overlayText.value = "LOVE";
+              if (controls.overlayFont) controls.overlayFont.value = "serif";
+              if (controls.overlayAlign) controls.overlayAlign.value = "center";
+              if (controls.overlayColor) controls.overlayColor.value = "#f4f7ff";
+              if (controls.overlayPos) controls.overlayPos.value = "bottom";
               cosmicBgState = { ...DEFAULT_COSMIC_BG };
               saveAndApplyCosmicBg();
               updateValueReadouts();

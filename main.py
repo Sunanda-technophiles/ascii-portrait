@@ -528,14 +528,20 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export/png":
-                out_file = OUTPUT_DIR / f"ascii_portrait_{stamp}_4k.png"
+                ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}
+                export_scale = max(1, min(5, int(params.get("export_scale", 4) or 4)))
+                out_file = OUTPUT_DIR / f"ascii_portrait_{stamp}_{export_scale}x.png"
                 render_high_res_png(
                     portrait=portrait,
                     output_path=out_file,
-                    scale=4,
+                    scale=export_scale,
                     overlay_text=overlay_cfg.text,
                     overlay_position=overlay_cfg.position,
                     overlay_opacity=overlay_cfg.opacity,
+                    overlay_size=overlay_cfg.size,
+                    overlay_font=str(ov_raw.get("font_style", "serif")),
+                    overlay_color=str(ov_raw.get("color", "#ffffff")),
+                    overlay_align=str(ov_raw.get("align", "center")),
                     glow=anim_cfg.bloom_intensity > 0.02,
                     bloom_intensity=anim_cfg.bloom_intensity,
                 )

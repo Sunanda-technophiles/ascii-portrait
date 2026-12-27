@@ -140,14 +140,20 @@
     }
 
     function syncUndoRedoButtons() {
+      const canUndo = undoStack.length > 1;
+      const canRedo = redoStack.length > 0;
+      const dUndo = document.getElementById("drawerUndoBtn");
+      const dRedo = document.getElementById("drawerRedoBtn");
       if (undoBtn) {
-        undoBtn.disabled = undoStack.length <= 1;
-        undoBtn.title = undoStack.length > 1 ? "Undo last setting change (Ctrl+Z)" : "Nothing to undo yet";
+        undoBtn.disabled = !canUndo;
+        undoBtn.title = canUndo ? "Undo last setting change (Ctrl+Z)" : "Nothing to undo yet";
       }
       if (redoBtn) {
-        redoBtn.disabled = redoStack.length === 0;
-        redoBtn.title = redoStack.length > 0 ? "Redo setting change (Ctrl+Y)" : "Nothing to redo";
+        redoBtn.disabled = !canRedo;
+        redoBtn.title = canRedo ? "Redo setting change (Ctrl+Y)" : "Nothing to redo";
       }
+      if (dUndo) dUndo.disabled = !canUndo;
+      if (dRedo) dRedo.disabled = !canRedo;
     }
 
     function recordHistoryCheckpoint() {

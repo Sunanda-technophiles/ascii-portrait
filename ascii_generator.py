@@ -50,6 +50,19 @@ _SERIF_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
 ]
 
+_SANS_CANDIDATES = [
+    "/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+]
+
+_ITALIC_SERIF_CANDIDATES = [
+    "/usr/share/fonts/opentype/urw-base35/NimbusRoman-Italic.otf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
+]
+
 _MONO_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
@@ -337,6 +350,10 @@ def render_high_res_png(
     overlay_text: str = "LOVE",
     overlay_position: str = "bottom",
     overlay_opacity: float = 0.9,
+    overlay_size: float = 1.0,
+    overlay_font: str = "serif",
+    overlay_color: str = "#ffffff",
+    overlay_align: str = "center",
     glow: bool = True,
     bloom_intensity: float = 0.85,
 ) -> Image.Image:
@@ -393,23 +410,43 @@ def render_high_res_png(
         overlay_layer = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay_layer)
 
-        title_size = max(48, int(img_w * 0.125))
+        size_mul = max(0.5, min(1.8, float(overlay_size or 1.0)))
+        title_size = max(40, int(img_w * 0.125 * size_mul))
         if len(clean_text) > 6:
-            title_size = max(32, int(title_size * (6.0 / len(clean_text))))
-        serif_font = _find_font(_SERIF_CANDIDATES, title_size)
+            title_size = max(28, int(title_size * (6.0 / len(clean_text))))
+        font_map = {
+            "sans": _SANS_CANDIDATES,
+            "italic": _ITALIC_SERIF_CANDIDATES,
+            "mono": _MONO_CANDIDATES,
+            "serif": _SERIF_CANDIDATES,
+        }
+        serif_font = _find_font(font_map.get(overlay_font, _SERIF_CANDIDATES), title_size)
 
         spaced_text = " ".join(list(clean_text)) if len(clean_text) <= 8 else clean_text
         tb = odraw.textbbox((0, 0), spaced_text, font=serif_font)
         tw = tb[2] - tb[0]
         th = tb[3] - tb[1]
 
-        tx = (img_w - tw) // 2 - tb[0]
+        if overlay_align == "left":
+            tx = pad_x + int(img_w * 0.04) - tb[0]
+        elif overlay_align == "right":
+            tx = img_w - pad_x - int(img_w * 0.04) - tw - tb[0]
+        else:
+            tx = (img_w - tw) // 2 - tb[0]
         if overlay_position == "top":
             ty = int(img_h * 0.08) - tb[1]
         elif overlay_position == "bottom":
             ty = int(img_h * 0.85) - th // 2 - tb[1]
         else:
             ty = int(img_h * 0.56) - th // 2 - tb[1]
+
+        hex_c = (overlay_color or "#ffffff").strip().lstrip("#")
+        text_rgb = (255, 255, 255)
+        if len(hex_c) == 6:
+            try:
+                text_rgb = (int(hex_c[0:2], 16), int(hex_c[2:4], 16), int(hex_c[4:6], 16))
+            except ValueError:
+                text_rgb = (255, 255, 255)
 
         alpha = int(max(0, min(255, round(overlay_opacity * 255))))
         samples = portrait.palette_samples or [[255, 255, 255]]
@@ -424,7 +461,7 @@ def render_high_res_png(
         glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, cw * 0.25)))
 
         odraw = ImageDraw.Draw(overlay_layer)
-        odraw.text((tx, ty), spaced_text, font=serif_font, fill=(255, 255, 255, alpha))
+        odraw.text((tx, ty), spaced_text, font=serif_font, fill=(text_rgb[0], text_rgb[1], text_rgb[2], alpha))
 
         rgba_base = Image.alpha_composite(rgba_base, glow_layer)
         base = Image.alpha_composite(rgba_base, overlay_layer).convert("RGB")
