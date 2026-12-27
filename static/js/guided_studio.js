@@ -119,6 +119,7 @@
     let currentStep = 1;
     let activePreset = "";
     let serverSupportsMp4 = false;
+    let isStaticHost = Boolean(global.__ASCII_STATIC_PAGES__);
     let customMediaLoaded = false;
     let sourceInfo = {
       kind: "demo", // demo | image | video | camera
@@ -206,11 +207,14 @@
       bridge.showToast("Redid setting change");
     }
 
-    // Check backend capabilities cleanly (/healthz exposes ffmpeg support)
+    // Check backend capabilities cleanly (/healthz exposes ffmpeg & host mode)
     fetch("/healthz", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : {}))
       .then((d) => {
-        serverSupportsMp4 = Boolean(d && d.ffmpeg && !global.__ASCII_STATIC_PAGES__);
+        isStaticHost = Boolean(
+          global.__ASCII_STATIC_PAGES__ || (d && (d.static_host || d.mode === "static_pages"))
+        );
+        serverSupportsMp4 = Boolean(d && d.ffmpeg && !isStaticHost);
         syncExportButtons();
       })
       .catch(() => {
@@ -334,11 +338,26 @@
       }
 
       if (gwExportVideoBtn) {
+        gwExportVideoBtn.style.display = "";
+        const titleEl = gwExportVideoBtn.querySelector("strong");
+        const descEl = gwExportVideoBtn.querySelector("span");
         if (!serverSupportsMp4) {
-          gwExportVideoBtn.style.display = "none";
+          gwExportVideoBtn.disabled = true;
+          gwExportVideoBtn.classList.add("is-unavailable");
+          if (titleEl) titleEl.textContent = "Export MP4 (Unavailable)";
+          if (descEl) {
+            descEl.textContent = isStaticHost
+              ? "Requires local Python backend — run python3 main.py with ffmpeg"
+              : "Requires ffmpeg installed locally with python3 main.py";
+          }
+          gwExportVideoBtn.title = isStaticHost
+            ? "MP4 export requires the local Python backend (run: python3 main.py)"
+            : "Install ffmpeg and restart python3 main.py to unlock MP4 export";
         } else {
-          gwExportVideoBtn.style.display = "";
+          gwExportVideoBtn.classList.remove("is-unavailable");
           gwExportVideoBtn.disabled = !hasVideoClip;
+          if (titleEl) titleEl.textContent = "Export MP4";
+          if (descEl) descEl.textContent = "Animated ASCII video with audio track";
           gwExportVideoBtn.title = hasVideoClip
             ? "Render and download MP4 ASCII video with audio"
             : "Upload a video clip in Step 1 first to unlock MP4 export";
@@ -348,12 +367,16 @@
       if (gwExportPrereqHint) {
         if (isLiveCam) {
           gwExportPrereqHint.textContent = "Live Camera is running — click Capture Photo to freeze it into an exportable portrait.";
-        } else if (hasVideoClip) {
-          gwExportPrereqHint.textContent = serverSupportsMp4
-            ? "Video active — Export MP4 renders the animated ASCII video with audio; Download PNG saves the current frame."
-            : "Video active — Download PNG captures the current ASCII frame. (Run python3 main.py locally for MP4 transcoding.)";
         } else if (!serverSupportsMp4) {
-          gwExportPrereqHint.textContent = "PNG, HTML, and TXT exports run directly in your browser.";
+          const baseHint = isStaticHost
+            ? "GitHub Pages Static Mode: PNG, animated HTML, and TXT exports work in your browser. MP4 video encoding and personal YouTube OAuth require running the local Python backend: clone the repo, install requirements + ffmpeg, and run `python3 main.py` (then open http://127.0.0.1:8000)."
+            : "Local Python server detected without ffmpeg: PNG, HTML, and TXT exports work now. Install ffmpeg and restart `python3 main.py` to unlock MP4 video export.";
+          gwExportPrereqHint.textContent = hasVideoClip
+            ? `Video active — Download PNG captures the current ASCII frame. ${baseHint}`
+            : baseHint;
+        } else if (hasVideoClip) {
+          gwExportPrereqHint.textContent =
+            "Video active — Export MP4 renders the animated ASCII video with audio; Download PNG saves the current frame.";
         } else {
           gwExportPrereqHint.textContent = "All portrait exports ready. Upload a video in Step 1 to also unlock MP4 export.";
         }
@@ -648,7 +671,17 @@
       gwExportPngBtn.addEventListener("click", () => runExportWithFeedback(gwExportPngBtn, "Download PNG", () => bridge.exportPng()));
     }
     if (gwExportVideoBtn) {
-      gwExportVideoBtn.addEventListener("click", () => runExportWithFeedback(gwExportVideoBtn, "Export MP4", () => bridge.exportMp4()));
+      gwExportVideoBtn.addEventListener("click", () => {
+        if (!serverSupportsMp4) {
+          bridge.showToast(
+            isStaticHost
+              ? "MP4 export requires local backend (run: python3 main.py)"
+              : "Install ffmpeg and restart python3 main.py to unlock MP4 export"
+          );
+          return;
+        }
+        runExportWithFeedback(gwExportVideoBtn, "Export MP4", () => bridge.exportMp4());
+      });
     }
     if (gwExportTxtBtn) {
       gwExportTxtBtn.addEventListener("click", () => runExportWithFeedback(gwExportTxtBtn, "Export TXT", () => bridge.exportTxt()));

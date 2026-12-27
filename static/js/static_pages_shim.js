@@ -569,15 +569,19 @@
 
   global.fetch = async function patchedStaticFetch(input, init) {
     const rawUrl = typeof input === "string" ? input : (input && input.url) || "";
-    if (!rawUrl.startsWith("/api/")) {
+    let urlObj;
+    try {
+      urlObj = new URL(rawUrl, global.location.origin);
+    } catch (_) {
+      return nativeFetch(input, init);
+    }
+    const path = urlObj.pathname;
+    if (path !== "/healthz" && !path.startsWith("/api/")) {
       return nativeFetch(input, init);
     }
 
-    const urlObj = new URL(rawUrl, global.location.origin);
-    const path = urlObj.pathname;
-
     if (path === "/healthz") {
-      return jsonResponse({ ok: true, mode: "static_pages", ffmpeg: false });
+      return jsonResponse({ ok: true, mode: "static_pages", static_host: true, ffmpeg: false });
     }
 
     if (path === "/api/upload") {
@@ -681,7 +685,8 @@
       return jsonResponse({
         configured: false,
         connected: false,
-        error: "Personal YouTube OAuth requires the local Python server (not stored on public GitHub Pages).",
+        static_host: true,
+        error: "Personal YouTube OAuth requires the local Python backend (run: python3 main.py).",
       });
     }
 

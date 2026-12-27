@@ -1412,9 +1412,24 @@
   transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
 
-.ms-yt-connect-btn:hover {
+.ms-yt-connect-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 4px 16px rgba(255, 76, 76, 0.32);
+}
+
+.ms-yt-connect-btn:disabled,
+.ms-yt-connect-btn.is-unavailable {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: rgba(100, 116, 139, 0.36);
+  border-color: rgba(148, 163, 184, 0.36);
+  color: #cbd5e1;
+  box-shadow: none;
+}
+
+.ms-yt-static-note code {
+  font-family: "JetBrains Mono", monospace;
+  color: #7dd3fc;
 }
 
 .ms-cap-pill.ms-yt-pill-trigger {

@@ -4634,6 +4634,13 @@
       if (!this.ytAuth.configured) {
         await this._fetchYouTubeOAuthStatus();
       }
+      if (this.ytAuth.static_host || global.__ASCII_STATIC_PAGES__) {
+        const msg = "YouTube OAuth requires the local Python backend (run `python3 main.py` locally with .env OAuth keys). Public YouTube search & URLs still work here.";
+        this.ytLibError = msg;
+        this._renderYouTubeAccountBar();
+        this.onStatus("YouTube OAuth unavailable on GitHub Pages — run python3 main.py locally");
+        return;
+      }
       if (!this.ytAuth.configured) {
         const uri = this.ytAuth.redirect_uri || `${global.location.origin}/api/youtube/oauth/callback`;
         const msg = `Configure GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env (Redirect URI: ${uri})`;
@@ -4821,9 +4828,16 @@
         return;
       }
 
+      const isStaticHost = Boolean(this.ytAuth.static_host || global.__ASCII_STATIC_PAGES__);
       const origin = this.ytAuth.authorized_origin || global.location.origin;
       const redirectUri = this.ytAuth.redirect_uri || `${origin}/api/youtube/oauth/callback`;
-      const setupHtml = !this.ytAuth.configured
+      const setupHtml = isStaticHost
+        ? `<div class="ms-yt-setup-note ms-yt-static-note">
+             <strong>Unavailable on GitHub Pages (Static Web Host):</strong><br/>
+             Personal Google OAuth sign-in cannot run on static hosting without exposing client secrets. To connect your personal YouTube playlists, run the local server: <code>python3 main.py</code> (with <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in <code>.env</code>).<br/>
+             <em>Public YouTube search, pasted links, Spotify/SoundCloud embeds, Audius, Internet Archive, and local uploads still work here.</em>
+           </div>`
+        : !this.ytAuth.configured
         ? `<div class="ms-yt-setup-note">
              <strong>Google OAuth Setup Required (.env):</strong><br/>
              Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> from Google Cloud Console (YouTube Data API v3).<br/>
@@ -4839,11 +4853,19 @@
           <div class="ms-yt-acct-info">
             <div class="ms-yt-acct-meta">
               <strong>YouTube Account Library</strong>
-              <small>${this.ytAuth.configured ? "Ready for Google OAuth sign-in" : "Waiting for Google OAuth credentials in .env"}</small>
+              <small>${
+                isStaticHost
+                  ? "Unavailable on GitHub Pages — requires local Python backend (python3 main.py)"
+                  : this.ytAuth.configured
+                  ? "Ready for Google OAuth sign-in"
+                  : "Waiting for Google OAuth credentials in .env"
+              }</small>
             </div>
           </div>
           <div class="ms-yt-acct-actions">
-            <button type="button" class="ms-yt-connect-btn" id="msYtConnectBtn">Connect YouTube</button>
+            <button type="button" class="ms-yt-connect-btn ${isStaticHost ? "is-unavailable" : ""}" id="msYtConnectBtn" ${
+              isStaticHost ? 'disabled title="Requires local Python backend (python3 main.py)"' : ""
+            }>${isStaticHost ? "Local Backend Only" : "Connect YouTube"}</button>
           </div>
         </div>
         ${setupHtml}

@@ -49,11 +49,12 @@ body {
   position: relative;
   width: 100vw;
   height: 100vh;
-  background: #000000;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .stage.drag-active::after {
@@ -74,10 +75,10 @@ body {
 }
 
 .cosmic-portrait-bg {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
   z-index: 0;
   pointer-events: none;
   display: block;
@@ -97,6 +98,7 @@ body {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 32px);
   pointer-events: none;
   font-family: "Nimbus Roman", "Liberation Serif", Georgia, "Times New Roman", serif;
   font-weight: 400;
@@ -108,7 +110,7 @@ body {
     0 0 26px var(--overlay-glow);
   white-space: nowrap;
   user-select: none;
-  transition: opacity 0.6s ease, transform 0.5s ease, text-shadow 0.45s ease;
+  transition: opacity 0.45s ease, text-shadow 0.45s ease;
   z-index: 5;
 }
 
@@ -122,7 +124,7 @@ body {
 }
 
 .typography-overlay.pos-top {
-  top: 5.5vh;
+  top: max(76px, 7vh);
 }
 
 .typography-overlay.pos-hidden {
@@ -2041,6 +2043,35 @@ body.view-home .landing-overlay {
     width: auto;
   }
 
+  body.drawer-open .stage {
+    position: fixed;
+    top: 58px;
+    left: 0;
+    right: 0;
+    width: 100vw;
+    height: clamp(190px, 34vh, 280px);
+    z-index: 2;
+  }
+
+  body.drawer-open .control-drawer.open {
+    top: calc(58px + clamp(190px, 34vh, 280px) + 8px);
+    bottom: 8px;
+  }
+
+  body.drawer-open .typography-overlay.pos-top {
+    top: 10px;
+  }
+
+  body.drawer-open .typography-overlay.pos-bottom {
+    bottom: 10px;
+  }
+
+  body.drawer-open .ms-mini-player.ms-disk-player {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: scale(0.9);
+  }
+
   .landing-actions {
     width: 100%;
     flex-direction: column;
@@ -3077,7 +3108,7 @@ body.view-create:not(.canvas-inspect) .guided-overlay {
 }
 
 .typography-overlay.align-left {
-  left: 6vw;
+  left: clamp(16px, 4vw, 48px);
   transform: none;
 }
 
@@ -3087,12 +3118,64 @@ body.view-create:not(.canvas-inspect) .guided-overlay {
 
 .typography-overlay.align-right {
   left: auto;
-  right: 6vw;
+  right: clamp(16px, 4vw, 48px);
   transform: none;
 }
 
 .typography-overlay.align-right.pos-center {
   transform: translateY(-50%);
+}
+
+@media (min-width: 769px) {
+  body.drawer-open .stage {
+    width: calc(100vw - var(--drawer-safe-right, 394px));
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1080px) {
+  .control-drawer {
+    width: clamp(280px, 35vw, 364px);
+  }
+}
+
+.export-env-banner {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(142, 174, 255, 0.22);
+  background: rgba(15, 23, 42, 0.62);
+  font-size: 11px;
+  line-height: 1.48;
+  color: #b8c7e6;
+}
+
+.export-env-banner strong {
+  display: block;
+  color: #e6eefc;
+  margin-bottom: 2px;
+}
+
+.export-env-banner code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.export-format-btn.is-unavailable,
+.gw-export-card.is-unavailable {
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.45);
+  opacity: 0.68;
+}
+
+.export-format-btn.is-unavailable .export-dl-tag {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 /* Drawer Export Studio Cards */

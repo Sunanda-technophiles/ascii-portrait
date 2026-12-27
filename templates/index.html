@@ -1198,6 +1198,8 @@
           <span class="export-dl-tag">Download</span>
         </button>
       </div>
+
+      <div class="export-env-banner" id="drawerExportEnvNote" aria-live="polite"></div>
     </section>
   </aside>
 
@@ -2276,8 +2278,20 @@
         const targetOpacity = cfg.position === "hidden" ? 0 : cfg.opacity;
         overlayTitle.style.opacity = String(targetOpacity * overlayGate);
         overlayTitle.style.color = cfg.color || "#f4f7ff";
-        const basePx = Math.min(window.innerWidth * 0.075, 86);
-        overlayTitle.style.fontSize = Math.max(20, Math.round(basePx * cfg.size)) + "px";
+        const stageW = Math.max(240, stage.clientWidth || window.innerWidth || 1280);
+        const stageH = Math.max(180, stage.clientHeight || window.innerHeight || 720);
+        const basePx = Math.min(stageW * 0.058, stageH * 0.115, 74);
+        const targetPx = Math.max(16, Math.round(basePx * cfg.size));
+        overlayTitle.style.fontSize = `${targetPx}px`;
+
+        // Prevent text overflow or drawer/viewport clipping at any alignment or viewport width
+        const sideInset = Math.max(20, Math.min(48, stageW * 0.045));
+        const maxTextW = Math.max(120, stageW - sideInset * 2);
+        const renderedW = overlayTitle.scrollWidth || 0;
+        if (renderedW > maxTextW && renderedW > 0) {
+          const fittedPx = Math.max(12, Math.floor(targetPx * (maxTextW / renderedW) * 0.96));
+          overlayTitle.style.fontSize = `${fittedPx}px`;
+        }
       }
 
       let firstPortraitBoot = true;
@@ -2355,11 +2369,70 @@
         return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
       }
 
+      let backendMp4Capable = false;
+      let isStaticPagesHost = Boolean(window.__ASCII_STATIC_PAGES__);
+
+      function setExportVideoLabel(tagText, descText) {
+        if (!exportVideoBtn) return;
+        const tagEl = exportVideoBtn.querySelector(".export-dl-tag");
+        const descEl = exportVideoBtn.querySelector("div span");
+        if (tagEl && tagText !== undefined) tagEl.textContent = tagText;
+        if (descEl && descText !== undefined) descEl.textContent = descText;
+      }
+
+      function syncDrawerExportCapability() {
+        const hasVideo = Boolean(videoAsciiEngine && videoAsciiEngine.active);
+        const envNote = document.getElementById("drawerExportEnvNote");
+        const fpsWrap = document.getElementById("exportVideoFpsWrap");
+        if (controls.exportVideoFps) controls.exportVideoFps.disabled = !backendMp4Capable;
+        if (fpsWrap) fpsWrap.style.opacity = backendMp4Capable ? "1" : "0.48";
+
+        if (exportVideoBtn) {
+          exportVideoBtn.style.display = "";
+          if (!backendMp4Capable) {
+            exportVideoBtn.disabled = true;
+            exportVideoBtn.classList.add("is-unavailable");
+            setExportVideoLabel(
+              "Unavailable",
+              isStaticPagesHost
+                ? "Requires local Python backend (run python3 main.py)"
+                : "Requires ffmpeg installed locally with python3 main.py"
+            );
+            exportVideoBtn.title = isStaticPagesHost
+              ? "MP4 video export requires the local Python backend (run: python3 main.py)"
+              : "Install ffmpeg and restart python3 main.py to enable MP4 export";
+          } else {
+            exportVideoBtn.classList.remove("is-unavailable");
+            exportVideoBtn.disabled = !hasVideo;
+            setExportVideoLabel(
+              hasVideo ? "Download" : "Video Only",
+              "Encoded ASCII movie with original audio track"
+            );
+            exportVideoBtn.title = hasVideo
+              ? "Encode and download ASCII MP4 video with audio"
+              : "Upload a video first to export ASCII MP4";
+          }
+        }
+
+        if (envNote) {
+          if (isStaticPagesHost) {
+            envNote.innerHTML =
+              "<strong>GitHub Pages Static Host</strong>PNG, HTML &amp; TXT exports work right in your browser. MP4 video export and YouTube OAuth require the local Python backend: run <code>python3 main.py</code> locally (with <code>ffmpeg</code>).";
+          } else if (!backendMp4Capable) {
+            envNote.innerHTML =
+              "<strong>Local Server (ffmpeg missing)</strong>PNG, HTML &amp; TXT exports work now. Install <code>ffmpeg</code> and restart <code>python3 main.py</code> to enable MP4 export.";
+          } else {
+            envNote.innerHTML =
+              "<strong>Local Python Backend Ready</strong>PNG, HTML, TXT &amp; ffmpeg MP4 video encoding enabled.";
+          }
+        }
+      }
+
       function syncVideoControlsUI(st) {
         const state = st || (videoAsciiEngine ? videoAsciiEngine.getPlaybackState() : null);
         const active = Boolean(state && state.active);
         if (videoCard) videoCard.classList.toggle("visible", active);
-        if (exportVideoBtn) exportVideoBtn.disabled = !active;
+        syncDrawerExportCapability();
         if (!active || !state) return;
         if (videoFileNameLabel) videoFileNameLabel.textContent = state.filename || "video.mp4";
         if (videoPlayPauseBtn) {
@@ -2564,13 +2637,21 @@
       }
 
       async function triggerVideoExport() {
+        if (!backendMp4Capable) {
+          showToast(
+            isStaticPagesHost
+              ? "MP4 export requires local backend (run: python3 main.py)"
+              : "Install ffmpeg and restart python3 main.py to unlock MP4 export"
+          );
+          return;
+        }
         if (!videoAsciiEngine || !videoAsciiEngine.active) {
           showToast("Upload a video first to export ASCII MP4");
           return;
         }
         if (exportVideoBtn) {
           exportVideoBtn.disabled = true;
-          exportVideoBtn.textContent = "Recording ASCII Video… 0%";
+          setExportVideoLabel("0%…");
         }
         try {
           const fpsChoice = controls.exportVideoFps ? parseInt(controls.exportVideoFps.value, 10) || 24 : 24;
@@ -2582,10 +2663,10 @@
             includeCosmicBg: Boolean(cosmicBgState.enabled),
             overlay: getOverlayConfig(),
             onProgress: (pct) => {
-              if (exportVideoBtn) exportVideoBtn.textContent = `Recording ASCII Video… ${pct}%`;
+              if (exportVideoBtn) setExportVideoLabel(`${pct}%…`);
             },
           });
-          if (exportVideoBtn) exportVideoBtn.textContent = "Encoding MP4 on Server…";
+          if (exportVideoBtn) setExportVideoLabel("Encoding…");
           const fd = new FormData();
           fd.append("video", rec.blob, "ascii_capture.webm");
           const curSt = videoAsciiEngine.getPlaybackState();
@@ -2611,10 +2692,7 @@
         } catch (err) {
           showToast(err.message || "Video export failed");
         } finally {
-          if (exportVideoBtn) {
-            exportVideoBtn.textContent = "Export ASCII Video (.MP4)";
-            exportVideoBtn.disabled = !(videoAsciiEngine && videoAsciiEngine.active);
-          }
+          syncDrawerExportCapability();
         }
       }
 
@@ -2914,20 +2992,58 @@
         });
       }
 
-      // Check backend ffmpeg capability for drawer Export Panel too
+      // Check backend / static host capabilities cleanly for drawer Export Panel
+      syncDrawerExportCapability();
       fetch("/healthz", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : {}))
         .then((d) => {
-          const hasFfmpeg = Boolean(d && d.ffmpeg && !window.__ASCII_STATIC_PAGES__);
-          if (exportVideoBtn) exportVideoBtn.style.display = hasFfmpeg ? "" : "none";
-          const fpsWrap = document.getElementById("exportVideoFpsWrap");
-          if (fpsWrap) fpsWrap.style.display = hasFfmpeg ? "" : "none";
+          isStaticPagesHost = Boolean(
+            window.__ASCII_STATIC_PAGES__ || (d && (d.static_host || d.mode === "static_pages"))
+          );
+          backendMp4Capable = Boolean(d && d.ffmpeg && !isStaticPagesHost);
+          syncDrawerExportCapability();
         })
         .catch(() => {
-          if (exportVideoBtn) exportVideoBtn.style.display = "none";
-          const fpsWrap = document.getElementById("exportVideoFpsWrap");
-          if (fpsWrap) fpsWrap.style.display = "none";
+          backendMp4Capable = false;
+          syncDrawerExportCapability();
         });
+
+      // Keep stage canvas & typography clear of open #controlDrawer across desktop & mobile
+      let stageLayoutRaf = 0;
+      function syncStageDrawerLayout() {
+        const isOpen = Boolean(drawer && drawer.classList.contains("open"));
+        document.body.classList.toggle("drawer-open", isOpen);
+        const vw = window.innerWidth || 1280;
+        if (isOpen && vw > 768) {
+          const drawerW = Math.round(drawer.getBoundingClientRect().width || 364);
+          const safeRight = Math.min(vw - 260, drawerW + 30);
+          document.documentElement.style.setProperty("--drawer-safe-right", `${Math.max(280, safeRight)}px`);
+        } else {
+          document.documentElement.style.setProperty("--drawer-safe-right", "0px");
+        }
+        cancelAnimationFrame(stageLayoutRaf);
+        stageLayoutRaf = requestAnimationFrame(() => {
+          animator.resize();
+          if (mainMagicEngine && window.mainMagicActive) mainMagicEngine.resize();
+          applyOverlay();
+        });
+      }
+
+      if (drawer && typeof MutationObserver === "function") {
+        new MutationObserver(syncStageDrawerLayout).observe(drawer, {
+          attributes: true,
+          attributeFilter: ["class"],
+        });
+      }
+      if (stage && typeof ResizeObserver === "function") {
+        new ResizeObserver(() => {
+          animator.resize();
+          if (mainMagicEngine && window.mainMagicActive) mainMagicEngine.resize();
+          applyOverlay();
+        }).observe(stage);
+      }
+      window.addEventListener("resize", syncStageDrawerLayout);
+      syncStageDrawerLayout();
 
       // Live readout inside 3D Experience panel
       const orbitalLiveStatus = document.getElementById("orbitalLiveStatus");
@@ -2965,18 +3081,22 @@
       });
 
       document.getElementById("photoInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) {
-          if (isVideoFile(e.target.files[0]) && videoAsciiEngine) {
+        const f = e.target.files && e.target.files[0];
+        if (f) {
+          if (isVideoFile(f) && videoAsciiEngine) {
             videoAsciiEngine.unlockAudioFromGesture();
           }
-          uploadFile(e.target.files[0]);
+          uploadFile(f);
         }
+        e.target.value = "";
       });
       document.getElementById("videoInput").addEventListener("change", (e) => {
-        if (e.target.files && e.target.files[0]) {
+        const f = e.target.files && e.target.files[0];
+        if (f) {
           if (videoAsciiEngine) videoAsciiEngine.unlockAudioFromGesture();
-          uploadVideoFile(e.target.files[0]);
+          uploadVideoFile(f);
         }
+        e.target.value = "";
       });
       document.getElementById("resetPhotoBtn").addEventListener("click", () => {
         if (videoAsciiEngine && videoAsciiEngine.active) {
