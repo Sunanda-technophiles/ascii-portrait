@@ -7,16 +7,15 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border-color: rgba(154, 130, 255, 0.34);
-  background: rgba(10, 14, 28, 0.78);
-  color: #ebedff;
+  border-color: var(--panel-border, rgba(226, 232, 244, 0.14));
+  background: var(--control-bg, rgba(255, 255, 255, 0.045));
+  color: var(--text-main, #f3f5f9);
 }
 
 .ms-nav-btn:hover,
 .ms-nav-btn.active {
-  background: rgba(132, 102, 255, 0.24);
-  border-color: rgba(188, 170, 255, 0.65);
-  box-shadow: 0 0 18px rgba(132, 102, 255, 0.28);
+  background: rgba(110, 182, 255, 0.14);
+  border-color: rgba(110, 182, 255, 0.44);
   color: #ffffff;
 }
 
@@ -24,13 +23,12 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(200, 208, 240, 0.55);
-  transition: background 0.2s ease, box-shadow 0.2s ease;
+  background: rgba(154, 165, 186, 0.65);
+  transition: background 0.2s ease;
 }
 
 .ms-nav-btn.playing .ms-nav-dot {
-  background: #b79eff;
-  box-shadow: 0 0 8px #b79eff;
+  background: #6eb6ff;
 }
 
 .ms-nav-eq {
@@ -91,14 +89,14 @@
   position: fixed;
   inset: 0;
   z-index: 42;
-  background: rgba(2, 3, 8, 0.96);
+  background: rgba(8, 10, 14, 0.96);
   opacity: 0;
   visibility: hidden;
-  transform: scale(1.02);
+  transform: scale(1.015);
   transition:
-    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0.34s;
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.28s;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -109,8 +107,8 @@
   visibility: visible;
   transform: scale(1);
   transition:
-    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
@@ -159,24 +157,23 @@
 }
 
 .ms-brand-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   font-size: 16px;
-  color: #ffffff;
-  background: linear-gradient(135deg, rgba(142, 108, 255, 0.42), rgba(54, 72, 148, 0.42));
-  border: 1px solid rgba(206, 212, 255, 0.28);
-  box-shadow: 0 0 22px rgba(132, 102, 255, 0.25);
+  color: #f3f5f9;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(226, 232, 244, 0.14);
 }
 
 .ms-brand-text h1 {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: #f4f6ff;
+  font-family: "Instrument Serif", Georgia, serif;
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: #f3f5f9;
 }
 
 .ms-brand-text p {
@@ -255,27 +252,26 @@
 
 .ms-head-btn {
   appearance: none;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(214, 222, 255, 0.18);
-  color: #e4e8fa;
-  border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 11px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(226, 232, 244, 0.13);
+  color: #e6ebf5;
+  border-radius: 7px;
+  padding: 6px 12px;
+  min-height: 32px;
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .ms-head-btn:hover {
-  background: rgba(154, 130, 255, 0.2);
-  border-color: rgba(206, 212, 255, 0.42);
+  background: rgba(110, 182, 255, 0.14);
+  border-color: rgba(110, 182, 255, 0.42);
   color: #ffffff;
 }
 
 .ms-close-btn {
-  padding: 7px 11px;
+  padding: 6px 10px;
   font-size: 12px;
 }
 
@@ -285,23 +281,21 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 20px;
+  gap: 18px;
 }
 
 .glass-card {
-  background: linear-gradient(155deg, rgba(10, 14, 30, 0.56) 0%, rgba(5, 8, 20, 0.68) 100%);
-  border: 1px solid rgba(208, 218, 255, 0.16);
-  border-radius: 22px;
-  box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.11);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-  transition: border-color 0.25s ease, background 0.25s ease;
+  background: rgba(15, 18, 25, 0.84);
+  border: 1px solid rgba(226, 232, 244, 0.11);
+  border-radius: 12px;
+  box-shadow: 0 22px 48px -14px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .glass-card:hover {
-  border-color: rgba(214, 224, 255, 0.24);
+  border-color: rgba(226, 232, 244, 0.18);
 }
 
 /* Left Showcase */
@@ -571,27 +565,27 @@
 
 .ms-play-orb {
   appearance: none;
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  background: linear-gradient(135deg, #ffffff 0%, #dcd4ff 55%, #b49bff 100%);
-  color: #090c18;
+  border: 1px solid #f3f5f9;
+  background: #f3f5f9;
+  color: #090b0f;
   display: grid;
   place-items: center;
   font-size: 16px;
   cursor: pointer;
-  box-shadow: 0 0 28px rgba(154, 122, 255, 0.45);
-  transition: transform 0.18s ease, box-shadow 0.22s ease;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.72);
+  transition: transform 0.16s ease, background 0.16s ease;
 }
 
 .ms-play-orb:hover {
-  transform: scale(1.06);
-  box-shadow: 0 0 36px rgba(176, 148, 255, 0.72);
+  transform: scale(1.04);
+  background: #e2e8f2;
 }
 
 .ms-play-orb.playing {
-  box-shadow: 0 0 34px rgba(178, 152, 255, 0.78);
+  background: #ffffff;
 }
 
 .ms-repeat-badge {
@@ -1649,9 +1643,7 @@
   color: #ffffff;
   backdrop-filter: blur(14px) saturate(130%);
   -webkit-backdrop-filter: blur(14px) saturate(130%);
-  box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.68),
-    0 0 22px rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1859,11 +1851,10 @@
 
 .ms-np-accent-bar {
   display: block;
-  width: 3px;
-  height: 40px;
-  border-radius: 3px;
-  background: #ffffff;
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.78);
+  width: 2px;
+  height: 36px;
+  border-radius: 2px;
+  background: rgba(110, 182, 255, 0.80);
   flex-shrink: 0;
 }
 
@@ -3309,7 +3300,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 3;
+  z-index: 7;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.4s ease;
@@ -3317,48 +3308,28 @@
 
 .ms-overlay.ms-magic-active .ms-magic-canvas {
   opacity: 1;
-  pointer-events: auto;
-  cursor: none;
-  touch-action: none;
+  pointer-events: none;
 }
 
 .ms-workspace {
   transition: opacity 0.36s ease, transform 0.36s ease;
 }
 
-.ms-overlay.ms-magic-active .ms-shell {
-  z-index: 6;
-  pointer-events: none;
-}
-
-.ms-overlay.ms-magic-active .ms-header {
-  pointer-events: auto;
-}
-
-.ms-overlay.ms-magic-active .ms-workspace {
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.982);
-}
-
 .ms-head-btn.ms-magic-btn {
-  border-color: rgba(255, 212, 134, 0.32);
-  color: #ffeec8;
-  background: linear-gradient(135deg, rgba(164, 118, 255, 0.2), rgba(255, 198, 108, 0.14));
+  border-color: rgba(226, 232, 244, 0.14);
+  color: #dce4f2;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .ms-head-btn.ms-magic-btn:hover {
-  border-color: rgba(255, 224, 152, 0.62);
-  box-shadow: 0 0 18px rgba(255, 206, 122, 0.28);
+  border-color: rgba(110, 182, 255, 0.44);
+  background: rgba(110, 182, 255, 0.12);
 }
 
 .ms-head-btn.ms-magic-btn.active {
-  background: linear-gradient(135deg, rgba(255, 208, 122, 0.34), rgba(168, 122, 255, 0.36));
-  border-color: rgba(255, 228, 168, 0.72);
+  background: rgba(110, 182, 255, 0.18);
+  border-color: rgba(110, 182, 255, 0.52);
   color: #ffffff;
-  box-shadow:
-    0 0 24px rgba(255, 206, 118, 0.36),
-    inset 0 0 12px rgba(255, 240, 200, 0.22);
 }
 
 /* Auto-hide Music Studio header after 15s inactivity (Moon disk stays permanent) */

@@ -1521,7 +1521,7 @@
       this.ytLibLoading = false;
       this.ytLibError = "";
 
-      this.activeTab = "playlists"; // search | playlists | recent | favorites
+      this.activeTab = "search"; // search | playlists | youtube | recent | favorites
       this.searchProvider = "all";
       this.searchQuery = "";
       this.currentTrackId = this.recentIds[0] || this.playlists[0].trackIds[0] || null;
@@ -1588,7 +1588,7 @@
       this._fetchYouTubeOAuthStatus();
       this._renderTrackInfo();
       this._renderPlaylistBar();
-      this._renderTrackList();
+      this.switchTab(this.activeTab);
       this._syncTransportUI();
       this._startTicker();
       this.toggleMagicMode(true, { silent: true });
@@ -2187,8 +2187,8 @@
               <div class="ms-provider-status" id="msProviderStatusBar"></div>
 
               <div class="ms-filter-row" role="tablist" aria-label="Music sections">
-                <button type="button" class="ms-filter-pill" data-tab="search">Search Results</button>
-                <button type="button" class="ms-filter-pill active" data-tab="playlists">Playlists</button>
+                <button type="button" class="ms-filter-pill active" data-tab="search">Search Results</button>
+                <button type="button" class="ms-filter-pill" data-tab="playlists">Playlists</button>
                 <button type="button" class="ms-filter-pill" data-tab="youtube">My YouTube</button>
                 <button type="button" class="ms-filter-pill" data-tab="recent">Recent</button>
                 <button type="button" class="ms-filter-pill" data-tab="favorites">Favorites</button>
@@ -2239,8 +2239,8 @@
             ${MUSIC_MOODS.map((m) => `<button type="button" class="ms-mood-chip" data-float-mood="${m.id}">${escapeHtml(m.label)}</button>`).join("")}
           </div>
           <div class="ms-float-tabs">
-            <button type="button" class="ms-filter-pill" data-float-tab="search">Search</button>
-            <button type="button" class="ms-filter-pill active" data-float-tab="playlists">Playlists</button>
+            <button type="button" class="ms-filter-pill active" data-float-tab="search">Search</button>
+            <button type="button" class="ms-filter-pill" data-float-tab="playlists">Playlists</button>
             <button type="button" class="ms-filter-pill" data-float-tab="youtube">YouTube</button>
             <button type="button" class="ms-filter-pill" data-float-tab="recent">Recent</button>
             <button type="button" class="ms-filter-pill" data-float-tab="favorites">Favorites</button>
@@ -3313,26 +3313,35 @@
         this.dom.resetAllBtn.addEventListener("click", () => this.resetSettings(true));
       }
 
-      // Enchanted Interactive Magic Mode
+      // Enchanted Interactive Magic Mode (Overlay-wide FX keeping Music Player & Library visible & clickable)
       if (this.dom.magicModeBtn) {
         this.dom.magicModeBtn.addEventListener("click", () => this.toggleMagicMode());
       }
-      if (this.dom.magicCanvas) {
+      if (this.overlay && this.dom.magicCanvas) {
         const toCanvasXY = (ev) => {
           const rect = this.dom.magicCanvas.getBoundingClientRect();
           return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
         };
-        this.dom.magicCanvas.addEventListener("pointerdown", (ev) => {
+        const isInteractiveTarget = (t) =>
+          Boolean(
+            t &&
+              t.closest &&
+              t.closest("button, a, input, select, textarea, label, iframe, .ms-track-row, .ms-float-item")
+          );
+        let holdingSpell = false;
+        this.overlay.addEventListener("pointerdown", (ev) => {
           if (!this.magicMode || !this.magicCanvas) return;
+          if (isInteractiveTarget(ev.target)) return;
           const pt = toCanvasXY(ev);
+          holdingSpell = true;
           this._magicLastPtr = { x: pt.x, y: pt.y, down: true };
           this.magicCanvas.beginHold(pt.x, pt.y);
         });
-        this.dom.magicCanvas.addEventListener("pointermove", (ev) => {
+        this.overlay.addEventListener("pointermove", (ev) => {
           if (!this.magicMode || !this.magicCanvas) return;
           const pt = toCanvasXY(ev);
           this.magicCanvas.setPointer(pt.x, pt.y, true);
-          this.magicCanvas.updateHold(pt.x, pt.y);
+          if (holdingSpell) this.magicCanvas.updateHold(pt.x, pt.y);
           if (this._magicLastPtr) {
             const vx = (pt.x - this._magicLastPtr.x) * 18;
             const vy = (pt.y - this._magicLastPtr.y) * 18;
@@ -3347,28 +3356,30 @@
         });
         const stopPtr = () => {
           this._magicLastPtr = null;
+          holdingSpell = false;
           if (this.magicCanvas) {
             this.magicCanvas.cancelHold();
             this.magicCanvas.setPointer(-9999, -9999, false);
           }
         };
-        this.dom.magicCanvas.addEventListener("pointerenter", (ev) => {
+        this.overlay.addEventListener("pointerenter", (ev) => {
           if (!this.magicMode || !this.magicCanvas) return;
           const pt = toCanvasXY(ev);
           this.magicCanvas.setPointer(pt.x, pt.y, true);
         });
-        this.dom.magicCanvas.addEventListener("pointerup", (ev) => {
+        this.overlay.addEventListener("pointerup", (ev) => {
           const pt = toCanvasXY(ev);
           this._magicLastPtr = null;
-          if (this.magicMode && this.magicCanvas) {
+          if (this.magicMode && this.magicCanvas && holdingSpell) {
             this.magicCanvas.releaseHold(pt.x, pt.y);
           }
+          holdingSpell = false;
           if (ev.pointerType === "touch" && this.magicCanvas) {
             this.magicCanvas.setPointer(-9999, -9999, false);
           }
         });
-        this.dom.magicCanvas.addEventListener("pointerleave", stopPtr);
-        this.dom.magicCanvas.addEventListener("pointercancel", stopPtr);
+        this.overlay.addEventListener("pointerleave", stopPtr);
+        this.overlay.addEventListener("pointercancel", stopPtr);
       }
 
       document.addEventListener("keydown", (e) => {
@@ -4147,7 +4158,7 @@
       this._syncSettingsUI();
       this._renderTrackInfo();
       this._renderPlaylistBar();
-      this._renderTrackList();
+      this.switchTab(this.activeTab);
       this._syncTransportUI();
       this.onStatus(clearLibrary ? "Music Studio & library reset to factory defaults" : "Music Studio settings reset to defaults (library preserved)");
     }

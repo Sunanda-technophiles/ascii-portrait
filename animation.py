@@ -168,7 +168,7 @@ class AnimationSettings:
 class OverlaySettings:
     """Configuration for the large editorial typography overlay."""
 
-    text: str = "LOVE"
+    text: str = ""
     position: str = "bottom"
     size: float = 1.0
     opacity: float = 0.9

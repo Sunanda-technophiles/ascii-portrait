@@ -347,7 +347,7 @@ def render_high_res_png(
     portrait: AsciiPortrait,
     output_path: Optional[Path] = None,
     scale: int = 4,
-    overlay_text: str = "LOVE",
+    overlay_text: str = "",
     overlay_position: str = "bottom",
     overlay_opacity: float = 0.9,
     overlay_size: float = 1.0,

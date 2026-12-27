@@ -123,7 +123,7 @@ def _build_portrait_from_params(params: dict) -> tuple[AsciiPortrait, AnimationS
 
     ov_raw = params.get("overlay") if isinstance(params.get("overlay"), dict) else {}
     overlay_cfg = OverlaySettings(
-        text=str(ov_raw.get("text", params.get("overlay_text", "LOVE"))),
+        text=str(ov_raw.get("text", params.get("overlay_text", ""))),
         position=str(ov_raw.get("position", "bottom")),
         size=float(ov_raw.get("size", 1.0)),
         opacity=float(ov_raw.get("opacity", 0.9)),
@@ -639,7 +639,7 @@ def main() -> None:
     parser.add_argument("--mode", default="firefly_contour", choices=list(ANIMATION_MODES.keys()))
     parser.add_argument("--rim-light", type=float, default=0.0, help="Rim-light contour boost (0.0-1.5)")
     parser.add_argument("--bloom", type=float, default=0.85, help="Optical bloom intensity (0.0-1.5)")
-    parser.add_argument("--overlay", default="LOVE", help="Overlay typography text")
+    parser.add_argument("--overlay", default="", help="Overlay typography text")
     parser.add_argument("--isolate-bg", action="store_true", help="Isolate uniform backdrop to black")
 
     args = parser.parse_args()
