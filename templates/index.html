@@ -87,7 +87,8 @@
 
           <div class="landing-secondary-row">
             <button class="text-action-link" id="heroVideoBtn" type="button">Or upload a video clip with sound</button>
-            <button class="text-action-link" id="heroEnterStudioBtn" type="button">Open Studio Workspace</button>
+            <button class="text-action-link" id="heroEnterStudioBtn" type="button">Open Guided 4-Step Studio</button>
+            <button class="text-action-link" id="heroTourBtn" type="button">Quick Walkthrough</button>
           </div>
 
           <div class="landing-how" aria-label="How the studio works">
@@ -134,6 +135,307 @@
       <button class="cam-hud-btn danger" id="cameraStopBtn" type="button">Stop Camera</button>
     </div>
 
+    <!-- Guided 4-Step Creation Workspace (Create Navigation) -->
+    <section class="guided-overlay" id="guidedOverlay" aria-label="Guided 4-Step Creation Studio" aria-hidden="true">
+      <div class="guided-shell">
+        <header class="guided-header">
+          <div class="gw-steps" role="tablist" aria-label="Creation Steps">
+            <button class="gw-step-pill active" type="button" data-gw-step="1" role="tab" aria-selected="true"><span>Step 1</span> Choose Source</button>
+            <button class="gw-step-pill" type="button" data-gw-step="2" role="tab" aria-selected="false"><span>Step 2</span> Generate ASCII Art</button>
+            <button class="gw-step-pill" type="button" data-gw-step="3" role="tab" aria-selected="false"><span>Step 3</span> Customize</button>
+            <button class="gw-step-pill" type="button" data-gw-step="4" role="tab" aria-selected="false"><span>Step 4</span> Export</button>
+          </div>
+          <div class="gw-toolbar">
+            <button class="gw-tool-btn" id="gwUndoBtn" type="button" disabled title="Nothing to undo yet">Undo</button>
+            <button class="gw-tool-btn" id="gwRedoBtn" type="button" disabled title="Nothing to redo">Redo</button>
+            <button class="gw-tool-btn" id="gwResetSettingsBtn" type="button" title="Reset visual sliders while keeping your uploaded media">Reset Settings</button>
+            <button class="gw-tool-btn" id="gwReplayTourBtn" type="button" title="Replay onboarding walkthrough">Guide</button>
+            <button class="gw-tool-btn" id="gwViewCanvasBtn" type="button" title="Toggle unobstructed full canvas view">Full Canvas View</button>
+          </div>
+        </header>
+
+        <div class="guided-body">
+          <!-- STEP 1: CHOOSE SOURCE -->
+          <div class="gw-step-panel active" data-gw-panel="1">
+            <div class="gw-two-col">
+              <div class="gw-panel-card">
+                <h2>Choose Your Source Media</h2>
+                <p class="gw-subtext">Upload a photo or video, turn on your webcam, or experiment with a built-in demo portrait.</p>
+
+                <div class="gw-source-actions">
+                  <button class="gw-source-btn primary" id="gwUploadImgBtn" type="button">
+                    <strong>Upload Image</strong>
+                    <span>JPG, PNG, WEBP portrait or scene</span>
+                  </button>
+                  <button class="gw-source-btn" id="gwUploadVidBtn" type="button">
+                    <strong>Upload Video</strong>
+                    <span>MP4, WEBM, MOV with live audio</span>
+                  </button>
+                  <button class="gw-source-btn" id="gwUseCamBtn" type="button">
+                    <strong>Use Camera</strong>
+                    <span>Live ASCII webcam stream</span>
+                  </button>
+                  <button class="gw-source-btn" id="gwTryDemoBtn" type="button">
+                    <strong>Try Demo</strong>
+                    <span>Switch between sample portraits</span>
+                  </button>
+                </div>
+
+                <div class="gw-replace-confirm" id="gwReplaceConfirm" role="alert">
+                  <p>Replace your uploaded media (<strong id="gwReplaceName">file</strong>) with a sample portrait?</p>
+                  <div class="gw-replace-btns">
+                    <button class="gw-mini-act primary" id="gwReplaceYesBtn" type="button">Replace</button>
+                    <button class="gw-mini-act" id="gwReplaceNoBtn" type="button">Keep Current</button>
+                  </div>
+                </div>
+
+                <div class="gw-progress-wrap" id="gwProgressWrap" aria-live="polite">
+                  <div class="gw-progress-track"><div class="gw-progress-bar" id="gwProgressBar"></div></div>
+                  <span class="gw-progress-text" id="gwProgressText">Processing media…</span>
+                </div>
+              </div>
+
+              <div class="gw-panel-card gw-source-preview-card">
+                <div class="gw-preview-head">
+                  <span class="gw-source-badge" id="gwSourceBadge">DEMO PORTRAIT</span>
+                  <span class="gw-source-meta" id="gwSourceMeta">180 × 168 · Sample Artwork</span>
+                </div>
+                <div class="gw-thumb-shell">
+                  <img id="gwOrigThumbImg" src="static/samples/default_portrait.jpg" alt="Selected source preview" />
+                </div>
+                <div class="gw-preview-caption">
+                  <strong id="gwSourceTitle">Default Portrait (Demo)</strong>
+                  <span class="gw-empty-note" id="gwEmptyNotice">Sample artwork loaded. Upload your own image or video anytime — your settings stay saved across steps.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 2: GENERATE ASCII ART (Side-by-Side Comparison) -->
+          <div class="gw-step-panel" data-gw-panel="2">
+            <div class="gw-step2-layout">
+              <div class="gw-panel-card gw-controls-col">
+                <div class="gw-col-head">
+                  <h2>Generate ASCII Art</h2>
+                  <span class="gw-render-spinner" id="gwRenderSpinner">Rendering…</span>
+                </div>
+
+                <div class="gw-mode-row">
+                  <button class="mode-btn" id="gwBwBtn" type="button">Black &amp; White</button>
+                  <button class="mode-btn active" id="gwColorBtn" type="button">Full Colour</button>
+                </div>
+
+                <div class="gw-field">
+                  <div class="gw-field-head">
+                    <label for="gwDensityInput">Character Density</label>
+                    <button type="button" class="help-tip-btn" aria-label="Help for Character Density" data-tip="Controls how many text characters span across your image. Higher density gives sharper facial detail; lower density makes bold retro art.">?</button>
+                    <span class="field-val" id="gwDensityVal">180 cols</span>
+                  </div>
+                  <input id="gwDensityInput" type="range" min="70" max="320" step="5" value="180" />
+                </div>
+
+                <div class="gw-field">
+                  <div class="gw-field-head">
+                    <label for="gwBrightnessInput">Brightness</label>
+                    <button type="button" class="help-tip-btn" aria-label="Help for Brightness" data-tip="Adjusts overall lightness before choosing ASCII characters. Raise brightness if dark shadows hide facial features.">?</button>
+                    <span class="field-val" id="gwBrightnessVal">1.00</span>
+                  </div>
+                  <input id="gwBrightnessInput" type="range" min="0.5" max="1.8" step="0.05" value="1.00" />
+                </div>
+
+                <div class="gw-field">
+                  <div class="gw-field-head">
+                    <label for="gwContrastInput">Contrast</label>
+                    <button type="button" class="help-tip-btn" aria-label="Help for Contrast" data-tip="Separates bright highlights from deep shadows so eyes, edges, and contours pop cleanly against dark backgrounds.">?</button>
+                    <span class="field-val" id="gwContrastVal">1.25</span>
+                  </div>
+                  <input id="gwContrastInput" type="range" min="0.6" max="2.4" step="0.05" value="1.25" />
+                </div>
+
+                <div class="gw-field">
+                  <div class="gw-field-head">
+                    <label for="gwQualitySelect">Rendering Quality</label>
+                    <button type="button" class="help-tip-btn" aria-label="Help for Rendering Quality" data-tip="Balances edge sharpening and colour vibrancy. Sharp HD works best for portraits; Ultra Vivid boosts rich neon tones.">?</button>
+                  </div>
+                  <select id="gwQualitySelect">
+                    <option value="standard">Standard (Balanced)</option>
+                    <option value="sharp" selected>Sharp HD (Recommended)</option>
+                    <option value="ultra">Ultra Vivid (High Detail)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="gw-panel-card gw-compare-col">
+                <div class="gw-col-head">
+                  <h2>Side-by-Side Comparison</h2>
+                  <span class="gw-source-meta" id="gwCompareMeta">180 × 168</span>
+                </div>
+                <div class="gw-compare-grid">
+                  <div class="gw-compare-pane">
+                    <span class="gw-pane-label">Original Media</span>
+                    <div class="gw-pane-canvas-box"><canvas id="gwCompareOrigCanvas" aria-label="Original source media"></canvas></div>
+                  </div>
+                  <div class="gw-compare-pane">
+                    <span class="gw-pane-label">Generated ASCII Output</span>
+                    <div class="gw-pane-canvas-box"><canvas id="gwCompareAsciiCanvas" aria-label="Generated live ASCII artwork"></canvas></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 3: CUSTOMIZE -->
+          <div class="gw-step-panel" data-gw-panel="3">
+            <div class="gw-two-col">
+              <div class="gw-panel-card">
+                <h2>Choose Visual Preset &amp; Atmosphere</h2>
+                <p class="gw-subtext">Pick a visual style preset, change your cosmic space environment, or customize glowing typography.</p>
+
+                <div class="gw-preset-grid" role="group" aria-label="Visual style presets">
+                  <button class="gw-preset-card" type="button" data-gw-preset="classic">
+                    <span class="gw-preset-swatch sw-classic" aria-hidden="true"></span>
+                    <strong>Classic</strong>
+                    <small>Golden scan sweep &amp; subtle ember glow</small>
+                  </button>
+                  <button class="gw-preset-card" type="button" data-gw-preset="cinema">
+                    <span class="gw-preset-swatch sw-cinema" aria-hidden="true"></span>
+                    <strong>Cinema</strong>
+                    <small>Volumetric rays, aurora &amp; live eye depth</small>
+                  </button>
+                  <button class="gw-preset-card" type="button" data-gw-preset="astral">
+                    <span class="gw-preset-swatch sw-astral" aria-hidden="true"></span>
+                    <strong>Astral</strong>
+                    <small>Violet nebula caustics &amp; orbital sparks</small>
+                  </button>
+                  <button class="gw-preset-card" type="button" data-gw-preset="cyber">
+                    <span class="gw-preset-swatch sw-cyber" aria-hidden="true"></span>
+                    <strong>Cyber</strong>
+                    <small>Electric cyan sweep &amp; digital glitch pulse</small>
+                  </button>
+                </div>
+
+                <div class="gw-custom-grid">
+                  <div class="gw-field">
+                    <div class="gw-field-head">
+                      <label for="gwEnvSelect">Universe Scene</label>
+                      <button type="button" class="help-tip-btn" aria-label="Help for Universe Scene" data-tip="Sets the animated 3D celestial environment rendered directly behind your ASCII portrait.">?</button>
+                    </div>
+                    <select id="gwEnvSelect">
+                      <option value="galaxy" selected>Galaxy</option>
+                      <option value="moon">Moon Universe</option>
+                      <option value="deep_space">Deep Space</option>
+                      <option value="saturn">Saturn Orbit</option>
+                      <option value="earth">Earth from Space</option>
+                      <option value="purple_nebula">Purple Nebula</option>
+                      <option value="golden_cosmic">Golden Cosmic Universe</option>
+                    </select>
+                  </div>
+
+                  <div class="gw-field">
+                    <div class="gw-field-head">
+                      <label for="gwOverlayWordInput">Overlay Word</label>
+                      <button type="button" class="help-tip-btn" aria-label="Help for Overlay Word" data-tip="Optional editorial serif title displayed over your portrait. Leave blank or change typography position in Advanced Studio.">?</button>
+                    </div>
+                    <input id="gwOverlayWordInput" type="text" maxlength="32" value="LOVE" placeholder="LOVE" />
+                  </div>
+                </div>
+
+                <div class="gw-field">
+                  <div class="gw-field-head">
+                    <label for="gwBloomInput">Optical Bloom Glow</label>
+                    <button type="button" class="help-tip-btn" aria-label="Help for Optical Bloom Glow" data-tip="Adds a soft cinematic light halo around bright ASCII characters without blurring fine facial lines.">?</button>
+                    <span class="field-val" id="gwBloomVal">0.85</span>
+                  </div>
+                  <input id="gwBloomInput" type="range" min="0" max="1.5" step="0.05" value="0.85" />
+                </div>
+
+                <div class="gw-extra-row">
+                  <label class="gw-check-chip">
+                    <input id="gwMagicToggle" type="checkbox" checked />
+                    <span>Interactive Magic Light Effects</span>
+                  </label>
+                  <button class="gw-tool-btn" id="gwOpenAdvancedBtn" type="button">Open All Advanced Controls →</button>
+                </div>
+              </div>
+
+              <div class="gw-panel-card gw-preview-solo">
+                <div class="gw-col-head">
+                  <h2>Live Preset Preview</h2>
+                  <span class="gw-source-meta">Updates in real time</span>
+                </div>
+                <div class="gw-pane-canvas-box tall"><canvas id="gwCustomizePreviewCanvas" aria-label="Customized ASCII preview"></canvas></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 4: EXPORT -->
+          <div class="gw-step-panel" data-gw-panel="4">
+            <div class="gw-two-col">
+              <div class="gw-panel-card">
+                <h2>Export Your Artwork</h2>
+                <p class="gw-subtext">Download your finished creation. Only formats supported by your current media and host environment are active.</p>
+
+                <div class="gw-export-grid">
+                  <button class="gw-export-card primary" id="gwExportPngBtn" type="button">
+                    <strong>Download PNG</strong>
+                    <span>Crisp true-color raster image with typography</span>
+                  </button>
+                  <button class="gw-export-card video" id="gwExportVideoBtn" type="button">
+                    <strong>Export MP4</strong>
+                    <span>Animated ASCII video with audio track</span>
+                  </button>
+                  <button class="gw-export-card" id="gwExportHtmlBtn" type="button">
+                    <strong>Export HTML</strong>
+                    <span>Standalone animated color webpage</span>
+                  </button>
+                  <button class="gw-export-card" id="gwExportTxtBtn" type="button">
+                    <strong>Export TXT</strong>
+                    <span>Pure plain-text ASCII character grid</span>
+                  </button>
+                </div>
+
+                <p class="gw-prereq-hint" id="gwExportPrereqHint"></p>
+                <p class="gw-export-progress" id="gwExportProgress" aria-live="polite"></p>
+              </div>
+
+              <div class="gw-panel-card gw-preview-solo">
+                <div class="gw-col-head">
+                  <h2>Final Preview</h2>
+                  <span class="gw-source-meta" id="gwExportSummary">180 × 168 · Full Colour</span>
+                </div>
+                <div class="gw-pane-canvas-box tall"><canvas id="gwExportPreviewCanvas" aria-label="Final export preview"></canvas></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="guided-footer">
+          <button class="gw-nav-btn" id="gwBackBtn" type="button" disabled>← Back</button>
+          <button class="gw-nav-btn primary" id="gwNextBtn" type="button">Continue →</button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- First-Time Optional Onboarding Walkthrough -->
+    <div class="onboarding-overlay" id="onboardingOverlay" role="dialog" aria-modal="true" aria-labelledby="onboardTitle" aria-hidden="true">
+      <div class="onboarding-card">
+        <div class="onboard-top">
+          <span class="onboard-badge" id="onboardStepBadge">1 of 4</span>
+          <button class="onboard-skip" id="onboardSkipBtn" type="button">Skip</button>
+        </div>
+        <h2 class="onboard-title" id="onboardTitle">Choose Your Media Source</h2>
+        <p class="onboard-body" id="onboardBody"></p>
+        <div class="onboard-dots" id="onboardDots" aria-hidden="true"></div>
+        <div class="onboard-actions">
+          <button class="gw-nav-btn" id="onboardBackBtn" type="button" disabled>Back</button>
+          <button class="gw-nav-btn primary" id="onboardNextBtn" type="button">Next</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shared Accessible Smart Tooltip Popover -->
+    <div class="smart-tooltip-popover" id="smartTooltipPopover" role="tooltip" aria-hidden="true"></div>
+
     <!-- About Modal -->
     <section class="about-modal" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" aria-hidden="true">
       <div class="about-card">
@@ -157,13 +459,16 @@
             <h3>Cosmic &amp; Music Integration</h3>
             <p>Pairs your artwork with Galaxy, Saturn, Earth, and Moon atmospheres plus a persistent floating Music Studio supporting YouTube, Spotify embeds, Audius, and direct streams.</p>
           </div>
-          <div class="about-block">
-            <h3>Keyboard Shortcuts</h3>
-            <p><code>C</code> Controls · <code>R</code> Replay · <code>F</code> Fullscreen · <code>M</code> Colour / B&amp;W · <code>L</code> Live Portrait · <code>U</code> Music Studio</p>
-          </div>
+        <div class="about-block">
+          <h3>Keyboard Shortcuts</h3>
+          <p><code>C</code> Controls · <code>R</code> Replay · <code>F</code> Fullscreen · <code>M</code> Colour / B&amp;W · <code>L</code> Live Portrait · <code>U</code> Music · <code>Ctrl+Z</code> Undo</p>
         </div>
       </div>
-    </section>
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+        <button class="gw-tool-btn" id="aboutReplayTourBtn" type="button">Replay First-Time Walkthrough</button>
+      </div>
+    </div>
+  </section>
   </main>
 
   <aside class="control-drawer" id="controlDrawer" data-tier="quick" aria-label="Portrait Controls">
@@ -246,6 +551,7 @@
       <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="shadowCutoffInput">Background Black Threshold</label>
+          <button type="button" class="help-tip-btn" aria-label="Help for Background Black Threshold" data-tip="Turns very dark background pixels completely black so stray noise does not draw extra characters.">?</button>
           <span class="field-val" id="shadowCutoffVal">0</span>
         </div>
         <input id="shadowCutoffInput" type="range" min="0" max="90" step="2" value="0" />
@@ -254,6 +560,7 @@
       <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="rimLightInput">Rim-Light Halo</label>
+          <button type="button" class="help-tip-btn" aria-label="Help for Rim-Light Halo" data-tip="Boosts brightness along high-contrast outlines and hair edges to help the subject stand out.">?</button>
           <span class="field-val" id="rimLightVal">0.00</span>
         </div>
         <input id="rimLightInput" type="range" min="0" max="1.5" step="0.05" value="0.00" />
@@ -262,6 +569,7 @@
       <div class="field" data-tier="advanced">
         <div class="field-head">
           <label for="bloomInput">Optical Bloom</label>
+          <button type="button" class="help-tip-btn" aria-label="Help for Optical Bloom" data-tip="Adds soft atmospheric glow around bright glyphs for a cinematic CRT studio feel.">?</button>
           <span class="field-val" id="bloomVal">0.85</span>
         </div>
         <input id="bloomInput" type="range" min="0" max="1.5" step="0.05" value="0.85" />
@@ -561,6 +869,7 @@
       <div class="field">
         <div class="field-head">
           <label for="densityInput">Character Density</label>
+          <button type="button" class="help-tip-btn" aria-label="Help for Character Density" data-tip="Columns of text across the image. More columns produce finer photographic detail.">?</button>
           <span class="field-val" id="densityVal">180 cols</span>
         </div>
         <input id="densityInput" type="range" min="70" max="400" step="5" value="180" />
@@ -585,6 +894,7 @@
       <div class="field">
         <div class="field-head">
           <label for="sharpnessInput">Detail Crispness</label>
+          <button type="button" class="help-tip-btn" aria-label="Help for Detail Crispness" data-tip="Sharpens edges before selecting ASCII symbols so eyes, glasses, and fine hair stay legible.">?</button>
           <span class="field-val" id="sharpnessVal">1.35</span>
         </div>
         <input id="sharpnessInput" type="range" min="0.0" max="2.5" step="0.05" value="1.35" />
@@ -797,6 +1107,7 @@
   <script src="static/js/space_environment.js"></script>
   <script src="static/js/magic_canvas.js"></script>
   <script src="static/js/music_studio.js"></script>
+  <script src="static/js/guided_studio.js"></script>
   <script>
     (function () {
       const stage = document.getElementById("stage");
@@ -2022,8 +2333,10 @@
           videoAsciiEngine.setParams(getGenParams());
           animator.resize();
           syncVideoControlsUI();
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.syncGuidedControls();
           return;
         }
+        if (window.guidedStudioCtrl) window.guidedStudioCtrl.setRenderingBusy(true);
         try {
           const res = await fetch("/api/generate", {
             method: "POST",
@@ -2040,8 +2353,11 @@
             const c = data.palette_samples[Math.floor(data.palette_samples.length / 2)];
             document.documentElement.style.setProperty("--overlay-glow", `rgba(${c[0]},${c[1]},${c[2]},0.34)`);
           }
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.syncGuidedControls();
         } catch (err) {
           showToast(err.message || "Error generating portrait");
+        } finally {
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.setRenderingBusy(false);
         }
       }
 
@@ -2060,15 +2376,28 @@
       async function uploadVideoFile(file) {
         if (!file || !videoAsciiEngine) return;
         if (typeof window.setStudioSection === "function") window.setStudioSection("create", false);
+        if (window.guidedStudioCtrl) {
+          window.guidedStudioCtrl.setProgress(true, 45, `Loading video "${file.name}"…`);
+        }
         showToast(`Converting "${file.name}" into ASCII Video…`);
         videoAsciiEngine.setParams(getGenParams());
         try {
           const st = await videoAsciiEngine.loadFile(file);
           animator.setVideoSource(videoAsciiEngine);
           syncVideoControlsUI(st);
+          if (window.guidedStudioCtrl) {
+            window.guidedStudioCtrl.setSourceState({
+              kind: "video",
+              name: file.name || "Uploaded Video",
+              meta: `${st.cols} × ${st.rows} · Video (${formatMediaClock(st.duration)})`,
+            });
+            window.guidedStudioCtrl.setStep(2);
+          }
           showToast(`Playing ASCII Video (${st.cols}x${st.rows}): ${file.name}`);
         } catch (err) {
           showToast(err.message || "Could not load video");
+        } finally {
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.setProgress(false);
         }
       }
 
@@ -2084,6 +2413,9 @@
           animator.setVideoSource(null);
           syncVideoControlsUI();
         }
+        if (window.guidedStudioCtrl) {
+          window.guidedStudioCtrl.setProgress(true, 35, `Uploading "${file.name}"…`);
+        }
         const fd = new FormData();
         fd.append("image", file);
         showToast("Sampling true RGB colors from photograph…");
@@ -2093,11 +2425,29 @@
           if (!res.ok || !data.image_id) {
             throw new Error(data.error || "Upload failed");
           }
+          if (window.guidedStudioCtrl) {
+            window.guidedStudioCtrl.setProgress(true, 75, "Generating true-color ASCII grid…");
+          }
           imageToken = data.image_id;
-          await generatePortrait(false);
+          await generatePortrait(document.body.classList.contains("view-create"));
+          if (document.body.classList.contains("view-create") && animator && typeof animator.skipIntro === "function") {
+            animator.skipIntro();
+          }
+          if (window.guidedStudioCtrl) {
+            const thumbUrl = URL.createObjectURL(file);
+            window.guidedStudioCtrl.setSourceState({
+              kind: "image",
+              name: file.name || "Uploaded Image",
+              meta: `${data.width || "--"} × ${data.height || "--"} px · Image`,
+              previewUrl: thumbUrl,
+            });
+            window.guidedStudioCtrl.setStep(2);
+          }
           showToast("True-color portrait built from " + file.name);
         } catch (err) {
           showToast(err.message || "Could not process image");
+        } finally {
+          if (window.guidedStudioCtrl) window.guidedStudioCtrl.setProgress(false);
         }
       }
 
@@ -2595,12 +2945,21 @@
           else updateNavHighlights(activeSection);
         }
 
-        function setStudioSection(section, openDrawer = true) {
+        function setStudioSection(section, openDrawer = false) {
           activeSection = section;
           const isHome = section === "home";
+          const isCreate = section === "create";
           document.body.classList.toggle("view-home", isHome);
+          document.body.classList.toggle("view-create", isCreate);
+          document.body.classList.remove("canvas-inspect");
+          const vcBtn = document.getElementById("gwViewCanvasBtn");
+          if (vcBtn) vcBtn.textContent = "Full Canvas View";
           if (landingOverlay) {
             landingOverlay.setAttribute("aria-hidden", String(!isHome));
+          }
+          const guidedOverlayEl = document.getElementById("guidedOverlay");
+          if (guidedOverlayEl) {
+            guidedOverlayEl.setAttribute("aria-hidden", String(!isCreate));
           }
           setAboutOpen(false);
           updateNavHighlights(section);
@@ -2613,10 +2972,11 @@
           if (isHome) {
             drawer.classList.remove("open");
             floatingBar.classList.remove("drawer-open");
-          } else if (section === "create") {
+          } else if (isCreate) {
             setDrawerTier("quick");
             drawer.classList.toggle("open", Boolean(openDrawer));
             floatingBar.classList.toggle("drawer-open", Boolean(openDrawer));
+            if (window.guidedStudioCtrl) window.guidedStudioCtrl.syncGuidedControls();
           } else if (section === "advanced") {
             setDrawerTier("advanced");
             drawer.classList.toggle("open", Boolean(openDrawer));
@@ -2726,6 +3086,14 @@
             syncVideoControlsUI(st);
             syncCameraHud(st);
             setStudioSection("create", false);
+            if (window.guidedStudioCtrl) {
+              window.guidedStudioCtrl.setSourceState({
+                kind: "camera",
+                name: "Live Camera",
+                meta: `${st.cols} × ${st.rows} · Live Webcam Feed`,
+              });
+              window.guidedStudioCtrl.setStep(2);
+            }
             showToast("Live Camera ASCII active — click Capture Photo or tune filters");
           } catch (err) {
             const msg = err && err.name === "NotAllowedError"
@@ -2742,6 +3110,14 @@
           syncVideoControlsUI();
           syncCameraHud({ active: false, isLiveStream: false });
           generatePortrait(false);
+          if (window.guidedStudioCtrl) {
+            window.guidedStudioCtrl.setSourceState({
+              kind: "demo",
+              name: "Default Portrait (Demo)",
+              meta: `${gridMeta.textContent || "180 × 168"} · Sample Artwork`,
+              previewUrl: "static/samples/default_portrait.jpg",
+            });
+          }
           showToast("Camera stopped");
         }
 
@@ -2787,7 +3163,7 @@
           });
         }
         if (navButtons.home) navButtons.home.addEventListener("click", () => setStudioSection("home", false));
-        if (navButtons.create) navButtons.create.addEventListener("click", () => setStudioSection("create", true));
+        if (navButtons.create) navButtons.create.addEventListener("click", () => setStudioSection("create", false));
         if (navButtons.advanced) navButtons.advanced.addEventListener("click", () => setStudioSection("advanced", true));
         if (navButtons.about) navButtons.about.addEventListener("click", () => setAboutOpen(true));
         if (tierQuickBtn) tierQuickBtn.addEventListener("click", () => setDrawerTier("quick"));
@@ -2805,34 +3181,69 @@
         const heroDemoBtn = document.getElementById("heroDemoBtn");
         const heroVideoBtn = document.getElementById("heroVideoBtn");
         const heroEnterStudioBtn = document.getElementById("heroEnterStudioBtn");
+        const heroTourBtn = document.getElementById("heroTourBtn");
         const aboutCloseBtn = document.getElementById("aboutCloseBtn");
+        const aboutReplayTourBtn = document.getElementById("aboutReplayTourBtn");
+
+        async function runCycleDemoMedia() {
+          if (videoAsciiEngine && videoAsciiEngine.active) {
+            videoAsciiEngine.clear();
+            animator.setVideoSource(null);
+            syncCameraHud({ active: false, isLiveStream: false });
+          }
+          demoIdx = (demoIdx + 1) % 2;
+          if (demoIdx === 1) {
+            try {
+              const resp = await fetch("static/samples/bw_portrait.jpg");
+              const blob = await resp.blob();
+              const fd = new FormData();
+              fd.append("image", blob, "bw_portrait.jpg");
+              const upRes = await fetch("/api/upload", { method: "POST", body: fd });
+              const upData = await upRes.json();
+              imageToken = upData.image_id;
+              await generatePortrait(document.body.classList.contains("view-create"));
+              if (document.body.classList.contains("view-create") && animator && typeof animator.skipIntro === "function") {
+                animator.skipIntro();
+              }
+              if (window.guidedStudioCtrl) {
+                window.guidedStudioCtrl.setSourceState({
+                  kind: "demo",
+                  name: "Studio Sample (Monochrome Study)",
+                  meta: `${gridMeta.textContent || "180 × 112"} · Demo`,
+                  previewUrl: "static/samples/bw_portrait.jpg",
+                });
+              }
+            } catch (_) {
+              animator.replay();
+            }
+          } else {
+            imageToken = "default";
+            await generatePortrait(document.body.classList.contains("view-create"));
+            if (document.body.classList.contains("view-create") && animator && typeof animator.skipIntro === "function") {
+              animator.skipIntro();
+            } else {
+              animator.replay();
+            }
+            if (window.guidedStudioCtrl) {
+              window.guidedStudioCtrl.setSourceState({
+                kind: "demo",
+                name: "Default Portrait (Demo)",
+                meta: `${gridMeta.textContent || "180 × 168"} · Demo`,
+                previewUrl: "static/samples/default_portrait.jpg",
+              });
+            }
+          }
+        }
 
         if (heroUploadBtn) heroUploadBtn.addEventListener("click", () => document.getElementById("photoInput").click());
         if (heroVideoBtn) heroVideoBtn.addEventListener("click", () => document.getElementById("videoInput").click());
         if (heroCameraBtn) heroCameraBtn.addEventListener("click", startCameraAscii);
-        if (heroEnterStudioBtn) heroEnterStudioBtn.addEventListener("click", () => setStudioSection("create", true));
+        if (heroEnterStudioBtn) heroEnterStudioBtn.addEventListener("click", () => setStudioSection("create", false));
         if (heroDemoBtn) {
           heroDemoBtn.addEventListener("click", async () => {
-            if (videoAsciiEngine && videoAsciiEngine.active) {
-              videoAsciiEngine.clear();
-              animator.setVideoSource(null);
-              syncCameraHud({ active: false, isLiveStream: false });
-            }
-            setStudioSection("create", true);
-            demoIdx = (demoIdx + 1) % 2;
-            if (demoIdx === 1) {
-              try {
-                const resp = await fetch("static/samples/bw_portrait.jpg");
-                const blob = await resp.blob();
-                await uploadFile(new File([blob], "bw_portrait.jpg", { type: "image/jpeg" }));
-              } catch (_) {
-                animator.replay();
-              }
-            } else {
-              imageToken = "default";
-              await generatePortrait(false);
-              animator.replay();
-            }
+            setStudioSection("create", false);
+            await runCycleDemoMedia();
+            if (window.guidedStudioCtrl) window.guidedStudioCtrl.setStep(2);
           });
         }
 
@@ -2866,14 +3277,166 @@
           }
         });
 
-        // Override idle hiding check so Home landing overlay, drawer open, and About stay accessible
+        // Override idle hiding check so Home, Create Guided Studio, Drawer, About, and Onboarding stay accessible
         const origSetUiIdle = window.setUiIdle;
         window.setUiIdle = (idle) => {
-          if (idle && (document.body.classList.contains("view-home") || document.body.classList.contains("about-open") || drawer.classList.contains("open"))) {
+          const onbOpen = Boolean(document.getElementById("onboardingOverlay")?.classList.contains("open"));
+          const guidedOpen = document.body.classList.contains("view-create") && !document.body.classList.contains("canvas-inspect");
+          if (idle && (document.body.classList.contains("view-home") || guidedOpen || onbOpen || document.body.classList.contains("about-open") || drawer.classList.contains("open"))) {
             return;
           }
           origSetUiIdle(idle);
         };
+
+        // Mount Guided 4-Step Workflow Controller cleanly backed by existing engines
+        if (typeof window.initGuidedStudio === "function") {
+          window.guidedStudioCtrl = window.initGuidedStudio({
+            showToast,
+            openPhotoPicker: () => document.getElementById("photoInput").click(),
+            openVideoPicker: () => document.getElementById("videoInput").click(),
+            toggleCamera: startCameraAscii,
+            cycleDemoMedia: runCycleDemoMedia,
+            openCreateWorkflow: (step = 1) => {
+              setStudioSection("create", false);
+              if (window.guidedStudioCtrl) window.guidedStudioCtrl.setStep(step);
+            },
+            openAdvancedStudio: () => setStudioSection("advanced", true),
+            setColorMode: switchColorMode,
+            setNumericControl: (key, val) => {
+              if (controls[key]) {
+                controls[key].value = String(val);
+                if (key === "bloom") {
+                  updateValueReadouts();
+                  animator.updateConfig(getAnimConfig());
+                } else {
+                  scheduleGenerate(true);
+                }
+              }
+            },
+            applyPreset: (name) => {
+              const btn = document.querySelector(`.preset-pill[data-preset="${name}"]`);
+              if (btn) btn.click();
+            },
+            setCosmicEnv: (env) => {
+              if (cosmicBgControls.env) {
+                cosmicBgControls.env.value = env;
+                cosmicBgControls.env.dispatchEvent(new Event("change"));
+              }
+            },
+            setOverlayText: (word) => {
+              controls.overlayText.value = word;
+              applyOverlay();
+            },
+            setMagicActive: (active) => {
+              if (window.musicStudio && typeof window.musicStudio.toggleMagicMode === "function") {
+                window.musicStudio.toggleMagicMode(Boolean(active));
+              } else {
+                toggleMainMagicMode(Boolean(active));
+              }
+            },
+            isMagicActive: () => Boolean(mainMagicActive),
+            getVideoState: () => (videoAsciiEngine ? videoAsciiEngine.getPlaybackState() : null),
+            getVideoElement: () => (videoAsciiEngine ? videoAsciiEngine.video : null),
+            getAsciiCanvas: () => canvas,
+            getGridMetaText: () => gridMeta.textContent || "-- x --",
+            getGridDims: () => ({
+              cols: videoAsciiEngine && videoAsciiEngine.active ? videoAsciiEngine.cols : (animator && animator.portrait ? animator.portrait.columns : 180),
+              rows: videoAsciiEngine && videoAsciiEngine.active ? videoAsciiEngine.rows : (animator && animator.portrait ? animator.portrait.rows : 168),
+            }),
+            getSettingsSnapshot: () => ({
+              columns: parseInt(controls.density.value, 10) || 180,
+              brightness: parseFloat(controls.brightness.value) || 1.0,
+              contrast: parseFloat(controls.contrast.value) || 1.25,
+              sharpness: parseFloat(controls.sharpness.value) || 1.35,
+              saturation: parseFloat(controls.saturation.value) || 1.0,
+              colorMode: controls.colorMode.value || "true_color",
+              bloom: parseFloat(controls.bloom.value) ?? 0.85,
+              cosmicEnv: cosmicBgState.environment || "galaxy",
+              overlayText: controls.overlayText.value || "",
+            }),
+            applySettingsSnapshot: async (snap) => {
+              controls.density.value = String(snap.columns ?? 180);
+              controls.brightness.value = String(snap.brightness ?? 1.0);
+              controls.contrast.value = String(snap.contrast ?? 1.25);
+              controls.sharpness.value = String(snap.sharpness ?? 1.35);
+              controls.saturation.value = String(snap.saturation ?? 1.0);
+              controls.bloom.value = String(snap.bloom ?? 0.85);
+              controls.overlayText.value = snap.overlayText !== undefined ? snap.overlayText : "LOVE";
+              if (cosmicBgControls.env && snap.cosmicEnv) {
+                cosmicBgControls.env.value = snap.cosmicEnv;
+                cosmicBgState.environment = snap.cosmicEnv;
+                saveAndApplyCosmicBg();
+              }
+              updateValueReadouts();
+              applyOverlay();
+              animator.updateConfig(getAnimConfig());
+              await switchColorMode(snap.colorMode || "true_color");
+              await generatePortrait(true);
+            },
+            resetSettingsPreserveMedia: async () => {
+              const curToken = imageToken;
+              const curVideoActive = Boolean(videoAsciiEngine && videoAsciiEngine.active);
+              await applySnapshotPreserve(curToken, curVideoActive);
+            },
+            exportPng: async () => {
+              if (videoAsciiEngine && videoAsciiEngine.active) {
+                const pngBlob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/png"));
+                if (!pngBlob) throw new Error("Could not capture ASCII frame PNG");
+                const url = URL.createObjectURL(pngBlob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `ascii_frame_${controls.colorMode.value}.png`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                showToast("Downloaded current ASCII frame PNG");
+                return;
+              }
+              await triggerExport("png");
+            },
+            exportMp4: () => triggerVideoExport(),
+            exportTxt: () => triggerExport("txt"),
+            exportHtml: () => triggerExport("html"),
+          });
+        }
+
+        async function applySnapshotPreserve(curToken, curVideoActive) {
+          imageToken = curToken;
+          if (window.guidedStudioCtrl) {
+            await (async () => {
+              controls.density.value = "180";
+              controls.brightness.value = "1.00";
+              controls.contrast.value = "1.25";
+              controls.sharpness.value = "1.35";
+              controls.saturation.value = "1.00";
+              controls.bloom.value = "0.85";
+              controls.overlayText.value = "LOVE";
+              cosmicBgState = { ...DEFAULT_COSMIC_BG };
+              saveAndApplyCosmicBg();
+              updateValueReadouts();
+              applyOverlay();
+              animator.updateConfig(getAnimConfig());
+              await switchColorMode("true_color");
+              if (!curVideoActive) {
+                await generatePortrait(true);
+                if (document.body.classList.contains("view-create") && animator && typeof animator.skipIntro === "function") {
+                  animator.skipIntro();
+                }
+              }
+            })();
+          }
+        }
+
+        if (heroTourBtn && window.guidedStudioCtrl) {
+          heroTourBtn.addEventListener("click", () => window.guidedStudioCtrl.openOnboarding(0));
+        }
+        if (aboutReplayTourBtn && window.guidedStudioCtrl) {
+          aboutReplayTourBtn.addEventListener("click", () => {
+            setAboutOpen(false);
+            window.guidedStudioCtrl.openOnboarding(0);
+          });
+        }
 
         setStudioSection("home", false);
       })();

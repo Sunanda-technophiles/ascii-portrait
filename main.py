@@ -230,7 +230,7 @@ class AsciiPortraitHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
 
         if path == "/healthz":
-            self._send_json({"ok": True})
+            self._send_json({"ok": True, "ffmpeg": bool(shutil.which("ffmpeg"))})
             return
 
         if path == "/" or path == "/index.html":

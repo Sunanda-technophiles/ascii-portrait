@@ -566,7 +566,7 @@
     const path = urlObj.pathname;
 
     if (path === "/healthz") {
-      return jsonResponse({ ok: true, mode: "static_pages" });
+      return jsonResponse({ ok: true, mode: "static_pages", ffmpeg: false });
     }
 
     if (path === "/api/upload") {
